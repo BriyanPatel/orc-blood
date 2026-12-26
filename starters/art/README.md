@@ -8,7 +8,7 @@ Copy `forge.blood` into `src/examples/studies/foundry/` there. In that checkout 
 `blood build bloodshot.forge.main -o target/forge`. Only geometry and GLB export run on the CPU.
 
 From this repository run `node starters/art/space.mjs "$BLOODSHOT/target/forge"` with
-`BLOODSHOT` set to the other checkout. This overwrites the matching models.
+`BLOODSHOT` set to the other checkout. Repeat with `arena.mjs` for Sun Court. This overwrites the matching models.
 
 The recipes give dimensions in metres. The three angles are pitch, yaw and roll in radians,
 applied in that order. Each finish is an sRGB hex colour followed by roughness, metallic
