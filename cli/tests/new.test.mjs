@@ -17,6 +17,9 @@ put('kit/example/build.sh', '');
 put('kit/example/game/package.blood', 'Package { name: "game" }');
 put('packages/other/package.blood', 'Package { name: "other" }');
 put('starters/tiny/game/package.blood', 'Package { name: "game", caps: [], deps: [Dep { name: "plain" }] }');
+put('packages/fetches/package.blood', 'Package { name: "fetches", deps: [Dep { name: "image", source: .Blood, caps: [] }] }');
+put('package.lock', 'Lock { }');
+put('starters/more/game/package.blood', 'Package { name: "game", caps: [], deps: [Dep { name: "fetches" }] }');
 put('starters/tiny/plays/win.play', 'expect state = won');
 put('starters/lost/game/package.blood', 'Package { name: "game", deps: [Dep { name: "gone" }] }');
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'cli/CONTRACT.md', 'docs/first-page.md']) put(f, 'text');
@@ -35,6 +38,12 @@ test('a new game has the starter, the packages it needs and theirs, sums and AGE
   assert.match(read('AGENTS.md'), /^# my-game: for agents/);
   assert.equal(Object.keys(JSON.parse(read('engine/sums.json')).files).length, 12)
   assert.equal(read('engine/kit/README.md').trim(), '# Kit\n\nSee `engine/plain`.');
+});
+
+test('a package that uses a fetched one brings the lock along, and only then', () => {
+  assert.equal(orc('fetching', '--from', 'more').code, 0);
+  assert.ok(fs.existsSync(path.join(at, 'fetching/package.lock')));
+  assert.ok(!fs.existsSync(path.join(at, 'my-game/package.lock')));
 });
 
 test('it never writes over something, and names what there is', () => {

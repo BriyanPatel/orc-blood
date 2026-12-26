@@ -48,6 +48,8 @@ pub fn Game.step(mut g: Game, held: u32) {
     if held & ASK != 0 && g.wants.len() == 1 { g.wants.push("not/there.png") }
     if held & SMUDGE != 0 { g.smudge = true }
     if held & PEEK != 0 { g.peeks = true }
+    // The tests put a loop without an end here.
+    if g.steps >= 1000000 { return }
     if g.over != 0 { return }
     if held & RIGHT != 0 { g.x += 0.0625 }
     if held & LEFT != 0 { g.x -= 0.0625 }

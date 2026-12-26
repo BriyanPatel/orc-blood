@@ -81,6 +81,9 @@ export async function create(argv) {
     for (const f of ['blood.md', 'first-page.md']) copy(`docs/${f}`, forGames(read('docs', f)));
     write('engine/sums.json', `${JSON.stringify({ from: 'ORC BLOOD', commit, files }, null, 1)}\n`);
     write('workspace.blood', `Workspace {\n    toolchain: "${BLOOD}"\n    members: [${['game', ...names.map((p) => `engine/${p}`)].map((m) => `"${m}"`).join(', ')}]\n}\n`);
+    // What isn't the engine's own is fetched by its sum, at the first `orc check`.
+    const fetches = names.some((p) => /source:/.test(bare(fs.readFileSync(path.join(engine.get(p), 'package.blood'), 'utf8'))));
+    if (fetches) write('package.lock', read('package.lock'));
     write('AGENTS.md', read('docs/AGENTS.template.md').replace(/^# AGENTS\.md$/m, `# ${name}: for agents`));
     write('.gitignore', '/.orc/\n.blood/\n');
     fs.mkdirSync(to, { recursive: true });

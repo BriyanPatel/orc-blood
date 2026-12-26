@@ -42,7 +42,8 @@ const FIXES = {
   game: 'Look at what the game does at this step.',
 };
 
-const PATIENCE = 90;      // seconds for one answer; drawing in software on a busy computer takes its time
+// Seconds for one answer: drawing in software on a busy computer takes its time.
+const PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 export class Stage {
   static async open(game, wasm, { width, height, seed = 1n, level = 'medium' }) {
     const s = new Stage();
@@ -55,7 +56,7 @@ export class Stage {
       s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
       s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
-      await s.page.goto(`${s.address}/?tool&seed=${seed}&level=${level}`);
+      await s.page.goto(`${s.address}/?tool&seed=${seed}&level=${level}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
       const o = await s.ask(() => window.orc.then((x) => ({ ok: x.ok, wrong: x.wrong, about: x.about })));
       s.stands = o.ok;
       s.about = o.about;
@@ -66,8 +67,9 @@ export class Stage {
   get address() { return `http://127.0.0.1:${this.server.address().port}`; }
   /** Runs something in the page. A step that never ends would hold it for ever. */
   async ask(work, given) {
+    if (this.hangs) throw Object.assign(new Error('the page doesn\'t answer any more'), { late: true });
     let late;
-    const patience = new Promise((_, fail) => { late = setTimeout(() => fail(Object.assign(new Error(`the page gave no answer for ${PATIENCE} seconds`), { late: true })), PATIENCE * 1000); });
+    const patience = new Promise((_, fail) => { late = setTimeout(() => { this.hangs = true; fail(Object.assign(new Error(`the page gave no answer for ${PATIENCE} seconds`), { late: true })); }, PATIENCE * 1000); });
     try { return await Promise.race([this.page.evaluate(work, given), patience]); } finally { clearTimeout(late); }
   }
   /** `what`: start, go, draw or look of the page's `window.orc`. Null when the game failed; `problems()` says why. */
@@ -169,5 +171,14 @@ export class Stage {
       },
     };
   }
-  async close() { this.server?.close(); this.server?.closeAllConnections(); await this.browser?.close().catch(() => {}); }
+  async close() {
+    this.server?.close();
+    this.server?.closeAllConnections();
+    // A page that hangs may keep the browser from closing itself. It gets a moment, and then orc ends all the same:
+    // Playwright ends its browser together with this process.
+    let late;
+    const enough = new Promise((done) => { late = setTimeout(done, this.hangs ? 500 : 5000); });
+    await Promise.race([this.browser?.close().catch(() => {}), enough]);
+    clearTimeout(late);
+  }
 }

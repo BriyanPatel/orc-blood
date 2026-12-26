@@ -5,7 +5,7 @@ import path from 'node:path';
 import { STEPS } from '../web/game.js';
 import { inLine } from './line.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
-import { build, filesIn, findGame, fromBlood, short, sum } from './project.mjs';
+import { bringPackages, build, filesIn, findGame, fromBlood, short, sum } from './project.mjs';
 import { runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
@@ -110,6 +110,7 @@ export async function check(argv) {
     const never = ['how it looks and whether it is fun: look with orc see, and let somebody play', 'speed: everything here is drawn in software', 'other browsers than Chromium'];
     const rest = (why) => [`files, shaders, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
 
+    await bringPackages(game);
     const types = fromBlood(game, await runBlood(['--json', '--all-errors', 'check'], { cwd: game }));
     problems.push(...types);
     add('types', types, 'Blood\'s own check');

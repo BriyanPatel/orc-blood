@@ -145,5 +145,5 @@ async function look(stage, { game, play, eye, width, height, count, film, at, lo
   lines.push(`numbers: ${Object.entries(numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   const missed = judged.filter((j) => !j.ok);
   if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`);
-  return finish({ file: name, step, seconds: round(step / STEPS), width, height, pictures: film || count ? taken.length : 1, camera, drawn, look, numbers, problems: empty ? [empty] : empties, drawnIn: 'software' });
+  return finish({ file: name, step, seconds: round(step / STEPS), width, height, pictures: film || count ? taken.length : 1, camera, drawn, look, numbers, problems: empty ? [{ where: `the picture after ${step} steps`, ...empty }] : empties, drawnIn: 'software' });
 }

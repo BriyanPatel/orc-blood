@@ -2,7 +2,7 @@
 // commands, because they set the way round Blood's known mistakes.
 import path from 'node:path';
 import { inLine } from './line.mjs';
-import { findGame } from './project.mjs';
+import { bringPackages, findGame } from './project.mjs';
 import { stopped } from './say.mjs';
 import { runBlood } from './tools.mjs';
 
@@ -15,7 +15,7 @@ const READ = ['guide', 'show', 'map'];
 export async function blood(argv, { json = false } = {}) {
   if (!READ.includes(argv[0])) throw stopped(argv[0] ? `orc doesn't pass on "blood ${argv[0]}"` : 'it does not say what to read', `For reading there are: ${READ.join(', ')}. To check or build, use: orc check`);
   const work = (cwd) => runBlood([...(json ? ['--json'] : []), ...argv], { cwd }), game = argv[0] === 'guide' ? null : findGame();
-  const r = game ? await inLine(game, 'orc blood', () => work(game)) : await work(path.resolve('.'));
+  const r = game ? await inLine(game, 'orc blood', async () => { await bringPackages(game); return work(game); }) : await work(path.resolve('.'));
   if (r.code !== 0) {
     // Blood says it in its own form; ours has the same everywhere.
     let said = `${r.err}\n${r.out}`.trim();

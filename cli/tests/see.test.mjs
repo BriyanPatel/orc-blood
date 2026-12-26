@@ -102,7 +102,7 @@ test('a black picture under words is still a finding, and so is a strip that beg
   try {
     const a = await black.orc('see', '--size', '320x180', '--json'), b = await late.orc('see', 'win', '--strip', '4', '--size', '160x90', '--json');
     assert.equal(a.code, 1);
-    assert.ok(says(a.json, null, /drew nothing/));
+    assert.ok(says(a.json, /^the picture after 60 steps$/, /drew nothing/), JSON.stringify(a.json.problems));
     assert.equal(b.code, 1);
     assert.ok(says(b.json, /^2 of the pictures, first after 0 steps$/, /drew nothing/), JSON.stringify(b.json.problems));
   } finally { black.end(); late.end(); }
@@ -114,4 +114,19 @@ test('without a browser it says so and ends', async () => {
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', text], { encoding: 'utf8', timeout: 10000, env: { ...process.env, ORC_HOME: g.at } });
   assert.equal(r.signal, null, 'it ended by itself');
   assert.equal(r.stdout, 'Stopped\n');
+});
+
+test('a game that never comes back holds nobody: orc see and orc check say so once and end', async () => {
+  const { spawn } = await import('node:child_process'), path = await import('node:path');
+  await Promise.all(['see', 'check'].map(async (command) => {
+    // Without the unit test: it would run into the same loop, and Blood stops it only after 30 seconds.
+    const h = game(({ swap, remove }) => { swap('game/game.blood', 'if g.steps >= 1000000 { return }', 'while g.steps == 3 { g.got = g.got ^ 1 }'); remove('game/game_tests.blood'); });
+    try {
+      const c = spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), command, '--json'], { cwd: h.at, stdio: ['ignore', 'pipe', 'ignore'], timeout: 25000, env: { ...process.env, ORC_PATIENCE: '4' } });
+      let out = '';
+      c.stdout.on('data', (d) => { out += d; });
+      assert.deepEqual(await new Promise((done) => { c.on('close', (code, signal) => done([code, signal])); }), [1, null], `${command} ended by itself`);
+      assert.ok(says(JSON.parse(out), null, /no answer for 4 seconds/), out);
+    } finally { h.end(); }
+  }));
 });

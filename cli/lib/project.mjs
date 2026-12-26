@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Game, lacks } from '../web/game.js';
-import { stopped } from './say.mjs';
+import { stopped, tell } from './say.mjs';
 import { folderOf, runBlood } from './tools.mjs';
 
 /** The game that the current folder belongs to, or the one in `from`. */
@@ -59,11 +59,22 @@ export function fromBlood(game, r) {
   return problems;
 }
 
+/** Some of the engine's packages use one of Blood's own, which is fetched once for all games of a computer. package.lock
+ *  names it with its sum. After that no network is needed. */
+export async function bringPackages(game) {
+  if (!fs.existsSync(path.join(game, 'package.lock'))) return;
+  if ((await runBlood(['pkg', 'fetch', '--offline'], { cwd: game })).code === 0) return;
+  tell('fetching what package.lock names, once for this computer');
+  const r = await runBlood(['pkg', 'fetch'], { cwd: game });
+  if (r.code !== 0) throw stopped(`what package.lock names can't be fetched: ${(r.err || r.out).trim().split('\n').at(-1)}`, 'Check the network and run the same command again. It is needed only this once.', 'package.lock');
+}
+
 /** Builds the browser's module. { module, bytes, problems }; `module` is missing when it didn't work. */
 export async function build(game) {
   const file = built(game), next = `${file}.new`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.rmSync(next, { force: true });
+  await bringPackages(game);
   const r = await runBlood(['--json', '--all-errors', 'build', 'game', '--release', '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '-o', next], { cwd: game, wasm: true });
   if (r.code !== 0 || !fs.existsSync(next)) return { problems: fromBlood(game, { ...r, code: r.code || 1 }) };
   fs.renameSync(next, file);
