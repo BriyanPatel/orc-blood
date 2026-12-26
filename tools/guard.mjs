@@ -85,16 +85,16 @@ function covered(s) {
 let hits = 0;
 const say = (where, what, todo) => { hits += 1; found.add(`${covered(where)}: ${what}. ${todo}`); };
 
-function look(where, given, isText = true) {
+function look(where, given, isText = true, allowed = []) {
   const text = same(given), place = (i) => (isText ? `${where}:${text.slice(0, i).split('\n').length}` : where);
-  for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0])) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
+  for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !allowed.includes(m[0])) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
   for (const [n, re] of words) for (const m of text.matchAll(re)) { say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
 }
 // Readable pieces only: between them random bytes would look like short words.
 const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join('\n');
-function lookIn(where, bytes, isText, deep = 0) {
+function lookIn(where, bytes, isText, deep = 0, allowed = []) {
   if (isText) {
-    look(where, bytes.toString('utf8'));
+    look(where, bytes.toString('utf8'), true, allowed);
     if (bytes.toString('utf8').includes('\ufffd')) look(where, bytes.toString('latin1'));
   } else {
     look(where, pieces(bytes.toString('utf8')), false);
@@ -143,7 +143,8 @@ function file(name, bytes, mode, tree, where = name) {
   look(`name of ${where}`, name, false);
   if (!kind(name, mode, tree, where, bytes)) return;
   const text = isText(name, bytes), entry = tree.known[name];
-  lookIn(where, bytes, text);
+  // Addresses that a licence wants kept, one by one in the list.
+  lookIn(where, bytes, text, 0, Array.isArray(entry?.addresses) ? entry.addresses : []);
   if (text && !entry?.mentions && name !== 'tools/guard.mjs' && name !== 'tools/guard-test.mjs') { const m = FOREIGN.exec(bytes.toString('utf8')); if (m) say(where, 'speaks of a licence we can\'t take', `Leave it out. If it only talks about it, add "mentions": "why" to its line in ${LIST}`); }
   if (bytes.length > MB && !entry?.large) say(where, `${(bytes.length / MB).toFixed(1)} MB, over 1 MB`, `Make it smaller, or add "large": "why" to its line in ${LIST}`);
 }
