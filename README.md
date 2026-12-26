@@ -2,7 +2,7 @@
 
 A game engine for coding agents, written in [Blood](https://blood-lang.org/). You write one sentence; your agent builds the game, looks at it, plays it, checks it and puts it online.
 
-**Now:** nothing to use yet. This repo holds its licence and its guard. The engine's parts come next, one at a time.
+**Now:** nothing to play yet. The engine's parts arrive one at a time in `packages/`.
 
 **First version:** small 3D games for one player, in the browser: on open ground, in a small arena, or in space.
 
