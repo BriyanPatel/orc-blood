@@ -1,17 +1,17 @@
 # First page: what cannot be guessed
 
-Every rule below is something a coding agent cannot safely infer from Blood's syntax or WebGPU defaults. **Nothing here is marked as fact unless checked against code committed to this repository.** Unchecked parts stay explicitly marked until `kit/` and the remaining engine packages (`model`, `render`, `view`) land on `main`.
+Every rule below is something a coding agent cannot safely infer from Blood's syntax or WebGPU defaults. **Nothing here is marked as fact unless checked against code committed to this repository.** Unchecked parts stay explicitly marked until `kit/` and the remaining engine packages (`render`, `view`) land on `main`.
 
 ## World, mesh, camera, depth, and light
 
 | Convention | Checked facts | Still unchecked |
 |---|---|---|
-| **Up and ahead** | **`+Y` is vertical up** in `basis` (`WORLD_Y_MIN = -64` m, `WORLD_Y_MAX = 192` m; `ChunkCoord.in_world` checks `c.y` in `packages/basis/coord.blood`). | Ahead axis (`-Z` vs `+Z`), handedness, and yaw/pitch signs (waiting for `kit/` and `packages/render`). |
+| **Up and ahead** | **`+Y` is vertical up** in `basis` (`WORLD_Y_MIN = -64` m, `WORLD_Y_MAX = 192` m; `ChunkCoord.in_world` checks `c.y` in `packages/basis/coord.blood`). The space starter assumes **`+Y` up and `-Z` ahead** (`starters/space/game/picture.blood`). | `kit.UP`, `kit.AHEAD`, `kit.RIGHT` definitions, handedness, and yaw/pitch signs (waiting for `kit/` and `packages/render`). |
 | **Units (metres)** | **1 cell = 1 metre** (`CHUNK_SIZE = 32` at 1 m, `Cell` in metres). Deterministic network/save positions use `WorldPos` in fixed-point **millimetres** (`MM_PER_M = 1000`, `mm_to_m(v) = v.to_f32() / 1000.0`, `packages/basis/coord.blood`). | `kit/` mesh and camera defaults (waiting for `kit/`). |
-| **Triangle winding** | — | Whether front faces are counter-clockwise (CCW) (waiting for `kit/`, `packages/model`, `packages/render`). |
+| **Triangle winding** | **Counter-clockwise (CCW) front faces** for loaded models (`Mesh.indices`: "triangle list, counter-clockwise from the front" in `packages/model/types.blood`). | `kit/` primitive meshes and GPU pipeline front-face/culling state (waiting for `kit/` and `packages/render`). |
 | **Camera-relative places** | — | Whether world positions are shifted relative to the camera before `f32` GPU upload (waiting for `kit/` and `packages/render`). |
 | **Depth buffer** | — | Whether depth is reversed (near `1.0`, far `0.0`, clear `0.0`, compare `Greater`) (waiting for `kit/` and `packages/render`). |
-| **Light and colour space** | **Colour textures decode to linear light for filtering**: `texture.Use.Color` converts sRGB bytes via `TO_LINEAR`, averages in linear light, re-encodes to sRGB, and emits `RGBA8_SRGB`. `Use.Normal` and `Use.Data` stay linear `RGBA8` (`packages/texture/texture.blood`, `packages/texture/srgb.blood`). | Shader lighting math, tone mapping, and swapchain output format (waiting for `kit/` and `packages/render`). |
+| **Light and colour space** | **Linear light for colour filtering and vertex colours**: `texture.Use.Color` converts sRGB bytes via `TO_LINEAR`, averages in linear light, re-encodes to sRGB, and emits `RGBA8_SRGB`; `Use.Normal` and `Use.Data` stay linear `RGBA8` (`packages/texture/texture.blood`, `packages/texture/srgb.blood`). In `model`, `Mesh.colors` is linear RGBA, while base colour and emissive images are sRGB and normal/roughness images are linear (`packages/model/types.blood`). | Shader lighting math, tone mapping, and swapchain output format (waiting for `kit/` and `packages/render`). |
 
 ## Game contract and UI (checked against `cli/CONTRACT.md`)
 
@@ -25,5 +25,5 @@ Checked against `cli/CONTRACT.md` (contract version 1):
 
 ## Next to read
 
-- Language traps (verified against Blood 0.0.23): [docs/blood.md](blood.md)
-- Export contract between games and `orc`: [cli/CONTRACT.md](../cli/CONTRACT.md)
+- Language traps (verified against Blood 0.0.23): [blood.md](blood.md)
+- Export contract between games and `orc`: `cli/CONTRACT.md` (in the engine repo)

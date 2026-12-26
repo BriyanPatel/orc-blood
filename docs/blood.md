@@ -4,12 +4,14 @@ ORC BLOOD pins **Blood 0.0.23**. One statement per line (`;` optional), `//` and
 
 ## Ask the compiler first
 
+Inside a game folder, `blood` is not on `PATH`; call it read-only through `orc blood`:
+
 ```sh
-blood guide                       # overview, 5 core laws, CLI verbs
-blood guide std                   # compact stdlib signatures
-blood guide language              # also: ownership, effects, traps, testing
-blood map --sig 'std.text.*'      # list signatures in a module or file
-blood show --docs std.Vec.retain  # docs, signature, or callers (--sig, --callers)
+orc blood guide                       # overview, 5 core laws, CLI verbs
+orc blood guide std                   # compact stdlib signatures
+orc blood guide language              # also: ownership, effects, traps, testing
+orc blood map --sig 'kit.*'           # list signatures in a package or module (e.g. 'std.text.*')
+orc blood show --docs std.Vec.retain  # docs, signature, or callers (--sig, --callers)
 ```
 
 ## Write this, not that
