@@ -28,6 +28,7 @@ try {
   change('a file more', () => put(ours, 'packages/a/z.blood', 'z'), 'packages/a isn\'t what was copied');
   change('a file less', () => fs.rmSync(path.join(ours, 'packages/a/deep/x.blood')), 'packages/a isn\'t what was copied');
   change('a file that may be run', () => fs.chmodSync(path.join(ours, 'packages/a/package.blood'), 0o755), 'packages/a isn\'t what was copied');
+  change('a file beside the packages', () => put(ours, 'packages/hack.blood', 'h'), 'packages/hack.blood lies beside');
   change('the whole package gone', () => fs.rmSync(path.join(ours, 'packages/a'), { recursive: true }), 'packages/a isn\'t what was copied');
   change('a package of our own among them', () => put(ours, 'packages/new/package.blood', 'n'), 'packages/new isn\'t in');
   put(game, 'engine/a/deep/x.blood', 'x2'); want('changes there that aren\'t committed', copy(), 1, 'aren\'t committed'); fs.rmSync(path.join(game, 'engine/a/deep/x.blood')); put(game, 'engine/a/new.blood', 'n'); all(game, 'two');

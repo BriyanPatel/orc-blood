@@ -87,7 +87,7 @@ const say = (where, what, todo) => { hits += 1; found.add(`${covered(where)}: ${
 
 function look(where, given, isText = true, allowed = []) {
   const text = same(given), place = (i) => (isText ? `${where}:${text.slice(0, i).split('\n').length}` : where);
-  for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !allowed.includes(m[0])) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
+  for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !(what === MAIL && allowed.includes(m[0]))) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
   for (const [n, re] of words) for (const m of text.matchAll(re)) { say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
 }
 // Readable pieces only: between them random bytes would look like short words.
@@ -239,7 +239,7 @@ if (has('--message')) {
   const trees = new Map(at.map((c) => [c, treeOf(c, lists.get(`${c}:${LIST}`), lists.get(`${c}:${NOTICES}`))]));
   const keyOf = ([c, name, blob, mode]) => sum(rules, mode, blob, name, trees.get(c).known[name] ?? null, trees.get(c).notices.includes(name));
   const blobs = batch([...new Set([...seen.values()].filter((f) => f[3] !== '160000' && !before.has(keyOf(f))).map((f) => f[2]))]);
-  for (const f of seen.values()) { const [c, name, blob, mode] = f; todo(keyOf(f), () => file(name, blobs.get(blob) ?? Buffer.alloc(0), mode, trees.get(c), `${c.slice(0, 8)} ${name}`)); }
+  for (const f of seen.values()) { const [c, name, blob, mode] = f; todo(keyOf(f), () => file(name, mode === '160000' ? Buffer.alloc(0) : blobs.get(blob), mode, trees.get(c), `${c.slice(0, 8)} ${name}`)); }
   if (words.length) { fs.writeFileSync(`${memory}.${process.pid}`, [...clean].join('\n')); fs.renameSync(`${memory}.${process.pid}`, memory); }
   what = `${commits.length} commits, ${new Set([...seen.values()].map((f) => `${f[2]} ${f[1]}`)).size} files, ${tags.length} signed or described tags`;
 }
