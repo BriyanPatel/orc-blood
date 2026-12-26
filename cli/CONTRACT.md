@@ -61,6 +61,10 @@ ship.x 12.5
 - Names are letters, digits, `_` and `.`. Values are numbers with at most four decimals, never with an exponent, or `true`, `false` or one word.
 - A number that is infinite or none at all goes to `orc_problem`.
 
+### Pictures
+
+The stream's shaders are WGSL, with the entry points `vs` and `fs`.
+
 ## A game may have these
 
 The tools look whether they are there.
@@ -68,7 +72,7 @@ The tools look whether they are there.
 | Export | What |
 |---|---|
 | `orc_auto(h, out: [f32]) -> u32` | What the game's own simple player would do next: 6 numbers, the arguments of `orc_step` in their order. `orc play --auto` hands them to `orc_step` |
-| `orc_free_camera(h, x, y, z, to_x, to_y, to_z, lens: f32)` | Draws from there until it is called with `lens` 0. Only for looking: it never changes the numbers |
+| `orc_free_camera(h, x, y, z, to_x, to_y, to_z, lens: f32)` | Draws from there until it is called with `lens` 0. The lens is in radians, up and down, as in `orc_camera`. Only for looking: it never changes the numbers |
 | `orc_words(h, out: [u8]) -> u32` | Text and boxes on top of the picture, see below |
 | `orc_want(h, i: u32, out: [u8]) -> u32` | The path of the `i`-th file it needs, below `assets/`; nothing when there are no more. It may ask at any time |
 | `orc_file(h, i: u32, ok: u32, bytes: [u8])` | That file. `ok` is 0 when it didn't come. In the tools it comes before the next step |
