@@ -1,0 +1,114 @@
+/// Sun Court. Light the four pads in order. A moving beam sweeps the court every 144 steps.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const AHEAD: u32 = 2
+const BACK: u32 = 3
+const JUMP: u32 = 4
+const RESTART: u32 = 5
+const LIMIT: u32 = 720
+const PADS: u32 = 4
+
+pub struct Play {
+    seed: u64
+    hero: kit.Walker
+    before: kit.Vec3
+    eye: kit.Follow
+    floor: kit.Solid
+    ticks: u32 = 0
+    score: u32 = 0
+    yaw: f32 = 0.0
+    stride: f32 = 0.0
+    state: kit.State = .Playing
+}
+
+fn pad(k: u32) -> kit.Vec3 {
+    kit.vec3(if k < 2 { -4.0 } else { 4.0 }, 0.0, if k == 1 || k == 2 { -4.0 } else { 4.0 })
+}
+
+fn beam(ticks: u32) -> kit.Solid {
+    let z = 6.0 - ((ticks % 288).to_f32() - 144.0).abs() / 12.0
+    kit.block(kit.vec3(0.0, 0.2, z), kit.vec3(13.0, 0.25, 0.28))
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Sun Court")
+            .action("left", ["KeyA", "ArrowLeft"])
+            .action("right", ["KeyD", "ArrowRight"])
+            .action("ahead", ["KeyW", "ArrowUp"])
+            .action("back", ["KeyS", "ArrowDown"])
+            .action("jump", ["Space"])
+            .action("restart", ["KeyR"])
+    }
+
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(seed: u64, _level: u32) -> Self {
+        let start = kit.vec3(0.0, 0.0, 4.0)
+        let eye = kit.follow(start)
+        eye.away = 16.3
+        eye.above = 0.4
+        eye.tilt = -0.86
+        eye.jump_to(start.times(0.2))
+        let floor = kit.block(kit.vec3(0.0, -0.4, 0.0), kit.vec3(13.0, 0.8, 13.0))
+        let hero = kit.walker(start)
+        hero.step(kit.Vec3 {}, false, false, [floor])
+        Play { seed, hero, before: start, eye, floor }
+    }
+
+    fn step(mut g: Self, i: kit.Input) {
+        if i.pressed(RESTART) {
+            g = Play.start(g.seed, 0)
+            return
+        }
+        if g.state != .Playing { return }
+        if g.ticks == 0 && (i.now.held == 0 || i.holds(RESTART)) { return }
+        g.ticks += 1
+        g.before = g.hero.at
+        let wish = kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.eye.yaw)
+        g.hero.step(wish, i.pressed(JUMP), i.holds(JUMP), [g.floor])
+        if wish.length() > 0.0 { g.yaw = kit.turn_towards(g.yaw, kit.yaw_of(wish), 0.32) }
+        g.stride += g.hero.at.minus(g.before).level().length() * 4.0
+        // Follow a little, so even the far edge and the next pad stay in view.
+        g.eye.step(g.hero.at.level().times(0.2), 0.0, 0.0, [g.floor])
+        if g.hero.at.y < -0.3 || beam(g.ticks).touches(g.hero.body()) {
+            g.state = .Lost
+            return
+        }
+        if g.hero.on_ground() && kit.cylinder(pad(g.score), 1.0, 0.04).holds(g.hero.at) {
+            g.score += 1
+        }
+        if g.score == PADS { g.state = .Won } else if g.ticks >= LIMIT { g.state = .Lost }
+    }
+
+    fn state(g: Self) -> kit.State { g.state }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.place("hero", g.hero.at)
+        n.count("score", g.score.to_i64())
+        n.count("remaining", (PADS - g.score).to_i64())
+        n.number("seconds", (LIMIT - g.ticks).to_f32() * kit.STEP)
+        n.number("beam.z", beam(g.ticks).middle.z)
+        n.flag("grounded", g.hero.on_ground())
+    }
+
+    /// Aim for the next pad. Hold jump until clear of the beam.
+    fn auto(g: Self) -> Option<kit.Moves> {
+        if g.state != .Playing { return .Some(kit.Moves {}) }
+        let d = pad(g.score).minus(g.hero.at)
+        let held: u32 = 0
+        if d.x.abs() > 0.35 { held |= kit.holding([if d.x < 0.0 { LEFT } else { RIGHT }]) }
+        if d.z.abs() > 0.35 { held |= kit.holding([if d.z < 0.0 { AHEAD } else { BACK }]) }
+        if (beam(g.ticks).middle.z - g.hero.at.z).abs() < 2.2 { held |= kit.holding([JUMP]) }
+        .Some(kit.Moves { held })
+    }
+
+    fn draw(g: Self, mut p: kit.Picture) {
+        // Keep the last pose on screen, even while the host keeps interpolating.
+        if g.state != .Playing { p.between = 1.0 }
+        p.camera = g.eye.seen(p.between)
+        court(mut p, g)
+        runner(mut p, g)
+        hud(mut p.words, g)
+    }
+}

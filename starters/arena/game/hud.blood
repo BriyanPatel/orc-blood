@@ -1,0 +1,24 @@
+namespace game
+
+fn hud(mut w: kit.Words, g: Play) {
+    let white = kit.rgb(0xFFFFFF)
+    let ink = kit.rgb(0x192442)
+    let gold = kit.rgb(0xFFE56D)
+    w.box(.TopLeft, 3.0, 3.0, 30.0, 12.0, 1.5, ink)
+    w.text(.TopLeft, 5.0, 5.0, 3.6, gold, "SUN COURT")
+    w.text(.TopLeft, 5.0, 10.0, 2.8, white, "${g.score} / $PADS   pads lit")
+    let left = LIMIT - g.ticks
+    w.box(.TopRight, 3.0, 3.0, 20.0, 12.0, 1.5, ink)
+    w.text(.TopRight, 5.0, 5.0, 3.6, white, "${(left + 59) / 60} sec")
+    w.bar(.TopRight, 5.0, 10.5, 16.0, 1.5, left.to_f32() / LIMIT.to_f32(), gold)
+    if g.state == .Playing {
+        w.box(.Bottom, 0.0, 2.5, 94.0, 7.0, 1.5, ink)
+        w.text(.Bottom, 0.0, 4.5, 3.0, white, "WASD to reach gold   /   Space to jump   /   R to reset")
+    } else {
+        let title = if g.state == .Won { "Court alight" } else if g.hero.at.y < -0.3 { "Over the edge" }
+            else if left == 0 { "Time up" } else { "Beam hit" }
+        w.box(.Middle, 0.0, -5.0, 58.0, 21.0, 2.0, ink)
+        w.text(.Middle, 0.0, -8.0, 6.0, gold, title)
+        w.text(.Middle, 0.0, 0.0, 3.0, white, "R   /   Play again")
+    }
+}

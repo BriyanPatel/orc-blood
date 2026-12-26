@@ -1,0 +1,75 @@
+namespace game
+
+fn court(mut p: kit.Picture, g: Play) {
+    p.sky = kit.rgb(0x37B1C4)
+    p.horizon = kit.rgb(0x93ECD7)
+    p.sun = kit.vec3(-0.4, 0.9, 0.25)
+    p.shade = 0.32
+    p.solid(g.floor, kit.rgb(0xA96446))
+    let sand = kit.rgb(0xFFDE9F)
+    for x in -6..=6i32 {
+        for z in -6..=6i32 {
+            let at = kit.vec3(x.to_f32(), 0.005, z.to_f32())
+            p.plane(at, 0.978, 0.978, if (x + z) % 2 == 0 { sand } else { kit.rgb(0xF9CF90) })
+        }
+    }
+    // The sun mosaic lies below the sweeping beam.
+    for k in 0..2u32 {
+        p.add(kit.Thing { shape: .Plane, at: kit.UP.times(0.01 + k.to_f32() * 0.005),
+            size: kit.vec3(1.7, 1.0, 1.7), turn: kit.turn_about(kit.UP, k.to_f32() * 0.785), color: kit.rgb(0xE9935A) })
+    }
+    p.cylinder(kit.Vec3 {}, 0.68, 0.04, sand)
+    for k in 0..PADS {
+        let at = pad(k)
+        let active = k == g.score
+        let color = if active { 0xFFDE30u32 } else if k < g.score { 0x06C9A3u32 } else { 0x556280u32 }
+        p.cylinder(at, 1.12, 0.04, kit.rgb(0x342C49))
+        p.cylinder(at, 1.0, 0.06, kit.rgb(color))
+        p.cylinder(at, 0.78, 0.08, if active { kit.rgb(0xCC482C) } else { kit.rgb(0x293950) })
+        if active {
+            let t = g.ticks.to_f32() * kit.STEP
+            p.add(kit.Thing { shape: .Box, at: at.plus(kit.UP.times(1.0 + 0.14 * (t * 5.0).sin())),
+                size: kit.vec3(0.7, 0.7, 0.7), color: kit.rgb(color),
+                turn: kit.turn_about(kit.RIGHT, 0.78).then(kit.turn_about(kit.UP, t * 3.0)), glow: 0.3 })
+        } else if k < g.score { p.cylinder(at, 0.52, 0.1, kit.rgb(color)) }
+    }
+    let bar = beam(g.ticks)
+    p.solid(bar, kit.rgb(0xFF0B3A))
+    p.box(bar.middle.plus(kit.UP.times(0.13)), kit.vec3(13.0, 0.02, 0.08), kit.rgb(0xFFF9E6))
+    for side in [-1.0f32, 1.0] {
+        let rail = kit.RIGHT.times(side * 6.52)
+        p.box(rail, kit.vec3(0.16, 0.15, 13.0), kit.rgb(0x332D52))
+        p.cylinder(bar.middle.plus(rail), 0.35, 0.58, kit.rgb(0xCE1840))
+    }
+    // A ring of tiled pillars around the court.
+    let r = kit.dice(g.seed, "colonnade")
+    for k in 0..24u32 {
+        let base = kit.vec3(0.0, -1.6, -10.6).turned(k.to_f32() * std.f32.TAU / 24.0)
+        let high = r.range_f32(3.0, 5.0)
+        p.cylinder(base, 0.67, high, kit.rgb(0xC56745))
+        let top = base.plus(kit.UP.times(high * 0.5))
+        p.cylinder(top, 0.85, 0.32, sand)
+        p.cylinder(top, 0.54, 0.42, kit.rgb(0x1C948F))
+        p.cylinder(top.minus(kit.UP.times(0.45)), 0.7, 0.14, sand)
+    }
+}
+
+/// A tiny runner assembled from shapes. The stride follows distance travelled.
+fn runner(mut p: kit.Picture, g: Play) {
+    let at = g.before.mix(g.hero.at, p.between)
+    let up = kit.UP
+    let navy = kit.rgb(0x192442)
+    let coat = kit.rgb(0x2863BF)
+    let step = if g.hero.on_ground() { g.stride.sin() * g.hero.steer.velocity.level().length() * 0.04 } else { 0.24f32 }
+    if at.y >= 0.0 { p.cylinder(at.level().plus(up.times(0.06)), 0.48, 0.02, kit.rgb(0xAC7458)) }
+    for s in [-1.0f32, 1.0] {
+        p.ball(at.plus(kit.vec3(s * 0.18, 0.17, s * step).turned(g.yaw)), 0.19, navy)
+        p.ball(at.plus(kit.vec3(s * 0.42, 0.67, -s * step).turned(g.yaw)), 0.16, coat)
+    }
+    p.cylinder(at.plus(up.times(0.59)), 0.35, 0.65, coat)
+    p.cylinder(at.plus(up.times(0.89)), 0.39, 0.18, kit.rgb(0xFC552A))
+    p.ball(at.plus(up.times(1.34)), 0.47, kit.rgb(0xFFFCDF))
+    p.add(kit.Thing { shape: .Box, at: at.plus(kit.vec3(0.0, 1.36, -0.37).turned(g.yaw)),
+        size: kit.vec3(0.62, 0.25, 0.2), turn: kit.turn_about(up, g.yaw), color: navy })
+    p.ball(at.plus(up.times(1.83)), 0.14, kit.rgb(0xFC552A))
+}

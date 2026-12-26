@@ -1,0 +1,20 @@
+namespace game
+
+test "the beam turns at both rails and the edge cannot bypass it" {
+    assert beam(0).middle.z == -6.0
+    assert beam(144).middle.z == 6.0
+    assert beam(288).middle.z == -6.0
+    let r = kit.run<Play>(7, 0)
+    for _ in 0..60u32 { r.step(kit.Moves { held: kit.holding([BACK]) }) }
+    assert r.game.state == .Lost && r.game.hero.at.y < -0.3
+}
+
+test "a held restart waits for movement, and the final picture stays still" {
+    let r = kit.run<Play>(7, 0)
+    for _ in 0..120u32 { r.step(kit.Moves { held: kit.holding([RIGHT]) }) }
+    assert r.game.state == .Lost
+    let (a, b) = (r.picture(0.0), r.picture(1.0))
+    assert a.camera == b.camera && a.things == b.things
+    for _ in 0..180u32 { r.step(kit.Moves { held: kit.holding([RESTART]) }) }
+    assert r.game.state == .Playing && r.game.ticks == 0
+}

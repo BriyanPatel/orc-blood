@@ -1,0 +1,16 @@
+# Start at the near left pad, then go clockwise. Jump on both crossings.
+seed 7
+hold left 40
+expect score = 1
+hold ahead 20
+hold ahead+jump 35
+hold ahead 25
+expect score = 2
+hold right 80
+expect score = 3
+hold back 10
+hold back+jump 35
+hold back 35
+expect state = won
+expect score = 4
+expect remaining = 0
