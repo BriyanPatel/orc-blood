@@ -1,0 +1,12 @@
+# The hero lands, runs, jumps, and the game can be started again.
+wait 30
+expect state = playing
+expect on_ground = true
+expect coins = 0
+hold ahead 30
+expect hero.z < 4
+tap jump
+expect on_ground = false
+until on_ground = true within 2s
+tap again
+expect hero.z = 5

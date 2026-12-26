@@ -1,0 +1,9 @@
+# Who does nothing runs out of time, and who walks off the edge falls.
+wait 61s
+expect state = lost
+expect left = 0
+tap again
+expect state = playing
+hold back 3s
+until state = lost within 5s
+expect left > 50
