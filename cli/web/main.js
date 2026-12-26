@@ -139,6 +139,7 @@ function driven({ game, host, words, module }) {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
       const drawn = host.run(game.draw(width, height, 1));
       words.show(game.words(), width, height);
+      await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();
       return { step: game.steps, camera: game.camera(), drawn: { ...drawn, words: words.place.childElementCount, width, height }, numbers: game.numbers(), problem: game.problem() };
     },

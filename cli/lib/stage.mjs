@@ -10,12 +10,13 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'applic
 // Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
 const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:";
 
-function serve(game, wasm) {
-  const web = path.join(CLI, 'web'), pages = new Set(fs.readdirSync(web)), assets = new Set(filesIn(path.join(game, 'assets')));
+/** `files`: what is asked for below assets/ and doesn't lie in the game: { name: bytes }. */
+function serve(game, wasm, files = {}) {
+  const web = path.join(CLI, 'web'), pages = new Set(fs.readdirSync(web)), assets = new Set(game ? filesIn(path.join(game, 'assets')) : []);
   const server = http.createServer((ask, answer) => {
     let name;
     try { name = decodeURIComponent(new URL(ask.url, 'http://x').pathname).slice(1) || 'index.html'; } catch { name = ''; }
-    const body = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(path.join(game, name)) : null;
+    const body = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(path.join(game, name)) : null;
     answer.writeHead(body === null ? 404 : 200, { 'content-type': name === 'blank' ? 'text/html' : TYPES[path.extname(name)] ?? 'application/octet-stream', 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store' });
     answer.end(body);
   });
@@ -45,14 +46,14 @@ const FIXES = {
 // Seconds for one answer: drawing in software on a busy computer takes its time.
 const PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 export class Stage {
-  static async open(game, wasm, { width, height, seed = 1n, level = 'medium' }) {
+  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files }) {
     const s = new Stage();
     s.game = game;
     s.found = [];
     try {
       // One after the other, and what is open is closed whatever happens: an open server or browser keeps orc from ending.
       s.browser = await launch();
-      s.server = await serve(game, wasm);
+      s.server = await serve(game, wasm, files);
       s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
       s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
@@ -63,6 +64,12 @@ export class Stage {
       if (!o.ok) s.found.push(o.wrong);
       return s;
     } catch (e) { await s.close(); throw e; }
+  }
+  /** Only a browser to work with pictures, without a game. */
+  static async paper() {
+    const s = new Stage();
+    s.found = [];
+    try { s.browser = await launch(); s.server = await serve(null, null); return s; } catch (e) { await s.close(); throw e; }
   }
   get address() { return `http://127.0.0.1:${this.server.address().port}`; }
   /** Runs something in the page. A step that never ends would hold it for ever. */
@@ -87,8 +94,10 @@ export class Stage {
   }
   async problems() {
     const own = this.stands === undefined ? [] : await this.ask(() => window.orc.then((x) => x.problems)).catch(() => []);
+    // A shader with a mistake makes everything that uses it invalid: the mistake alone is what to mend.
+    const all = [...own, ...this.found], shader = all.some((p) => p.kind === 'shader'), follows = (p) => shader && p.kind === 'card' && /due to a previous error|CreateShaderModule/.test(p.text);
     const seen = new Set(), out = [];
-    for (const p of [...own, ...this.found]) {
+    for (const p of all.filter((x) => !follows(x))) {
       const key = `${p.kind} ${p.text}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -180,5 +189,7 @@ export class Stage {
     const enough = new Promise((done) => { late = setTimeout(done, this.hangs ? 500 : 5000); });
     await Promise.race([this.browser?.close().catch(() => {}), enough]);
     clearTimeout(late);
+    // Only if something still keeps orc open by then: its answer is written, and Playwright ends its browser with it.
+    if (this.hangs) setTimeout(() => process.exit(), 3000).unref();
   }
 }

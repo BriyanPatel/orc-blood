@@ -60,6 +60,7 @@ test('a shader with a mistake: the line in the game\'s own file', async () => {
   assert.equal(code, 1);
   const p = says(json, /^game\/game\.blood:\d+$/, /colour_of_nothing/);
   assert.ok(p, JSON.stringify(json.problems));
+  assert.equal(json.problems.length, 1, 'only the mistake, and not all that follows from it');
   const line = Number(p.where.split(':')[1]);
   assert.match(g.read('game/game.blood').toString().split('\n')[line - 1], /colour_of_nothing/);
 });

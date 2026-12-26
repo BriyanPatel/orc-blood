@@ -1,0 +1,98 @@
+// orc model: each fault it knows, in made-up models, and the starters' real ones, which have none.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { lookAt, measure, pictureSize, readGlb } from '../lib/glb.mjs';
+import { png } from '../lib/png.mjs';
+import { block, glb } from './glb.mjs';
+
+const look = (parts, change) => measure(readGlb(glb(parts, change))), has = (list, where, what) => list.find((p) => where.test(p.where) && what.test(p.what));
+const good = block([-1, 0, -2], [1, 1, 2]);
+
+test('a good block: its measures, and nothing to complain about', () => {
+  const { facts, problems, hints } = look([good]);
+  assert.deepEqual([facts.size, facts.triangles, facts.openEdges, facts.lowest, facts.seenThrough], [{ x: 2, y: 1, z: 4 }, 12, 0, 0, 0]);
+  assert.deepEqual([problems, hints], [[], []]);
+});
+
+test('places, sizes and mirrored parts are followed', () => {
+  const { facts, problems } = look([block([-1, -1, -1], [1, 1, 1], { at: [0, 1, 0], scale: [-1, 1, 2] })]);
+  assert.deepEqual(facts.size, { x: 2, y: 2, z: 4 });
+  assert.equal(facts.lowest, 0);
+  assert.deepEqual(problems, [], 'a mirrored part is not inside out');
+});
+
+test('each fault is found, with what to do', () => {
+  const inside = { ...good, triangles: good.triangles.map(([a, b, c]) => [a, c, b]) }, outward = look([good]).flat.normals, one = { ...good, triangles: good.triangles.map((t, i) => (i ? t : [t[0], t[2], t[1]])), normals: outward };
+  for (const [name, r, where, what] of [
+    ['inside out, normals as well', look([inside]), /holes/, /sees through 100% of it/],
+    ['inside out', look([{ ...inside, normals: outward }]), /order/, /inside out/],
+    ['one the wrong way', look([one]), /order/, /1 of 12 triangles run against/],
+    ['no normals', look([{ ...good, normals: null }]), /normals/, /have none/],
+    ['normals of length 0', look([{ ...good, normals: Array(36).fill([0, 0, 0]) }]), /normals/, /not of length 1/],
+    ['an open side', look([{ ...good, triangles: good.triangles.slice(2) }]), /holes/, /looking along 0, 0, 1.*4 edges are open/],
+    ['in millimetres', look([block([-1000, 0, -2000], [1000, 900, 2000])]), /size/, /4000 m/],
+    ['a tiny one', look([block([0, 0, 0], [0.002, 0.002, 0.002])]), /size/, /0\.002 m/],
+    ['compressed', look([good], (j) => { j.extensionsUsed = ['KHR_draco_mesh_compression']; }), /file/, /KHR_draco/],
+    ['lines', look([good, block([0, 0, 0], [1, 1, 1])], (j) => { j.meshes[1].primitives[0].mode = 1; }), /triangles/, /lines or points/],
+    ['no number', look([block([0, 0, 0], [1, NaN, 1])]), /triangles/, /no real place/],
+    ['nothing', look([good], (j) => { j.scenes[0].nodes = []; }), /file/, /no triangle/],
+  ]) { const p = has(r.problems, where, what); assert.ok(p, `${name}: ${JSON.stringify(r.problems)}`); assert.ok(p.fix.length > 20, name); }
+});
+
+test('what may be meant so is a hint and no fault', () => {
+  const nose = [block([-3, 0, -0.5], [1, 1, 0.5]), block([1, 0.4, -0.1], [3, 0.6, 0.1], { name: 'nose' })];
+  for (const [name, r, where, what] of [
+    ['looks to the side', look(nose), /front/, /look to the side/],
+    ['far from its origin', look([block([10, 0, 10], [11, 1, 11])]), /origin/, /outside of it/],
+    ['a sheet', look([block([-1, 0, -1], [1, 0, 1])]), /thin/, /is a sheet/],
+    ['no area', look([{ ...good, triangles: [...good.triangles, [0, 0, 1]], normals: Array(39).fill([0, 1, 0]) }]), /thin/, /1 triangles have no area/],
+    ['white', look([{ ...good, colour: [1, 1, 1, 1] }]), /colours/, /no colour of its own/],
+    ['joints', look([good, block([-0.1, 0, -0.1], [0.1, 1, 0.1], { name: 'arm', at: [1, 1, 0] })]), /parts/, /2 parts have origins of their own/],
+    ['movements', look([good], (j) => { j.animations = [{ name: 'walk', channels: [], samplers: [] }]; }), /parts/, /walk/],
+  ]) assert.ok(has(r.hints, where, what), `${name}: ${JSON.stringify(r.hints)}`);
+});
+
+test('broken files say so and nothing breaks', () => {
+  const b = glb([good]);
+  for (const [bytes, what] of [[Buffer.from('hello'), /no \.glb/], [b.subarray(0, 300), /cut off/], [glb([good], (j) => { j.accessors[0].count = 1e6; }), /past the end/], [glb([good], (j) => { j.nodes[0].children = [0]; }), /in a ring/], [glb([good], (j) => { j.nodes[0].mesh = 7; }), /isn't there/]]) assert.throws(() => measure(readGlb(bytes)), (e) => e.name === 'Stopped' && what.test(e.message), String(what));
+});
+
+test('the outline and the pictures\' sizes', () => {
+  const v = lookAt(look([good]).flat, [0, 0, 1], 100), at = (x, y) => v.mask[y * 100 + x], small = png(3, 2, (x) => x * 100);
+  assert.deepEqual([at(50, 50), at(50, 5), at(5, 50)], [1, 0, 0]);
+  assert.deepEqual(pictureSize(small), [3, 2]);
+  assert.deepEqual(pictureSize(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 20, 0, 30, 3, 0, 0])), [30, 20]);
+});
+
+const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-model-')), models = path.join(import.meta.dirname, '../../starters/space/assets');
+after(() => fs.rmSync(at, { recursive: true, force: true }));
+const orc = (...args) => { const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'model', ...args, '--json'], { cwd: at, encoding: 'utf8' }); return { code: r.status, json: JSON.parse(r.stdout) }; };
+
+test('the starters\' own models have no fault', () => {
+  for (const f of fs.readdirSync(models).filter((n) => n.endsWith('.glb'))) assert.deepEqual(measure(readGlb(fs.readFileSync(path.join(models, f)))).problems, [], f);
+});
+
+test('the command: a sheet, exit codes, and what nobody looked at', () => {
+  const a = orc(path.join(models, 'kestrel.glb'), '--out', 'sheet.png');
+  assert.equal(a.code, 0, JSON.stringify(a.json.problems));
+  assert.deepEqual(a.json.size, { x: 2.4, y: 0.691, z: 2.1 });
+  assert.equal(a.json.sheet, 'sheet.png');
+  assert.ok(fs.readFileSync(path.join(at, 'sheet.png')).readUInt32BE(16) > 1400);
+  assert.deepEqual(a.json.unchecked.length, 1, `only whether the front is the front: ${a.json.unchecked}`);
+  fs.writeFileSync(path.join(at, 'bad.glb'), 'no');
+  assert.equal(orc('bad.glb').code, 1);
+  assert.equal(orc('none.glb').code, 2);
+  assert.equal(orc().code, 2);
+});
+
+test('a model the engine can\'t read is a fault, in the engine\'s own words', () => {
+  fs.writeFileSync(path.join(at, 'bones.glb'), glb([good], (j) => { j.nodes[0].matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]; }));
+  const r = orc('bones.glb');
+  assert.equal(r.code, 1);
+  assert.ok(has(r.json.problems, /^file$/, /matrices/));
+  assert.ok(has(r.json.problems, /^the engine$/, /./), JSON.stringify(r.json.problems));
+});

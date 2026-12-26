@@ -12,6 +12,7 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 
 | Where | What |
 |---|---|
+| `viewer/` | The small game that shows a model for `orc model` |
 | `CONTRACT.md` | What a game exports so that this command and the page can run it |
 | `orc.mjs`, `lib/` | The commands |
 | `web/` | The page of every game, and what plays its drawing commands. `game.js` and `play.js` run in Node too |

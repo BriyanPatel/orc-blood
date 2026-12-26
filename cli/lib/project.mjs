@@ -3,8 +3,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Game, lacks } from '../web/game.js';
+import { inLine } from './line.mjs';
 import { stopped, tell } from './say.mjs';
-import { folderOf, runBlood } from './tools.mjs';
+import { HOME, folderOf, runBlood } from './tools.mjs';
 
 /** The game that the current folder belongs to, or the one in `from`. */
 export function findGame(from = '.') {
@@ -64,8 +65,13 @@ export function fromBlood(game, r) {
 export async function bringPackages(game) {
   if (!fs.existsSync(path.join(game, 'package.lock'))) return;
   if ((await runBlood(['pkg', 'fetch', '--offline'], { cwd: game })).code === 0) return;
-  tell('fetching what package.lock names, once for this computer');
-  const r = await runBlood(['pkg', 'fetch'], { cwd: game });
+  // All games share the place it goes to, so two of them don't fetch at once.
+  const r = await inLine(HOME, 'fetching packages', async () => {
+    const there = await runBlood(['pkg', 'fetch', '--offline'], { cwd: game });
+    if (there.code === 0) return there;
+    tell('fetching what package.lock names, once for this computer');
+    return runBlood(['pkg', 'fetch'], { cwd: game });
+  });
   if (r.code !== 0) throw stopped(`what package.lock names can't be fetched: ${(r.err || r.out).trim().split('\n').at(-1)}`, 'Check the network and run the same command again. It is needed only this once.', 'package.lock');
 }
 

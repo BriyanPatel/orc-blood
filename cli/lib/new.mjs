@@ -39,6 +39,41 @@ const own = (folder) => {
 const forGames = (text) => text.replace(/\n## Checks\n[\s\S]*?(?=\n## |$)/, '\n').replace(/ — run `node docs\/check-snippets\.mjs`[^.\n]*/, '').replaceAll('`kit/plain`', '`engine/plain`').replaceAll('`cli/CONTRACT.md`', '`engine/cli/CONTRACT.md`');
 const FORBIDDEN = 'Use letters, digits, - and _.';
 
+/** Puts a game together in `stage`: what lies in `from`, the engine's packages it needs, and what an agent reads. */
+export function assemble(from, stage, name) {
+  const have = packages(), engine = new Map(), ask = needs(path.join(from, 'game'));
+  for (let p; (p = ask.pop());) {
+    if (engine.has(p)) continue;
+    if (!have.has(p)) throw stopped(`${path.basename(from)} needs the package ${p}, and the engine has none of that name`, 'The engine\'s repository is not complete. Bring it up to date.');
+    engine.set(p, have.get(p));
+    ask.push(...needs(have.get(p)));
+  }
+  const read = (...f) => { try { return fs.readFileSync(path.join(REPO, ...f), 'utf8'); } catch (e) { throw stopped(`the engine's ${f.join('/')} can't be read: ${e.code}`, 'The engine\'s repository is not complete. Bring it up to date.'); } };
+  const commit = spawnSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() || null, names = [...engine.keys()].sort();
+  const write = (file, bytes) => { fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true }); fs.writeFileSync(path.join(stage, file), bytes); };
+  for (const f of filesIn(from)) if (!f.startsWith('engine/') && f !== 'workspace.blood') write(f, fs.readFileSync(path.join(from, f)));
+  const files = {};
+  const copy = (f, bytes) => { write(`engine/${f}`, bytes); files[f] = sum(bytes); };
+  for (const p of names) {
+    const folder = engine.get(p);
+    for (const f of own(folder)) { const bytes = fs.readFileSync(path.join(folder, f)); copy(`${p}/${f}`, f.endsWith('.md') ? forGames(bytes.toString()) : bytes); }
+    // Its example is what an agent reads first. It lies there for reading and is no part of the game.
+    for (const f of filesIn(path.join(folder, 'example/game'))) copy(`${p}/example/game/${f}`, fs.readFileSync(path.join(folder, 'example/game', f)));
+  }
+  for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md']) copy(f, read(f));
+  copy('cli/CONTRACT.md', read('cli/CONTRACT.md'));
+  // What an agent has to read must lie in the game: it may never see the engine's repository.
+  for (const f of ['blood.md', 'first-page.md']) copy(`docs/${f}`, forGames(read('docs', f)));
+  write('engine/sums.json', `${JSON.stringify({ from: 'ORC BLOOD', commit, files }, null, 1)}\n`);
+  write('workspace.blood', `Workspace {\n    toolchain: "${BLOOD}"\n    members: [${['game', ...names.map((p) => `engine/${p}`)].map((m) => `"${m}"`).join(', ')}]\n}\n`);
+  // What isn't the engine's own is fetched by its sum, at the first `orc check`.
+  const fetches = [path.join(from, 'game'), ...engine.values()].some((f) => /source:/.test(bare(fs.readFileSync(path.join(f, 'package.blood'), 'utf8'))));
+  if (fetches) write('package.lock', read('package.lock'));
+  write('AGENTS.md', read('docs/AGENTS.template.md').replace(/^# AGENTS\.md$/m, `# ${name}: for agents`));
+  write('.gitignore', '/.orc/\n.blood/\n');
+  return { names, commit };
+}
+
 export async function create(argv) {
   const { named, plain } = options(argv, { from: true });
   const all = starters();
@@ -51,41 +86,12 @@ export async function create(argv) {
   if (there?.isSymbolicLink()) throw stopped(`${plain[0]} is a link to somewhere else`, 'Name the folder itself.');
   if (there && (!there.isDirectory() || fs.readdirSync(to).some((f) => f !== '.git'))) throw taken();
 
-  const have = packages(), engine = new Map(), ask = needs(path.join(from, 'game'));
-  for (let p; (p = ask.pop());) {
-    if (engine.has(p)) continue;
-    if (!have.has(p)) throw stopped(`the starter ${named.from} needs the package ${p}, and the engine has none of that name`, 'The engine\'s repository is not complete. Bring it up to date.');
-    engine.set(p, have.get(p));
-    ask.push(...needs(have.get(p)));
-  }
-  const read = (...f) => { try { return fs.readFileSync(path.join(REPO, ...f), 'utf8'); } catch (e) { throw stopped(`the engine's ${f.join('/')} can't be read: ${e.code}`, 'The engine\'s repository is not complete. Bring it up to date.'); } };
-  const commit = spawnSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() || null, names = [...engine.keys()].sort();
-
   // Made aside and then moved, so that nobody ever finds half a game.
   fs.mkdirSync(path.dirname(to), { recursive: true });
   const stage = fs.mkdtempSync(path.join(path.dirname(to), `.${name}-`));
+  let names, commit;
   try {
-    const write = (file, bytes) => { fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true }); fs.writeFileSync(path.join(stage, file), bytes); };
-    for (const f of filesIn(from)) if (!f.startsWith('engine/') && f !== 'workspace.blood') write(f, fs.readFileSync(path.join(from, f)));
-    const files = {};
-    const copy = (f, bytes) => { write(`engine/${f}`, bytes); files[f] = sum(bytes); };
-    for (const p of names) {
-      const folder = engine.get(p);
-      for (const f of own(folder)) { const bytes = fs.readFileSync(path.join(folder, f)); copy(`${p}/${f}`, f.endsWith('.md') ? forGames(bytes.toString()) : bytes); }
-      // Its example is what an agent reads first. It lies there for reading and is no part of the game.
-      for (const f of filesIn(path.join(folder, 'example/game'))) copy(`${p}/example/game/${f}`, fs.readFileSync(path.join(folder, 'example/game', f)));
-    }
-    for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md']) copy(f, read(f));
-    copy('cli/CONTRACT.md', read('cli/CONTRACT.md'));
-    // What an agent has to read must lie in the game: it may never see the engine's repository.
-    for (const f of ['blood.md', 'first-page.md']) copy(`docs/${f}`, forGames(read('docs', f)));
-    write('engine/sums.json', `${JSON.stringify({ from: 'ORC BLOOD', commit, files }, null, 1)}\n`);
-    write('workspace.blood', `Workspace {\n    toolchain: "${BLOOD}"\n    members: [${['game', ...names.map((p) => `engine/${p}`)].map((m) => `"${m}"`).join(', ')}]\n}\n`);
-    // What isn't the engine's own is fetched by its sum, at the first `orc check`.
-    const fetches = names.some((p) => /source:/.test(bare(fs.readFileSync(path.join(engine.get(p), 'package.blood'), 'utf8'))));
-    if (fetches) write('package.lock', read('package.lock'));
-    write('AGENTS.md', read('docs/AGENTS.template.md').replace(/^# AGENTS\.md$/m, `# ${name}: for agents`));
-    write('.gitignore', '/.orc/\n.blood/\n');
+    ({ names, commit } = assemble(from, stage, name));
     fs.mkdirSync(to, { recursive: true });
     // engine/ first: of two that make the same game at once, only one can move it there.
     for (const f of ['engine', ...fs.readdirSync(stage).filter((x) => x !== 'engine')]) try { fs.renameSync(path.join(stage, f), path.join(to, f)); } catch (e) { if (['ENOTEMPTY', 'EEXIST'].includes(e.code)) throw taken(); throw e; }
