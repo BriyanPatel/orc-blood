@@ -27,6 +27,7 @@ struct Sun {
   cascades: array<Cascade, 8>,
 }
 @group(1) @binding(0) var<uniform> sun: Sun;
+
 @group(1) @binding(1) var shadows: texture_depth_2d_array;
 @group(1) @binding(2) var shadow_sampler: sampler_comparison;
 
@@ -35,6 +36,7 @@ fn dither(at: vec2f) -> f32 {
   let p = at + 5.588238 * (sun.maps.z % 64.0);
   return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
 }
+
 // Physically based light, linear and unbounded. Tone mapping happens once, at the very end.
 const PI = 3.14159265359;
 
@@ -44,7 +46,7 @@ struct Surface {
   metallic: f32,
   normal: vec3f,
   occlusion: f32,
-  soft: f32,            // 1 is snow or wax: light passes through its edges
+  soft: f32,            // 1 is snow or ice: light passes through its edges, and comes out bluish; 0 for all else
 }
 
 // The haze's colour: cool, with a warm glow around the sun. The horizon has the same colour, so
@@ -76,7 +78,8 @@ fn direct_light(s: Surface, view: vec3f, to_light: vec3f, light: vec3f) -> vec3f
   let wrap = vec3f(0.10, 0.16, 0.24) * s.soft;
   let soft = saturate((vec3f(raw) + wrap) / ((1.0 + wrap) * (1.0 + wrap)));
   let nl = saturate(raw);
-  let h = normalize(view + to_light);
+  let both = view + to_light;             // nothing at all when one looks straight against the light
+  let h = select(s.normal, normalize(both), dot(both, both) > 1e-8);
   let nv = max(dot(s.normal, view), 1e-4);
   let nh = saturate(dot(s.normal, h));
   let vh = saturate(dot(view, h));
@@ -116,6 +119,7 @@ fn fog_amount(rel: vec3f) -> f32 {
   return 1.0 - exp(-sun.air.x * dist - fog_depth(rel, dist, sun.haze.x, sun.haze.y, 0.0, sun.air.y) - fog_depth(rel, dist, sun.haze.z, sun.haze.w, sun.fog_cool.w, sun.air.y));
 }
 fn add_fog(color: vec3f, rel: vec3f) -> vec3f {
+  if (dot(rel, rel) < 1e-8) { return color; }
   return mix(color, haze_color(normalize(rel)), fog_amount(rel));
 }
 
@@ -192,6 +196,7 @@ struct Sun {
   cascades: array<Cascade, 8>,
 }
 @group(1) @binding(0) var<uniform> sun: Sun;
+
 @group(1) @binding(1) var<uniform> slot: vec4u;
 // Where a place comes to lie in the shadow map that is being drawn.
 fn shadow_place(rel: vec3f) -> vec4f {

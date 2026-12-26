@@ -6,7 +6,7 @@ namespace sun
 /// How far the middle of a map may be from where it should be, in shares of its reach.
 priv const SHADOW_SLACK: f32 = 0.10
 
-/// What a frame draws of one map: part `part` of `of`, on layer `layer`, as the light of `frame.cascades[slot]` sees it.
+/// What a frame draws of one map: part `part` of `of`, on layer `layer`, as the light of `sun.cascades[slot]` sees it.
 @derive(Copy)
 pub struct Throw {
     pub map: u64
@@ -60,8 +60,22 @@ pub struct Maps {
     pub every: [u32; 4] = [1, 1, 1, 1]
 }
 
-/// Moves on by one frame and returns what it draws. `version`: another one when the ground has changed.
-pub fn Shades.step(mut h: Shades, to_sun: render.Vec3, eye: render.Vec3, way: render.Vec3, q: Maps, number: u32, version: u32) -> Vec<Throw> {
+/// With numbers that can be drawn, whatever they were: at most four maps, each with a side and pixels.
+pub fn Maps.mended(m: Maps) -> Maps {
+    let out = m
+    out.count = std.num.min(m.count, 4)
+    out.pixels = std.num.clamp(m.pixels, 16, 8192)
+    for i in 0..4u64 {
+        out.every[i] = std.num.clamp(m.every[i], 1, 64)
+        if !(m.reach[i] >= 0.01 && m.reach[i] <= 100000.0) { out.reach[i] = if i == 0 { 20.0 } else { out.reach[i - 1] * 4.0 } }
+    }
+    out
+}
+
+/// Moves on by one frame and returns what it draws. `to_sun` and `way`, where the camera looks, are one metre long. `version`: another
+/// one when something that stands still has changed.
+pub fn Shades.step(mut h: Shades, to_sun: render.Vec3, eye: render.Vec3, way: render.Vec3, maps: Maps, number: u32, version: u32) -> Vec<Throw> {
+    let q = maps.mended()
     let ahead = render.vec3(way.x, way.y * 0.3, way.z)
     let out: Vec<Throw> = []
     let new = h.maps.len() != q.count
@@ -73,7 +87,8 @@ pub fn Shades.step(mut h: Shades, to_sun: render.Vec3, eye: render.Vec3, way: re
         for i in 1..q.count {
             let r = q.reach[i]
             let away = eye.add(ahead.scale(r * 0.72)).sub(h.aimed[i])
-            if changed || h.owed[i] > 0 || away.dot(away) >= (r * SHADOW_SLACK) * (r * SHADOW_SLACK) { h.owed[i] += 1 }
+            // one that is new in every picture anyway never has to wait
+            if q.every[i] > 1 && (changed || h.owed[i] > 0 || away.dot(away) >= (r * SHADOW_SLACK) * (r * SHADOW_SLACK)) { h.owed[i] += 1 }
             if h.owed[i] > h.owed[next] { next = i }
         }
     }

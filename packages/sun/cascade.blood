@@ -20,7 +20,8 @@ pub struct Cascade {
 priv const TOWARDS_SUN_M: f32 = 420.0
 
 /// A square of `radius` around a world point, moved in whole texels so that shadow edges stand still.
-pub fn Cascade.aim(sun: render.Vec3, middle: render.Vec3, radius: f32, pixels: u32, eye: render.Vec3) -> Cascade {
+pub fn Cascade.aim(to_sun: render.Vec3, middle: render.Vec3, radius: f32, pixels: u32, eye: render.Vec3) -> Cascade {
+    let sun = aside(to_sun)
     let right = render.vec3(0.0, 1.0, 0.0).cross(sun).unit()
     let up = sun.cross(right)
     let texel: f32 = 2.0 * radius / pixels.to_f32()
@@ -45,7 +46,7 @@ pub fn Cascade.covers_upright(k: Cascade, p: render.Vec3, tall: f32, wide: f32) 
 /// How far a cube of half size 1 reaches along a direction.
 priv fn spread(a: render.Vec3) -> f32 { a.x.abs() + a.y.abs() + a.z.abs() }
 
-/// Its 64 bytes for a shader, seen from `eye`; see `struct Cascade` in sun.wgsl. `layer`: where it lies in the texture.
+/// Its 64 bytes for a shader, seen from `eye`; see `struct Cascade` in head.wgsl. `layer`: where it lies in the texture.
 pub fn Cascade.put(k: Cascade, eye: render.Vec3, layer: u32, mut b: std.bytes.Bytes) {
     let m = k.middle.sub(eye)
     let deep = k.depth_range()

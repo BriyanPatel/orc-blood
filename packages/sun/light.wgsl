@@ -7,28 +7,28 @@ struct Surface {
   metallic: f32,
   normal: vec3f,
   occlusion: f32,
-  soft: f32,            // 1 is snow or wax: light passes through its edges
+  soft: f32,            // 1 is snow or ice: light passes through its edges, and comes out bluish; 0 for all else
 }
 
 // The haze's colour: cool, with a warm glow around the sun. The horizon has the same colour, so
 // distant ground melts into the sky.
 fn haze_color(dir: vec3f) -> vec3f {
-  let s = pow(max(dot(dir, frame.sun_dir.xyz), 0.0), frame.fog_warm.w);
-  return mix(frame.fog_cool.rgb, frame.fog_warm.rgb, saturate(s));
+  let s = pow(max(dot(dir, sun.to_sun.xyz), 0.0), sun.fog_warm.w);
+  return mix(sun.fog_cool.rgb, sun.fog_warm.rgb, saturate(s));
 }
 fn sky_color(dir: vec3f) -> vec3f {
-  return mix(haze_color(dir), frame.sky_top.rgb, smoothstep(0.02, 0.60, dir.y));
+  return mix(haze_color(dir), sun.sky_top.rgb, smoothstep(0.02, 0.60, dir.y));
 }
 
 // Light arriving from all of the sky and the lit ground on a surface facing `n`, for a white surface.
 fn ambient_from(n: vec3f) -> vec3f {
-  let flat_sun = normalize(vec3f(frame.sun_dir.x, 0.0, frame.sun_dir.z));
+  let flat_sun = normalize(vec3f(sun.to_sun.x, 0.0, sun.to_sun.z));
   let s = dot(n, flat_sun);
   let q = n * n;
   let side = max(1.0 - n.y * n.y - s * s, 0.0);
-  return select(frame.ambient_down.rgb, frame.ambient_up.rgb, n.y > 0.0) * q.y
-    + select(frame.ambient_far.rgb, frame.ambient_sun.rgb, s > 0.0) * s * s
-    + frame.ambient_side.rgb * side;
+  return select(sun.ambient_down.rgb, sun.ambient_up.rgb, n.y > 0.0) * q.y
+    + select(sun.ambient_far.rgb, sun.ambient_sun.rgb, s > 0.0) * s * s
+    + sun.ambient_side.rgb * side;
 }
 
 // GGX distribution, Smith visibility, Schlick Fresnel, Lambert diffuse. `light` already includes
@@ -39,7 +39,8 @@ fn direct_light(s: Surface, view: vec3f, to_light: vec3f, light: vec3f) -> vec3f
   let wrap = vec3f(0.10, 0.16, 0.24) * s.soft;
   let soft = saturate((vec3f(raw) + wrap) / ((1.0 + wrap) * (1.0 + wrap)));
   let nl = saturate(raw);
-  let h = normalize(view + to_light);
+  let both = view + to_light;             // nothing at all when one looks straight against the light
+  let h = select(s.normal, normalize(both), dot(both, both) > 1e-8);
   let nv = max(dot(s.normal, view), 1e-4);
   let nh = saturate(dot(s.normal, h));
   let vh = saturate(dot(view, h));
@@ -60,7 +61,7 @@ fn ambient_light(s: Surface, view: vec3f) -> vec3f {
   let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - nv, 5.0);
   let around = ambient_from(s.normal);
   let r = reflect(-view, s.normal);
-  let mirror = mix(select(frame.ambient_down.rgb, sky_color(r), r.y > 0.0), around, s.roughness);
+  let mirror = mix(select(sun.ambient_down.rgb, sky_color(r), r.y > 0.0), around, s.roughness);
   // Light bounces on between bright surfaces, so their hollows go less dark (Jimenez et al.).
   let ao = vec3f(s.occlusion);
   let many = max(ao, ((ao * (2.0404 * s.albedo - 0.3324) + (-4.7951 * s.albedo + 0.6417)) * ao + (2.7552 * s.albedo + 0.6903)) * ao);
@@ -72,12 +73,13 @@ fn ambient_light(s: Surface, view: vec3f) -> vec3f {
 fn fog_depth(rel: vec3f, dist: f32, density: f32, height: f32, start: f32, base: f32) -> f32 {
   let k = rel.y / height;
   let b = max(select(k, select(-1e-3, 1e-3, k >= 0.0), abs(k) < 1e-3), -2.0);
-  return max(dist - start, 0.0) * density * exp(-max(frame.camera.y - base, 0.0) / height) * (1.0 - exp(-b)) / b;
+  return max(dist - start, 0.0) * density * exp(-max(sun.eye.y - base, 0.0) / height) * (1.0 - exp(-b)) / b;
 }
 fn fog_amount(rel: vec3f) -> f32 {
   let dist = length(rel);
-  return 1.0 - exp(-frame.weather.z * dist - fog_depth(rel, dist, frame.haze.x, frame.haze.y, 0.0, frame.wrap.w) - fog_depth(rel, dist, frame.haze.z, frame.haze.w, frame.fog_cool.w, frame.wrap.w));
+  return 1.0 - exp(-sun.air.x * dist - fog_depth(rel, dist, sun.haze.x, sun.haze.y, 0.0, sun.air.y) - fog_depth(rel, dist, sun.haze.z, sun.haze.w, sun.fog_cool.w, sun.air.y));
 }
 fn add_fog(color: vec3f, rel: vec3f) -> vec3f {
+  if (dot(rel, rel) < 1e-8) { return color; }
   return mix(color, haze_color(normalize(rel)), fog_amount(rel));
 }
