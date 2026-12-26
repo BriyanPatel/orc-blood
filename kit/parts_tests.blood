@@ -29,6 +29,10 @@ test "a bar keeps its left end at every corner" {
         let red = placed(c, read(part[2]), read(part[3]), read(part[4]), read(part[5]), 1600.0, 900.0)
         assert (red[0] - whole[0]).abs() < 0.1 && (red[2] - whole[2] * 0.25).abs() < 0.1 && red[1] == whole[1]
     }
+    // no width is no width, and the bar doesn't wander off
+    let none = Words.new()
+    none.bar(.TopRight, 3.0, 3.0, -10.0, 2.0, 0.5, rgb(0xFF0000))
+    for l in none.lines().lines() { assert l.starts_with("box tr 3.000 3.000 0.000 ") }
     let empty = Words.new()
     empty.bar(.TopLeft, 0.0, 0.0, 10.0, 1.0, 0.0, rgb(0xFF0000))
     assert empty.lines().lines().len() == 1
@@ -115,6 +119,8 @@ test "pressed, held and let go" {
     let i = Input { now: Moves { held: 0b011 }, before: 0b110 }
     assert i.pressed(0) && !i.pressed(1) && i.holds(1) && i.let_go(2) && !i.let_go(0) && !i.holds(23)
     assert i.axis(0, 2) == -1.0 && i.axis(0, 1) == 0.0
+    // there is no action 32, and asking for it doesn't end the game
+    assert !i.holds(32) && !i.pressed(32) && !i.let_go(99) && holding([0, 32, 99]) == 1
 }
 test "names that tools can't read are refused" {
     let r = Numbers.new()

@@ -37,14 +37,21 @@ pub fn placed(corner: Corner, x: f32, y: f32, w: f32, h: f32, width: f32, height
 }
 
 /// What is to be written, as the host reads it: one thing a line (cli/CONTRACT.md, "Text and boxes").
-pub struct Words { priv lines: str }
+pub struct Words {
+    priv lines: str
+    /// Whether something in it was no number and became 0; `Picture.mend` tells of it.
+    priv odd: bool = false
+}
 
 pub fn Words.new() -> Words { Words { lines: "" } }
-pub fn Words.clear(mut w: Words) { w.lines = "" }
+/// Whether a number in it was infinite or none at all.
+pub fn Words.is_odd(w: Words) -> bool { w.odd }
+pub fn Words.clear(mut w: Words) { w.lines = "" ; w.odd = false }
 pub fn Words.lines(w: Words) -> view str from { w } { w.lines }
 
 /// Numbers for the host: at most three decimals, and 0 for what is none.
 priv fn Words.put(mut w: Words, x: f32) {
+    if !x.is_finite() { w.odd = true }
     w.lines.push(" ")
     std.text.push_f32(mut w.lines, if x.is_finite() { x.clamp(-10000.0, 10000.0) } else { 0.0 }, 3)
 }
@@ -71,6 +78,8 @@ pub fn Words.text(mut w: Words, corner: Corner, x: f32, y: f32, size: f32, color
 }
 /// A bar that is full at 1 and empty at 0, on a dark ground. It fills from the left.
 pub fn Words.bar(mut w: Words, corner: Corner, x: f32, y: f32, wide: f32, high: f32, full: f32, color: Color) {
+    let wide = if wide < 0.0 { 0.0 } else { wide }
+    if !full.is_finite() { w.odd = true }
     let k = if full.is_finite() { full.clamp(0.0, 1.0) } else { 0.0 }
     w.box(corner, x, y, wide, high, high * 0.3, rgb(0x101418).faded(0.6))
     if k == 0.0 { return }

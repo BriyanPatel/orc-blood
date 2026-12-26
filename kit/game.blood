@@ -44,7 +44,8 @@ pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 pub fn About.model(move a: About, file: str) -> About { a.models.push(file.clone()) ; a }
 pub fn About.models(a: About) -> Vec<str> { a.models.clone() }
 /// The first action is number 0, the next 1, and so on, up to 24. Give them the same numbers as constants:
-/// `const JUMP: u32 = 0`. `keys` are the browser's names (`KeyW`, `Space`, `ArrowUp`), or `Mouse0`, `Mouse1`, `Mouse2`.
+/// `const JUMP: u32 = 0`. A name begins with a small letter, has only small letters, digits, _ and -, and comes once;
+/// the page refuses others. `keys` are the browser's names (`KeyW`, `Space`, `ArrowUp`), or `Mouse0`, `Mouse1`, `Mouse2`.
 pub fn About.action(move a: About, name: str, keys: [str]) -> About {
     assert a.actions.len() < 24
     a.actions.push((name.clone(), [k.clone() for k in keys]))
@@ -88,7 +89,7 @@ pub struct Moves {
 }
 pub fn holding(actions: [u32]) -> u32 {
     let held: u32 = 0
-    for a in actions { held |= 1 << a }
+    for a in actions { if a < 32 { held |= 1 << a } }
     held
 }
 
@@ -96,11 +97,13 @@ pub fn holding(actions: [u32]) -> u32 {
 @derive(Copy, Eq, Show)
 pub struct Input { pub now: Moves = Moves {}, pub before: u32 = 0 }
 
-pub fn Input.holds(i: Input, action: u32) -> bool { i.now.held >> action & 1 == 1 }
+/// There are 32 bits; an action beyond them is never held.
+priv fn is_in(held: u32, action: u32) -> bool { action < 32 && held >> action & 1 == 1 }
+pub fn Input.holds(i: Input, action: u32) -> bool { is_in(i.now.held, action) }
 /// Only in the first step of a press.
-pub fn Input.pressed(i: Input, action: u32) -> bool { i.holds(action) && i.before >> action & 1 == 0 }
+pub fn Input.pressed(i: Input, action: u32) -> bool { i.holds(action) && !is_in(i.before, action) }
 /// Only in the step after the last.
-pub fn Input.let_go(i: Input, action: u32) -> bool { !i.holds(action) && i.before >> action & 1 == 1 }
+pub fn Input.let_go(i: Input, action: u32) -> bool { !i.holds(action) && is_in(i.before, action) }
 /// -1, 0 or 1: `i.axis(LEFT, RIGHT)`.
 pub fn Input.axis(i: Input, minus: u32, plus: u32) -> f32 {
     (if i.holds(plus) { 1.0f32 } else { 0.0 }) - (if i.holds(minus) { 1.0f32 } else { 0.0 })
@@ -162,34 +165,48 @@ pub struct Run<G> {
     pub steps: u64
     priv before: u32
     priv free: Option<Camera>
+    /// The last one that was whole.
+    priv camera: Camera
     priv wrong: str
 }
 
 pub fn run<G: Game>(seed: u64, level: u32) -> Run<G> {
-    Run { game: G.start(seed, level), steps: 0, before: 0, free: .None, wrong: "" }
+    Run { game: G.start(seed, level), steps: 0, before: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, wrong: "" }
 }
 pub fn Run.step<G: Game>(mut r: Run<G>, now: Moves) {
-    r.game.step(Input { now, before: r.before })
+    let input = now
+    r.note(mend_moves(mut input))
+    r.game.step(Input { now: input, before: r.before })
     r.before = now.held
     r.steps += 1
+}
+/// The first thing that went wrong counts, the others come from it.
+priv fn Run.note<G: Game>(mut r: Run<G>, why: str) {
+    if r.wrong.is_empty() && !why.is_empty() { r.wrong = "$why (step ${r.steps})" }
 }
 /// `state` first, then the game's own, one a line. Something that isn't a number is told by `problem` from now on.
 pub fn Run.numbers<G: Game>(mut r: Run<G>) -> str {
     let n = Numbers.new()
     n.word("state", state_name(r.game.state()))
     r.game.numbers(mut n)
-    if r.wrong.is_empty() && !n.wrong.is_empty() { r.wrong = "${n.wrong} (step ${r.steps})" }
+    r.note(n.wrong)
     n.lines
 }
 /// Why the game can't go on. Empty while it can.
 pub fn Run.problem<G: Game>(r: Run<G>) -> view str from { r } { r.wrong }
-/// Looks from somewhere else from now on, or with `.None` as the game does.
-pub fn Run.look_from<G: Game>(mut r: Run<G>, camera: Option<Camera>) { r.free = camera }
-pub fn Run.picture<G: Game>(r: Run<G>, between: f32) -> Picture {
+/// Looks from somewhere else from now on, or with `.None` as the game does. A broken camera changes nothing.
+pub fn Run.look_from<G: Game>(mut r: Run<G>, camera: Option<Camera>) {
+    if camera is .Some(c) { if !odd_camera(c).is_empty() { return } }
+    r.free = camera
+}
+/// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
+pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = Picture.new()
-    p.between = between.clamp(0.0, 1.0)
+    p.between = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }
     p.time = ((r.steps.to_f64() - 1.0 + p.between.to_f64()).max(0.0) * STEP.to_f64()).to_f32()
     r.game.draw(mut p)
+    r.note(p.mend(r.camera))
+    r.camera = p.camera
     if r.free is .Some(c) { p.camera = c }
     p
 }
