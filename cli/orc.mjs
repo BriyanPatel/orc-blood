@@ -5,9 +5,11 @@ import { print } from './lib/say.mjs';
 
 const COMMANDS = {
   doctor: ['is this computer ready?', async () => { const m = await import('./lib/doctor.mjs'); return { run: m.doctor, help: m.help }; }],
+  new: ['begin a game from a starter', async () => { const m = await import('./lib/new.mjs'); return { run: m.create, help: m.help }; }],
   check: ['is anything wrong?', async () => { const m = await import('./lib/check.mjs'); return { run: m.check, help: m.help }; }],
   see: ['what does it look like?', async () => { const m = await import('./lib/see.mjs'); return { run: m.see, help: m.help }; }],
   play: ['does it play as it should?', async () => { const m = await import('./lib/play.mjs'); return { run: m.play, help: m.help }; }],
+  blood: ['read about the language: guide, show, map', async () => { const m = await import('./lib/blood.mjs'); return { run: m.blood, help: m.help }; }],
 };
 const [name, ...args] = process.argv.slice(2);
 const json = args.includes('--json');
