@@ -21,7 +21,7 @@ export const help = `orc check [--quick] [--json]
 export function rules(game) {
   const problems = [], notes = [], read = (f) => { try { return fs.readFileSync(path.join(game, f), 'utf8'); } catch { return null; } };
   const wrong = (where, what, fix) => problems.push({ where, what, fix });
-  const pin = /toolchain:\s*"([^"]*)"/.exec(read('workspace.blood') ?? '')?.[1];
+  const pin = /toolchain:\s*"([^"]*)"/.exec((read('workspace.blood') ?? '').replace(/\/\/.*$/gm, ''))?.[1];
   if (pin !== BLOOD) wrong('workspace.blood', pin ? `it asks for Blood ${pin}, and this engine is made for ${BLOOD}` : 'it does not say which Blood', `Write: toolchain: "${BLOOD}"`);
   const manifest = (read('game/package.blood') ?? '').replace(/\/\/.*$/gm, '');
   if (!/caps:\s*\[\s*\]/.test(manifest)) wrong('game/package.blood', 'the game may reach for files, a clock or the network, and in the browser there is nobody to answer', 'Write: caps: []');
@@ -69,17 +69,19 @@ async function some(list, wide, work) {
 async function pictures(game, bytes) {
   const stage = await Stage.open(game, bytes, { width: 640, height: 360 });
   try {
-    let empty = null, drawn = null;
+    const empty = [];
+    let drawn = null;
     for (const n of [0, STEPS]) {
-      if (!stage.stands || (n && !await stage.do('go', n))) break;
+      if (!stage.stands || !await stage.do('go', n)) break;      // also 0 steps: files come before the first picture
       const seen = await stage.do('draw');
       if (!seen) break;
       drawn = seen.drawn;
-      empty = emptiness(seen, await stage.colours(await stage.picture()));
+      const e = emptiness(seen, await stage.colours(await stage.bare()));
+      if (e) empty.push({ where: n ? 'the picture after 1s' : 'the first picture', ...e });
     }
     const problems = await stage.problems();
     // A broken shader leaves an empty picture too: then the shader is what to mend.
-    return { problems: problems.length || !empty ? problems : [{ where: 'the picture after 1s', ...empty }], drawn };
+    return { problems: problems.length ? problems : empty, drawn };
   } finally { await stage.close(); }
 }
 
@@ -131,6 +133,7 @@ export async function check(argv) {
     // The same mistake shows in every play: say it once.
     const told = new Set(problems.map((x) => `${x.where} ${x.what}`));
     ran.forEach((r, i) => {
+      if (r.verdict === 'void') r.problems[0].what += ', and it is one of those that passed once';
       add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
       for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
     });

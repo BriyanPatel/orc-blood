@@ -29,10 +29,10 @@ const triple = (v) => v.map(round).join(', ');
 
 /** Why there may be nothing to see. */
 export function emptiness(seen, look) {
-  if (look.colours > 1) return null;
   const { camera: c, drawn: d } = seen;
-  const base = `the whole picture is one colour, ${look.most}`;
-  if (!d.draws) return { what: `${base}: the game drew nothing`, fix: 'orc_draw wrote no draw command. Look whether it waits for something, such as a file, or whether its list of things is empty.' };
+  if (d.draws && look.colours > 1) return null;
+  const base = `${d.words ? 'without the words on top ' : ''}the whole picture is one colour, ${look.most}`;
+  if (!d.draws) return { what: 'the game drew nothing, only the background', fix: 'orc_draw wrote no draw command. Look whether it waits for something, such as a file, or whether its list of things is empty.' };
   return { what: `${base}, though ${d.triangles} triangles were drawn`, fix: `They are not where the camera looks: it is at ${triple(c.eye)} and looks along ${triple(c.ahead)}. Or they are behind the near distance (${round(c.near)}), seen from the back (front faces are counter-clockwise), have the same colour as the background, or the depth is the wrong way round (it is reversed: clear to 0, compare Greater). A free camera helps: orc see --from 0,20,30 --to 0,0,0` };
 }
 
@@ -67,11 +67,11 @@ export async function see(argv) {
 }
 
 async function look(stage, { game, play, eye, width, height, count, film, at, long, out }) {
-  const taken = [], lines = [];
+  const taken = [], lines = [], empties = [];
   let last = null, step = 0, over = false, judged = [];
   const finish = async (more = {}) => {
     const problems = [...await stage.problems(), ...(more.problems ?? [])];
-    return { verdict: problems.length ? 'fail' : 'pass', ...more, problems, lines };
+    return { verdict: problems.length ? 'fail' : 'pass', ...more, ...(play && { expected: judged }), problems, lines };
   };
   const go = async (n) => {
     const r = await stage.do('go', n);
@@ -101,41 +101,49 @@ async function look(stage, { game, play, eye, width, height, count, film, at, lo
     png = await take();
     if (!png) return finish();
     fs.writeFileSync(file, png);
-    look = await stage.colours(png);
+    look = await stage.colours(await stage.bare());
   } else {
     // How long it is shows only at its end: a play may wait for something. So a strip takes too many and drops some.
     const most = Math.min(long ?? Infinity, play ? longest(play) : 5 * STEPS);
-    let every = film ? 2 : Math.max(1, Math.floor(most / Math.max(1, count - 1)));
     const reel = film ? await stage.film({ width, height, rate: STEPS / 2 }) : null;
-    if (count && play && long === null) {
-      // First without pictures, to learn how long it is.
-      while (!over) if (!await go(300)) return finish();
-      every = Math.max(1, Math.floor(step / (count - 1)));
+    let whole = most, expected = null;
+    if (count && play) {
+      // First without pictures, to learn how long it really is.
+      while (!over && step < most) if (!await go(Math.min(300, most - step))) return finish();
+      whole = step;
+      expected = judged;      // the second time ends before the lines after the last step
       if (!await stage.do('again', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
       if (eye && !await stage.do('look', ...eye)) return finish();
       [step, over] = [0, false];
     }
+    // The first one is the beginning and the last one the very end.
+    const stops = count ? [...new Set(Array.from({ length: count }, (_, i) => Math.round(i * whole / (count - 1))))] : null, blank = [];
+    if (!await go(0)) return finish();      // files come before the first picture too
     for (let n = 0; ; n++) {
       png = await take();
       if (!png) return finish();
+      // A film's pictures are too many to look at each one's colours; whether anything was drawn is known of all.
+      if (count || !last.drawn.draws) { const e = emptiness(last, count ? await stage.colours(await stage.bare()) : { colours: 1, most: '' }); if (e) blank.push({ step, ...e }); }
       if (reel) await reel.add(png); else taken.push({ png, step, label: `${step}  ${(step / STEPS).toFixed(2)}s  ${last.numbers.state}` });
       if (film && n % 150 === 149) tell(`${n + 1} pictures`);
-      if (over || step >= most || (count && taken.length >= count)) break;
-      if (!await go(Math.min(every, most - step))) return finish();
+      if (count ? n === stops.length - 1 : over || step >= most) break;
+      if (!await go(count ? stops[n + 1] - step : Math.min(2, most - step))) return finish();
     }
-    look = await stage.colours(png);
+    if (expected) judged = expected;
+    look = await stage.colours(await stage.bare());
+    if (blank.length) empties.push({ where: `${blank.length} of the pictures, first after ${blank[0].step} steps`, what: blank[0].what, fix: blank[0].fix });
     if (reel) {
       const pictures = await reel.end();
       fs.writeFileSync(file, webm(pictures, { width, height, long: pictures.length * 2000 / STEPS }));
       taken.length = pictures.length;
     } else fs.writeFileSync(file, await stage.sheet(taken, { width, height, columns: Math.min(taken.length, Math.ceil(Math.sqrt(taken.length))) }));
   }
-  const empty = emptiness(last, look), { camera, drawn, numbers } = last, name = short(game, file);
+  const empty = empties.length ? null : emptiness(last, look), { camera, drawn, numbers } = last, name = short(game, file);
   lines.push(`${name}: ${film || count ? `${taken.length} pictures of ` : ''}${width} x ${height}, ${film || count ? 'the last one ' : ''}after ${step} steps (${(step / STEPS).toFixed(2)}s)`);
   lines.push(`camera at ${triple(camera.eye)}, looks along ${triple(camera.ahead)}, lens ${round(camera.lens)} degrees`);
-  lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes, ${drawn.words} words and boxes; ${look.colours} colours, ${Math.round(look.share * 100)}% of the picture is ${look.most}`);
+  lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes, ${drawn.words} words and boxes; ${look.colours} colours without the words, ${Math.round(look.share * 100)}% of it is ${look.most}`);
   lines.push(`numbers: ${Object.entries(numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   const missed = judged.filter((j) => !j.ok);
   if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`);
-  return finish({ file: name, step, seconds: round(step / STEPS), width, height, pictures: film || count ? taken.length : 1, camera, drawn, look, numbers, problems: empty ? [empty] : [], drawnIn: 'software' });
+  return finish({ file: name, step, seconds: round(step / STEPS), width, height, pictures: film || count ? taken.length : 1, camera, drawn, look, numbers, problems: empty ? [empty] : empties, drawnIn: 'software' });
 }

@@ -24,10 +24,14 @@ test('what worked before and is broken now is found', async () => {
     await g.orc('play', 'win');
     const t = g.read('game/game.blood').toString();
     const fs = await import('node:fs');
-    fs.writeFileSync(g.file('game/game.blood'), t.replace('g.x += 0.0625', 'g.x += 0.03125'));
+    fs.writeFileSync(g.file('game/game.blood'), t.replace('g.x += 0.0625', 'if g.steps % 2 == 0 { g.x += 0.0625 }'));
     const { code, json } = await g.orc('check', '--json');
     assert.equal(code, 1);
     assert.ok(says(json, /^plays\/win\.play:4$/, /x > 1\.8: it is 0\.9375/), JSON.stringify(json.problems));
+    fs.writeFileSync(g.file('plays/win.play'), 'wait 1\n');
+    const bare = await g.orc('check', '--json');
+    assert.equal(bare.code, 1, 'a kept play that expects nothing any more is no pass');
+    assert.ok(says(bare.json, /win\.play/, /no expect or until line.*passed once/));
     fs.rmSync(g.file('plays/win.play'));
     assert.ok(says((await g.orc('check', '--quick', '--json')).json, /win\.play/, /passed once, and now the file is gone/));
     assert.equal((await g.orc('play', '--forget', 'win')).code, 0);
@@ -47,7 +51,7 @@ test('types and syntax: file, line, and what Blood says to do', async () => {
 
 test('rules: another Blood, caps, an engine changed by hand, a missing export', async () => {
   const { json } = await broken(({ swap, write }) => {
-    swap('workspace.blood', '0.0.23', '0.0.24');
+    swap('workspace.blood', 'toolchain: "0.0.23"', '// toolchain: "0.0.23"\n    toolchain: "0.0.24"');
     swap('game/package.blood', '    caps: []\n', '');
     write('engine/kit/a.blood', 'changed');
     write('engine/sums.json', JSON.stringify({ files: { 'kit/a.blood': 'x', 'kit/b.blood': 'y' } }));
@@ -66,10 +70,10 @@ test('files, unit tests and an empty picture', async () => {
   const [file, unit, empty] = [
     await broken(({ swap }) => swap('game/game.blood', '"colours.txt"', '"Colours.txt"')),
     await broken(({ swap }) => swap('game/game_tests.blood', 'g.over == 1', 'g.over == 2')),
-    await broken(({ swap }) => { swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', ''); swap('game/web.blood', 'box tl 3 3 40 9 1 000000aa\\ntext tl 5 5 5 ffffffff place ${g.x}\\ntext b 0 4 6 ffcc00ff <b>not bold</b>\\n', ''); }),
+    await broken(({ swap }) => { swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', 'if g.steps >= 30 { g.put(17, [6, 1, 0, 0]) }'); }),
   ];
   assert.ok(says(file.json, null, /assets\/Colours\.txt/), JSON.stringify(file.json.problems));
   const tested = unit.json.checks.find((c) => c.name === 'unit tests');
   if (tested) assert.ok(says(unit.json, /^game\/game_tests\.blood:\d+$/, /"the square wins on the right" failed: assert failed.*1 != 2/), JSON.stringify(unit.json.problems)); else assert.ok(unit.json.unchecked.some((u) => /no clang/.test(u)));
-  assert.ok(says(empty.json, /picture/, /one colour.*the game drew nothing/), JSON.stringify(empty.json.problems));
+  assert.ok(says(empty.json, /^the first picture$/, /the game drew nothing/), JSON.stringify(empty.json.problems));
 });

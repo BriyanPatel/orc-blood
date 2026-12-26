@@ -76,6 +76,8 @@ test('a strip is one sheet, from the beginning to the end', async () => {
   const { code, json } = await g.orc('see', 'win', '--strip', '4', '--size', '160x90', '--json');
   assert.equal(code, 0, JSON.stringify(json.problems));
   assert.equal(json.pictures, 4);
+  assert.equal(json.step, 50, 'the last picture is the very end');
+  assert.deepEqual(json.expected.map((e) => e.ok), Array(5).fill(true));
   assert.deepEqual(size(g.read(json.file)), [2 * 164 - 4, 2 * 94 - 4]);
 });
 
@@ -93,4 +95,23 @@ test('a film plays in a browser and is as long as the play', async () => {
     assert.deepEqual(got.slice(0, 2), [160, 90]);
     assert.ok(Math.abs(got[2] - json.pictures / 30) < 0.05, String(got));
   } finally { await browser.close(); }
+});
+
+test('a black picture under words is still a finding, and so is a strip that begins with nothing', async () => {
+  const black = game(({ swap }) => swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', '')), late = game(({ swap }) => swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', 'if g.steps >= 30 { g.put(17, [6, 1, 0, 0]) }'));
+  try {
+    const a = await black.orc('see', '--size', '320x180', '--json'), b = await late.orc('see', 'win', '--strip', '4', '--size', '160x90', '--json');
+    assert.equal(a.code, 1);
+    assert.ok(says(a.json, null, /drew nothing/));
+    assert.equal(b.code, 1);
+    assert.ok(says(b.json, /^2 of the pictures, first after 0 steps$/, /drew nothing/), JSON.stringify(b.json.problems));
+  } finally { black.end(); late.end(); }
+});
+
+test('without a browser it says so and ends', async () => {
+  const { spawnSync } = await import('node:child_process'), path = await import('node:path');
+  const text = `import { Stage } from ${JSON.stringify(path.join(import.meta.dirname, '../lib/stage.mjs'))}; await Stage.open('.', new Uint8Array(0), { width: 64, height: 64 }).catch((e) => console.log(e.name));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', text], { encoding: 'utf8', timeout: 10000, env: { ...process.env, ORC_HOME: g.at } });
+  assert.equal(r.signal, null, 'it ended by itself');
+  assert.equal(r.stdout, 'Stopped\n');
 });

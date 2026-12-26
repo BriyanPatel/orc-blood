@@ -128,7 +128,7 @@ function driven({ game, host, words, module }) {
     /** Plays on for `n` steps at most: { gone, over, judged }. */
     start(play) { this.player = new Player(game, play); },
     /** The same from the beginning, in a new game. */
-    again(play) { game = new Game(module, play); this.player = new Player(game, play); },
+    again(play) { game.free(); game = new Game(module, play); this.player = new Player(game, play); },
     look(...a) { game.look(...a); },
     async go(n) {
       let gone = 0, over = false;

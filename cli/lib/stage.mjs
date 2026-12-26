@@ -19,7 +19,10 @@ function serve(game, wasm) {
     answer.writeHead(body === null ? 404 : 200, { 'content-type': name === 'blank' ? 'text/html' : TYPES[path.extname(name)] ?? 'application/octet-stream', 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store' });
     answer.end(body);
   });
-  return new Promise((done) => { server.listen(0, '127.0.0.1', () => done(server)); });
+  return new Promise((done, fail) => {
+    server.once('error', (e) => fail(stopped(`the page can't be served on this computer: ${e.code ?? e.message}`, 'Look whether 127.0.0.1 may be used here.', 'the page')));
+    server.listen(0, '127.0.0.1', () => done(server));
+  });
 }
 
 /** Where a line of a shader stands in the game's own files. */
@@ -45,8 +48,10 @@ export class Stage {
     const s = new Stage();
     s.game = game;
     s.found = [];
-    [s.server, s.browser] = await Promise.all([serve(game, wasm), launch()]).catch((e) => { throw e; });
     try {
+      // One after the other, and what is open is closed whatever happens: an open server or browser keeps orc from ending.
+      s.browser = await launch();
+      s.server = await serve(game, wasm);
       s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
       s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
@@ -91,6 +96,12 @@ export class Stage {
     return out;
   }
   async picture() { return this.page.screenshot({ type: 'png', timeout: PATIENCE * 1000 }); }
+  /** The same without the words and boxes on top: they would hide that there is nothing under them. */
+  async bare() {
+    const words = (v) => this.ask((v) => { document.querySelector('#words').style.visibility = v; }, v);
+    await words('hidden');
+    try { return await this.picture(); } finally { await words(''); }
+  }
   /** A second page for work with pictures. */
   async desk() {
     if (!this.table) { this.table = await this.browser.newPage(); await this.table.goto(`${this.address}/blank`); }

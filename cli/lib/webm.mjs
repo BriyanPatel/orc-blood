@@ -13,7 +13,8 @@ export function webm(pictures, { width, height, long, codec = 'V_VP8' }) {
   const clusters = [];
   let open = null;
   for (const p of pictures) {
-    if (p.key || !open) { open = { at: p.at, blocks: [element('e7', number(p.at, 4))] }; clusters.push(open); }
+    // A picture's time in its cluster has 16 bits.
+    if (p.key || !open || p.at - open.at > 30000) { open = { at: p.at, blocks: [element('e7', number(p.at, 4))] }; clusters.push(open); }
     const head = Buffer.alloc(4);
     head[0] = 0x81;
     head.writeInt16BE(p.at - open.at, 1);
