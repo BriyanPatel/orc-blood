@@ -30,7 +30,7 @@ else {
   if (args.some((w) => w === '--help' || w === '-h') || (name === 'blood' && !args.length)) console.log(json ? JSON.stringify({ command: 'help', text: command.help }, null, 1) : command.help);
   else {
     try {
-      const answer = await command.run(args);
+      const answer = await command.run(args, { json });
       if (answer.plain === undefined) end(name, answer); else process.exitCode = answer.plain;
     } catch (e) {
       if (e.name === 'Stopped') end(name, nothing(e.message, e.fix, e.where ?? `orc ${name}`));

@@ -9,6 +9,7 @@ import { BLOOD } from './tools.mjs';
 
 export const help = `orc new NAME --from STARTER [--json]
   Makes the folder NAME with a small game that runs, wins, loses and starts again, and AGENTS.md beside it.
+  NAME may be a path, as for git clone. Nothing outside that folder is touched, and one that isn't empty is refused.
   Without --from it names the starters there are.`;
 
 const REPO = process.env.ORC_REPO ? path.resolve(process.env.ORC_REPO) : path.join(CLI, '..');
@@ -34,15 +35,21 @@ const own = (folder) => {
   return filesIn(folder).filter((f) => !f.endsWith('_tests.blood') && !inner.some((i) => f.startsWith(i)));
 };
 
+/** The docs of the engine name places in its own repository. In a game the same things lie in engine/. */
+const forGames = (text) => text.replace(/\n## Checks\n[\s\S]*?(?=\n## |$)/, '\n').replace(/ — run `node docs\/check-snippets\.mjs`[^.\n]*/, '').replaceAll('`kit/plain`', '`engine/plain`').replaceAll('`cli/CONTRACT.md`', '`engine/cli/CONTRACT.md`');
+const FORBIDDEN = 'Use letters, digits, - and _.';
+
 export async function create(argv) {
   const { named, plain } = options(argv, { from: true });
   const all = starters();
   if (!all.length) throw stopped('there are no starters here', `They lie in ${path.join(REPO, 'starters')}. Bring the engine's repository up to date.`);
   if (named.from === undefined || !all.includes(named.from)) throw stopped(named.from === undefined ? 'it does not say which starter' : `there is no starter ${named.from}`, `There are: ${all.join(', ')}. For example: orc new ${plain[0] ?? 'my-game'} --from ${all[0]}`);
   if (plain.length !== 1) throw stopped('it needs one name for the new folder', `For example: orc new my-game --from ${named.from}`);
-  const to = path.resolve(plain[0]), name = path.basename(to), from = path.join(REPO, 'starters', named.from);
-  if (!/^[A-Za-z0-9][A-Za-z0-9._ -]*$/.test(name)) throw stopped(`${name} is no good name for a folder`, 'Use letters, digits and - only.');
-  if (fs.existsSync(to) && (!fs.statSync(to).isDirectory() || fs.readdirSync(to).some((f) => f !== '.git'))) throw stopped(`${plain[0]} is there already and not empty`, 'Take another name.');
+  const to = path.resolve(plain[0]), name = path.basename(to), from = path.join(REPO, 'starters', named.from), taken = () => stopped(`${plain[0]} is there already and not empty`, 'Take another name.');
+  if (!/^[A-Za-z0-9]([A-Za-z0-9._ -]*[A-Za-z0-9_-])?$/.test(name) || /\s$/.test(plain[0])) throw stopped(`"${name}" is no good name for a folder`, FORBIDDEN);
+  const there = fs.lstatSync(to, { throwIfNoEntry: false });
+  if (there?.isSymbolicLink()) throw stopped(`${plain[0]} is a link to somewhere else`, 'Name the folder itself.');
+  if (there && (!there.isDirectory() || fs.readdirSync(to).some((f) => f !== '.git'))) throw taken();
 
   const have = packages(), engine = new Map(), ask = needs(path.join(from, 'game'));
   for (let p; (p = ask.pop());) {
@@ -51,22 +58,38 @@ export async function create(argv) {
     engine.set(p, have.get(p));
     ask.push(...needs(have.get(p)));
   }
-  const write = (file, bytes) => { fs.mkdirSync(path.dirname(path.join(to, file)), { recursive: true }); fs.writeFileSync(path.join(to, file), bytes); };
-  for (const f of filesIn(from)) if (!f.startsWith('engine/') && f !== 'workspace.blood') write(f, fs.readFileSync(path.join(from, f)));
-  const files = {};
-  const copy = (f, bytes) => { write(`engine/${f}`, bytes); files[f] = sum(bytes); };
-  for (const [p, folder] of [...engine].sort()) for (const f of own(folder)) copy(`${p}/${f}`, fs.readFileSync(path.join(folder, f)));
-  for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md']) if (fs.existsSync(path.join(REPO, f))) copy(f, fs.readFileSync(path.join(REPO, f)));
-  // What an agent has to read must lie in the game: it may never see the engine's repository.
-  for (const f of ['blood.md', 'first-page.md']) if (fs.existsSync(path.join(REPO, 'docs', f))) copy(`docs/${f}`, fs.readFileSync(path.join(REPO, 'docs', f)));
-  const commit = spawnSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() || null;
-  write('engine/sums.json', `${JSON.stringify({ from: 'ORC BLOOD', commit, files }, null, 1)}\n`);
-  write('workspace.blood', `Workspace {\n    toolchain: "${BLOOD}"\n    members: [${['game', ...[...engine.keys()].sort().map((p) => `engine/${p}`)].map((m) => `"${m}"`).join(', ')}]\n}\n`);
-  write('AGENTS.md', fs.readFileSync(path.join(REPO, 'docs/AGENTS.template.md'), 'utf8').replace(/^# AGENTS\.md$/m, `# ${name}: for agents`));
-  write('.gitignore', '/.orc/\n.blood/\n');
+  const read = (...f) => { try { return fs.readFileSync(path.join(REPO, ...f), 'utf8'); } catch (e) { throw stopped(`the engine's ${f.join('/')} can't be read: ${e.code}`, 'The engine\'s repository is not complete. Bring it up to date.'); } };
+  const commit = spawnSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() || null, names = [...engine.keys()].sort();
+
+  // Made aside and then moved, so that nobody ever finds half a game.
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  const stage = fs.mkdtempSync(path.join(path.dirname(to), `.${name}-`));
+  try {
+    const write = (file, bytes) => { fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true }); fs.writeFileSync(path.join(stage, file), bytes); };
+    for (const f of filesIn(from)) if (!f.startsWith('engine/') && f !== 'workspace.blood') write(f, fs.readFileSync(path.join(from, f)));
+    const files = {};
+    const copy = (f, bytes) => { write(`engine/${f}`, bytes); files[f] = sum(bytes); };
+    for (const p of names) {
+      const folder = engine.get(p);
+      for (const f of own(folder)) { const bytes = fs.readFileSync(path.join(folder, f)); copy(`${p}/${f}`, f.endsWith('.md') ? forGames(bytes.toString()) : bytes); }
+      // Its example is what an agent reads first. It lies there for reading and is no part of the game.
+      for (const f of filesIn(path.join(folder, 'example/game'))) copy(`${p}/example/game/${f}`, fs.readFileSync(path.join(folder, 'example/game', f)));
+    }
+    for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md']) copy(f, read(f));
+    copy('cli/CONTRACT.md', read('cli/CONTRACT.md'));
+    // What an agent has to read must lie in the game: it may never see the engine's repository.
+    for (const f of ['blood.md', 'first-page.md']) copy(`docs/${f}`, forGames(read('docs', f)));
+    write('engine/sums.json', `${JSON.stringify({ from: 'ORC BLOOD', commit, files }, null, 1)}\n`);
+    write('workspace.blood', `Workspace {\n    toolchain: "${BLOOD}"\n    members: [${['game', ...names.map((p) => `engine/${p}`)].map((m) => `"${m}"`).join(', ')}]\n}\n`);
+    write('AGENTS.md', read('docs/AGENTS.template.md').replace(/^# AGENTS\.md$/m, `# ${name}: for agents`));
+    write('.gitignore', '/.orc/\n.blood/\n');
+    fs.mkdirSync(to, { recursive: true });
+    // engine/ first: of two that make the same game at once, only one can move it there.
+    for (const f of ['engine', ...fs.readdirSync(stage).filter((x) => x !== 'engine')]) try { fs.renameSync(path.join(stage, f), path.join(to, f)); } catch (e) { if (['ENOTEMPTY', 'EEXIST'].includes(e.code)) throw taken(); throw e; }
+  } finally { fs.rmSync(stage, { recursive: true, force: true }); }
   return {
-    verdict: 'pass', folder: plain[0], starter: named.from, engine: [...engine.keys()].sort(), commit,
-    lines: [`Made ${plain[0]} from the starter ${named.from}, with the engine's ${[...engine.keys()].sort().join(', ') || 'nothing'}.`, 'Next:', `  cd ${plain[0]}`, '  orc check        # is all well?', '  orc see          # what does it look like?', 'Then read AGENTS.md there.'],
+    verdict: 'pass', folder: plain[0], starter: named.from, engine: names, commit,
+    lines: [`Made ${plain[0]} from the starter ${named.from}, with the engine's ${names.join(', ') || 'nothing'}.`, 'Next:', `  cd ${/^[\w./-]+$/.test(plain[0]) ? plain[0] : `'${plain[0]}'`}`, '  orc check        # is all well?', '  orc see          # what does it look like?', 'Then read AGENTS.md there.'],
     unchecked: ['whether it builds on this computer: orc check does that'],
   };
 }
