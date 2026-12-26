@@ -1,2 +1,5 @@
 #!/bin/sh
-exec node "$(git rev-parse --show-toplevel)/tools/guard.mjs" --push --need-words
+set -e
+cd "$(git rev-parse --show-toplevel)"
+node tools/check-copied.mjs
+exec node tools/guard.mjs --push --need-words
