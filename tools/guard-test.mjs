@@ -92,8 +92,14 @@ try {
     q.git('reset', '-q', '--hard', clean); q.git('branch', '-qD', 'side');
     want('pushing a commit that no branch has', go('push', '-q', 'far', `${leak}:refs/heads/x`), 1, 'line 2 of the list');
     want('pushing under a private name', go('push', '-q', 'far', 'main:refs/heads/zorgblatt'), 1, 'the name it gets there');
+    { const blob = q.git('rev-parse', `${leak}:b.md`); want('pushing a bare file', go('push', '-q', 'far', `${blob}:refs/tags/x`), 1, 'no commit'); }
+    q.git('--git-dir', far, 'update-ref', 'refs/heads/zorgblatt', clean); want('deleting a private name there', go('push', '-q', 'far', '--delete', 'zorgblatt'), 0);
+    { q.git('commit', '-q', '--allow-empty', '-m', 'about apples'); want('a clean history, remembered', q.run(), 0); want('a new word looks at everything again', spawnSync('node', [guard, '--need-words'], { cwd: q.dir, env: { ...q.env, ORC_BLOOD_PRIVATE_WORDS: 'apples' }, encoding: 'utf8' }), 1, 'line 1 of the list'); q.git('reset', '-q', '--hard', clean); }
     want('nothing of that arrived', { status: 0, stdout: q.git('--git-dir', far, 'for-each-ref', '--format=%(refname) %(objectname)') === `refs/heads/main ${clean}` ? 'only the clean one' : 'something else', stderr: '' }, 0, 'only the clean one');
   }
+
+  { const q = repo({ 'a.md': 'x' }); q.git('switch', '-qc', 's'); q.git('commit', '-q', '--allow-empty', '-m', 's'); q.git('switch', '-q', 'main'); q.git('commit', '-q', '--allow-empty', '-m', 'm'); q.git('merge', '-q', '--no-commit', '--no-ff', 's'); fs.writeFileSync(path.join(q.dir, 'only-here.md'), 'zorgblatt'); q.git('add', '-A'); q.git('commit', '-qm', 'merged'); q.git('rm', '-q', 'only-here.md'); q.git('commit', '-qm', 'gone'); want('what only a merge brought', q.run(), 1, 'line 2 of the list'); }
+  { const q = repo({ 'a.png': Buffer.from([1, 0, 2]), 'tools/files.json': '{"a.png":{"from":"made here","licence":"MIT"}}' }, { then: { 'tools/files.json': '{}' } }); want('a picture that lost its line in a later commit', q.run(), 1, 'a.png: not a kind'); }
 
   // 3: two bytes a letter, and packed files
   const all4 = [['with UTF-16', Buffer.from('zorgblatt', 'utf16le')], ['with UTF-16 the other way', swap('zorgblatt')], ['with UTF-16 at an odd place', Buffer.concat([Buffer.from([7]), Buffer.from('zorgblatt', 'utf16le')])], ['packed with gzip', zlib.gzipSync('zorgblatt')], ['packed twice', zlib.gzipSync(zlib.gzipSync('zorgblatt'))]];
@@ -129,9 +135,9 @@ try {
 
   // 9: ways to write it
   const A = 'a'.repeat(36), lines = [['a folder in small letters', ['', 'users', 'alice', 'x'].join('/'), 'a folder of'], ['a Windows folder', 'c:' + '\\users\\alice', 'a folder of'], ['an address with an ending', at('alice', 'company-x.com') + '.json', 'a mail address'], ['one like a picture', at('bob', 'company-x.com') + '.png', 'a mail address'],
-    ...[`TOKEN_gh${'p'}_${A}`, `key_s${'k'}-${A}`, `AS${'IA'}${'A'.repeat(16)}`, `np${'m'}_${A}`, `glp${'at'}-${A}`].map((k) => [`a key like ${k.slice(0, 9)}`, k, 'an access key']), ['a private key block', '-----BEGIN PGP PRIVATE' + ' KEY BLOCK-----', 'a private key'], ['a phrase with a dot', 'secret.castle', 'line 1 of the list'], ['a phrase with a slash', 'secret/castle', 'line 1 of the list'], ['a short word', 'on Q7x.', 'line 4 of the list']];
+    ...[`TOKEN_gh${'p'}_${A}`, `key_s${'k'}-${'a1'.repeat(18)}`, `s${'k'}_live_${'a1'.repeat(12)}`, `AS${'IA'}${'A'.repeat(16)}`, `np${'m'}_${A}`, `glp${'at'}-${A}`].map((k) => [`a key like ${k.slice(0, 9)}`, k, 'an access key']), ['a private key block', '-----BEGIN PGP PRIVATE' + ' KEY BLOCK-----', 'a private key'], ['a phrase with a dot', 'secret.castle', 'line 1 of the list'], ['a phrase with a slash', 'secret/castle', 'line 1 of the list'], ['a short word', 'on Q7x.', 'line 4 of the list']];
   lines.forEach(([n, text, says], i) => { fs.writeFileSync(path.join(r.dir, 'm'), text); want(`${n} (${i + 1})`, r.run('--message', 'm'), 1, says); });
-  fs.writeFileSync(path.join(r.dir, 'm'), `aQ7xb, q7x, example.com/users/list, ${at('', '2x.png')}, picture${at('', '2x.png')}, react${at('', '18.3.1')}`); want('what only looks like it', r.run('--message', 'm'), 0);
+  fs.writeFileSync(path.join(r.dir, 'm'), `aQ7xb, q7x, example.com/users/list, ${at('', '2x.png')}, picture${at('', '2x.png')}, react${at('', '18.3.1')}, ${at('icon', '1.5x.svg')}, ${at('kit', '1.2.3-beta.alpha')}, sk_vertex_buffer_layout, mesh_sk_bind_pose_inverse_matrix, .sk-loading-progress-bar-container, sk_joint_matrices_4x4_for_skin`); want('what only looks like it', r.run('--message', 'm'), 0);
 
   // 10: a private name is never said
   both('a file with a private name and more in it', { 'zorgblatt.md': `mail ${at('alice', 'company-x.com')}` }, 1, '[...].md:1: a mail address');

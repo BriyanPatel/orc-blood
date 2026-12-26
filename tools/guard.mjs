@@ -12,6 +12,7 @@
 // It can't see what is drawn in a picture, spoken in a sound, encrypted, or written in base64. A person or an agent looks.
 // Exit code: 0 clean, 1 something found, 2 it couldn't look.
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +27,7 @@ const NOTICES = 'THIRD-PARTY-NOTICES.md', LIST = 'tools/files.json';
 // What may lie here beside our own work. Another one: OrcDev or a lawyer first, then a line here.
 const LICENCES = new Set(['MIT OR Apache-2.0', 'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'BSL-1.0', 'Zlib', 'ISC', 'CC0-1.0', 'OFL-1.1']);
 const HIDDEN = /^(\d+\+)?[A-Za-z0-9-]+(\[bot\])?@users\.noreply\.github\.com$|^noreply@github\.com$/;
-const FINE = /@(users\.noreply\.github\.com|example\.(com|org|net|invalid))$|^(noreply|git)@github\.com$|@\dx\.(png|jpe?g|webp)$/i;
+const FINE = /@(users\.noreply\.github\.com|example\.(com|org|net|invalid))$|^(noreply|git)@github\.com$|@\d+(\.\d+)?x\.(png|jpe?g|webp|svg)$|@\d+\.\d+\.\d+[-.]/i;
 // Every repeat has an upper limit: without one a long line of letters takes hours.
 const FOLDER = 'a folder of somebody\'s computer', KEY = 'an access key', MAIL = 'a mail address';
 const PATTERNS = [
@@ -36,12 +37,26 @@ const PATTERNS = [
   [MAIL, /[\p{L}\p{N}._%+-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}\p{L}{2,24}/gu, (m) => FINE.test(m)],
   ['a private key', /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----/g],
   [KEY, /gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{20,255}|npm_[A-Za-z0-9]{36}|glpat-[A-Za-z0-9_-]{20,64}|xox[abeoprs]-[A-Za-z0-9-]{10,255}|AIza[A-Za-z0-9_-]{30,64}/g],
-  [KEY, /(?<![A-Za-z0-9])(?:(?:AKIA|ASIA)[0-9A-Z]{16}|sk[-_][A-Za-z0-9_-]{20,255})/g],
+  [KEY, /(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}/g],
+  // Names such as sk_bind_pose_inverse are none: a key has a long piece with a number in it.
+  [KEY, /(?<![A-Za-z0-9])sk[-_](?:[A-Za-z0-9]{1,12}[-_]){0,3}(?=[A-Za-z]{0,64}[0-9])[A-Za-z0-9_-]{0,64}[A-Za-z0-9]{16,255}/g],
 ];
 const FOREIGN = /\b(?:A|L)?GPL(?:[-v ]{0,2}\d)|GNU (?:Affero |Lesser )?General Public|CC[- ]BY[- ]NC|All rights reserved/i;
 
 const git = (...a) => execFileSync('git', a, { maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] });
 const maybe = (...a) => { try { return git(...a); } catch { return null; } };
+// Many objects with one call of Git: name -> bytes, null for what isn't there.
+function batch(names) {
+  const out = new Map();
+  if (!names.length) return out;
+  const all = execFileSync('git', ['cat-file', '--batch'], { input: `${names.join('\n')}\n`, maxBuffer: 4 * (1 << 30) });
+  let at = 0;
+  for (const n of names) {
+    const end = all.indexOf(10, at), size = /^\w+ \w+ (\d+)$/.exec(all.toString('latin1', at, end))?.[1];
+    if (size === undefined) { out.set(n, null); at = end + 1; } else { out.set(n, all.subarray(end + 1, end + 1 + +size)); at = end + 2 + +size; }
+  }
+  return out;
+}
 const same = (s) => s.normalize('NFC');
 const found = new Set(), notChecked = [];
 
@@ -66,7 +81,9 @@ function covered(s) {
   for (const [, re, fine] of PATTERNS) out = out.replace(re, (m) => (fine?.(m) ? m : '[...]'));
   return out.replace(/\p{Cc}/gu, '?');
 }
-const say = (where, what, todo) => found.add(`${covered(where)}: ${what}. ${todo}`);
+// Counted and not only kept: the same sentence said twice is two hits, and neither place is clean.
+let hits = 0;
+const say = (where, what, todo) => { hits += 1; found.add(`${covered(where)}: ${what}. ${todo}`); };
 
 function look(where, given, isText = true) {
   const text = same(given), place = (i) => (isText ? `${where}:${text.slice(0, i).split('\n').length}` : where);
@@ -130,11 +147,10 @@ function file(name, bytes, mode, tree, where = name) {
   if (text && !entry?.mentions && name !== 'tools/guard.mjs' && name !== 'tools/guard-test.mjs') { const m = FOREIGN.exec(bytes.toString('utf8')); if (m) say(where, 'speaks of a licence we can\'t take', `Leave it out. If it only talks about it, add "mentions": "why" to its line in ${LIST}`); }
   if (bytes.length > MB && !entry?.large) say(where, `${(bytes.length / MB).toFixed(1)} MB, over 1 MB`, `Make it smaller, or add "large": "why" to its line in ${LIST}`);
 }
-function treeOf(at) {       // '' is what is staged
-  const bytes = maybe('show', `${at}:${LIST}`);
+function treeOf(at, bytes = maybe('show', `${at}:${LIST}`), notices = maybe('show', `${at}:${NOTICES}`)) {       // '' is what is staged
   let known = {};
   if (bytes) try { known = JSON.parse(bytes); } catch { say(`${at.slice(0, 8)} ${LIST}`, 'can\'t be read as JSON', 'Mend it'); }
-  return { known: known && typeof known === 'object' ? known : {}, notices: (maybe('show', `${at}:${NOTICES}`) ?? '').toString() };
+  return { known: known && typeof known === 'object' ? known : {}, notices: (notices ?? '').toString() };
 }
 const address = (where, mail) => { if (!HIDDEN.test(mail)) say(where, 'an address that isn\'t GitHub\'s hidden one', 'git config user.email NUMBER+NAME@users.noreply.github.com, then make it again'); };
 const mailOf = (line) => /<([^>]*)>/.exec(line)?.[1] ?? '';
@@ -171,8 +187,9 @@ if (has('--message')) {
   const more = [];
   if (has('--push')) for (const l of fs.readFileSync(0, 'utf8').split('\n').filter(Boolean)) {
     const [, local, remote] = l.split(' ');
+    if (/^0+$/.test(local)) continue;         // is deleted there
     look('the name it gets there', remote, false);
-    if (!/^0+$/.test(local)) more.push(local);
+    if (['commit', 'tag'].includes(git('cat-file', '-t', local).toString().trim())) more.push(local); else say('what is pushed', 'no commit', 'Push a branch or a tag');
   }
   const tags = [];
   for (const l of git('for-each-ref', '--format=%(objecttype) %(objectname) %(refname)').toString().split('\n').filter(Boolean)) {
@@ -193,23 +210,36 @@ if (has('--message')) {
     if (next && !['tag', 'commit'].includes(next[2])) say(where, 'points at no commit', 'Delete it');
   }
   const head = maybe('rev-parse', '-q', '--verify', 'HEAD') ? ['HEAD'] : [];
-  const commits = git('rev-list', '--exclude=refs/stash', '--exclude=refs/notes/*', '--all', ...head, ...more).toString().split('\n').filter(Boolean), seen = new Map();
-  for (const c of commits) {
+  const from = ['--exclude=refs/stash', '--exclude=refs/notes/*', '--all', ...head, ...more], commits = git('rev-list', ...from).toString().split('\n').filter(Boolean), seen = new Map();
+  // Every file that a commit brings or changes, a merge against each of its parents.
+  const log = commits.length ? git('-c', 'log.showRoot=true', 'log', ...from, '-m', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', '--diff-filter=d', '-z', '--format=%x01%H').toString().split('\0') : [];
+  for (let i = 0, c = ''; i < log.length; i++) {
+    const start = /\x01(\w+)/.exec(log[i]), line = /:\d+ (\d+) \w+ (\w+) [A-Z]/.exec(log[i]);
+    if (start) c = start[1];
+    if (line) { const name = log[++i], id = `${line[1]} ${line[2]} ${name}`; seen.set(id, [c, name, line[2], line[1]]); }
+  }
+  // And all that lies at the end of a branch, by the list as it is there: a file may have lost its line.
+  for (const c of new Set(git('rev-parse', ...from.filter((f) => f !== '--exclude=refs/stash')).toString().split('\n').filter(Boolean).map((id) => maybe('rev-parse', '-q', '--verify', `${id}^{commit}`)?.toString().trim()).filter((c) => commits.includes(c)))) {
+    for (const l of git('ls-tree', '-r', '-z', '--full-tree', c).toString().split('\0').filter(Boolean)) { const [, mode, blob, name] = /^(\d+) \w+ (\w+)\t([\s\S]*)$/.exec(l); seen.set(`${mode} ${blob} ${name} ${c}`, [c, name, blob, mode]); }
+  }
+  // What was clean before stays clean, as long as the guard, the words, the list and the notices say the same.
+  const memory = path.join(git('rev-parse', '--path-format=absolute', '--git-common-dir').toString().trim(), 'guard-clean'), sum = (...x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
+  const rules = sum(fs.readFileSync(import.meta.filename, 'utf8'), list), before = new Set((fs.existsSync(memory) ? fs.readFileSync(memory, 'utf8') : '').split('\n')), clean = new Set();
+  const todo = (key, look1) => { if (!before.has(key)) { const had = hits; look1(); if (hits !== had) return; } clean.add(key); };
+  const news = commits.filter((c) => !before.has(sum(rules, c))), raws = batch(news);
+  for (const c of commits) todo(sum(rules, c), () => {
     // As Git keeps it: also a merged tag's words and the names of the authors.
-    const raw = git('cat-file', 'commit', c), where = `${c.slice(0, 8)} itself`, top = raw.toString().split('\n\n')[0];
-    lookIn(where, raw, true);
+    const raw = raws.get(c), top = raw.toString().split('\n\n')[0];
+    lookIn(`${c.slice(0, 8)} itself`, raw, true);
     for (const who of ['author', 'committer']) address(`${c.slice(0, 8)} ${who}`, mailOf(new RegExp(`^${who} .*$`, 'm').exec(top)?.[0] ?? ''));
-    for (const l of git('ls-tree', '-r', '-z', '--full-tree', c).toString().split('\0').filter(Boolean)) {
-      const [, mode, blob, name] = /^(\d+) \w+ (\w+)\t([\s\S]*)$/.exec(l), id = `${mode} ${blob} ${name}`;
-      if (!seen.has(id)) seen.set(id, [c, name, blob, mode]);
-    }
-  }
-  const trees = new Map();
-  for (const [c, name, blob, mode] of seen.values()) {
-    if (!trees.has(c)) trees.set(c, treeOf(c));
-    file(name, mode === '160000' ? Buffer.alloc(0) : git('cat-file', 'blob', blob), mode, trees.get(c), `${c.slice(0, 8)} ${name}`);
-  }
-  what = `${commits.length} commits, ${seen.size} files, ${tags.length} signed or described tags`;
+  });
+  const at = [...new Set([...seen.values()].map(([c]) => c))], lists = batch(at.flatMap((c) => [`${c}:${LIST}`, `${c}:${NOTICES}`]));
+  const trees = new Map(at.map((c) => [c, treeOf(c, lists.get(`${c}:${LIST}`), lists.get(`${c}:${NOTICES}`))]));
+  const keyOf = ([c, name, blob, mode]) => sum(rules, mode, blob, name, trees.get(c).known[name] ?? null, trees.get(c).notices.includes(name));
+  const blobs = batch([...new Set([...seen.values()].filter((f) => f[3] !== '160000' && !before.has(keyOf(f))).map((f) => f[2]))]);
+  for (const f of seen.values()) { const [c, name, blob, mode] = f; todo(keyOf(f), () => file(name, blobs.get(blob) ?? Buffer.alloc(0), mode, trees.get(c), `${c.slice(0, 8)} ${name}`)); }
+  if (words.length) { fs.writeFileSync(`${memory}.${process.pid}`, [...clean].join('\n')); fs.renameSync(`${memory}.${process.pid}`, memory); }
+  what = `${commits.length} commits, ${new Set([...seen.values()].map((f) => `${f[2]} ${f[1]}`)).size} files, ${tags.length} signed or described tags`;
 }
 
 for (const f of found) console.error(`FAIL ${f}`);
