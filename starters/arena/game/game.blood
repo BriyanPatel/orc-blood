@@ -11,11 +11,13 @@ const LIMIT: u32 = 720
 const PADS: u32 = 4
 
 pub struct Play {
+    // The seed varies pillar heights. The beam pattern stays fixed for practice.
     seed: u64
     hero: kit.Walker
     before: kit.Vec3
     eye: kit.Follow
-    floor: kit.Solid
+    room: Vec<kit.Solid>
+    struck: bool = false
     ticks: u32 = 0
     score: u32 = 0
     yaw: f32 = 0.0
@@ -51,10 +53,10 @@ impl kit.Game for Play {
         eye.above = 0.4
         eye.tilt = -0.86
         eye.jump_to(start.times(0.2))
-        let floor = kit.block(kit.vec3(0.0, -0.4, 0.0), kit.vec3(13.0, 0.8, 13.0))
+        let room = kit.room(13.0, 13.0, 2.4, 0.3)
         let hero = kit.walker(start)
-        hero.step(kit.Vec3 {}, false, false, [floor])
-        Play { seed, hero, before: start, eye, floor }
+        hero.step(kit.Vec3 {}, false, false, room)
+        Play { seed, hero, before: start, eye, room }
     }
 
     fn step(mut g: Self, i: kit.Input) {
@@ -63,16 +65,16 @@ impl kit.Game for Play {
             return
         }
         if g.state != .Playing { return }
-        if g.ticks == 0 && (i.now.held == 0 || i.holds(RESTART)) { return }
         g.ticks += 1
         g.before = g.hero.at
         let wish = kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.eye.yaw)
-        g.hero.step(wish, i.pressed(JUMP), i.holds(JUMP), [g.floor])
+        g.hero.step(wish, i.pressed(JUMP), i.holds(JUMP), g.room)
         if wish.length() > 0.0 { g.yaw = kit.turn_towards(g.yaw, kit.yaw_of(wish), 0.32) }
         g.stride += g.hero.at.minus(g.before).level().length() * 4.0
         // Follow a little, so even the far edge and the next pad stay in view.
-        g.eye.step(g.hero.at.level().times(0.2), 0.0, 0.0, [g.floor])
-        if g.hero.at.y < -0.3 || beam(g.ticks).touches(g.hero.body()) {
+        g.eye.step(g.hero.at.level().times(0.2), 0.0, 0.0, g.room)
+        g.struck = beam(g.ticks).touches(g.hero.body())
+        if g.struck {
             g.state = .Lost
             return
         }
@@ -89,6 +91,7 @@ impl kit.Game for Play {
         n.count("remaining", (PADS - g.score).to_i64())
         n.number("seconds", (LIMIT - g.ticks).to_f32() * kit.STEP)
         n.number("beam.z", beam(g.ticks).middle.z)
+        n.flag("struck", g.struck)
         n.flag("grounded", g.hero.on_ground())
     }
 

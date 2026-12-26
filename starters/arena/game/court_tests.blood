@@ -6,15 +6,35 @@ test "the beam turns at both rails and the edge cannot bypass it" {
     assert beam(288).middle.z == -6.0
     let r = kit.run<Play>(7, 0)
     for _ in 0..60u32 { r.step(kit.Moves { held: kit.holding([BACK]) }) }
-    assert r.game.state == .Lost && r.game.hero.at.y < -0.3
+    assert r.game.hero.at.z <= 6.11 && r.game.hero.on_ground()
+    for _ in 0..90u32 { r.step(kit.Moves {}) }
+    assert r.game.state == .Lost && r.game.struck
 }
 
-test "a held restart waits for movement, and the final picture stays still" {
+test "a held restart cannot stop time, and the final picture stays still" {
     let r = kit.run<Play>(7, 0)
     for _ in 0..120u32 { r.step(kit.Moves { held: kit.holding([RIGHT]) }) }
     assert r.game.state == .Lost
     let (a, b) = (r.picture(0.0), r.picture(1.0))
     assert a.camera == b.camera && a.things == b.things
     for _ in 0..180u32 { r.step(kit.Moves { held: kit.holding([RESTART]) }) }
-    assert r.game.state == .Playing && r.game.ticks == 0
+    assert r.game.state == .Lost && r.game.ticks > 0
+}
+
+test "a beam hit on the last tick still counts as a hit" {
+    let r = kit.run<Play>(7, 0)
+    r.game.ticks = LIMIT - 1
+    r.game.hero.at = kit.vec3(0.0, 0.0, 6.0)
+    r.step(kit.Moves {})
+    assert r.game.state == .Lost && r.game.struck
+    assert r.picture(1.0).words.lines().contains("Beam hit")
+}
+
+test "the beam and cube start their next frame at the previous pose" {
+    let r = kit.run<Play>(7, 0)
+    for _ in 0..60u32 { r.step(kit.Moves {}) }
+    let previous = r.picture(1.0)
+    r.step(kit.Moves {})
+    assert r.picture(0.0).things == previous.things
+    assert r.picture(0.5).things != previous.things
 }

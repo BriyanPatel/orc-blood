@@ -5,13 +5,21 @@ fn court(mut p: kit.Picture, g: Play) {
     p.horizon = kit.rgb(0x93ECD7)
     p.sun = kit.vec3(-0.4, 0.9, 0.25)
     p.shade = 0.32
-    p.solid(g.floor, kit.rgb(0xA96446))
+    p.solid(g.room[0], kit.rgb(0xA96446))
+    // Cut the walls away above the rails so the near wall never hides the runner.
+    for i in 1..g.room.len() {
+        let wall = g.room[i]
+        let (lo, hi) = wall.bounds()
+        let size = hi.minus(lo)
+        p.box(wall.middle.level(), kit.vec3(size.x, 0.36, size.z), kit.rgb(0x332D52))
+    }
     let sand = kit.rgb(0xFFDE9F)
-    for x in -6..=6i32 {
-        for z in -6..=6i32 {
-            let at = kit.vec3(x.to_f32(), 0.005, z.to_f32())
-            p.plane(at, 0.978, 0.978, if (x + z) % 2 == 0 { sand } else { kit.rgb(0xF9CF90) })
-        }
+    p.plane(kit.UP.times(0.002), 13.0, 13.0, sand)
+    for k in -6..6i32 {
+        let x = k.to_f32() + 0.5
+        let grout = kit.rgb(0xE9B879)
+        p.plane(kit.vec3(x, 0.004, 0.0), 0.085, 13.0, grout)
+        p.plane(kit.vec3(0.0, 0.006, x), 13.0, 0.085, grout)
     }
     // The sun mosaic lies below the sweeping beam.
     for k in 0..2u32 {
@@ -27,18 +35,18 @@ fn court(mut p: kit.Picture, g: Play) {
         p.cylinder(at, 1.0, 0.06, kit.rgb(color))
         p.cylinder(at, 0.78, 0.08, if active { kit.rgb(0xCC482C) } else { kit.rgb(0x293950) })
         if active {
-            let t = g.ticks.to_f32() * kit.STEP
+            let t = (g.ticks.to_f32() - 1.0 + p.between).max(0.0) * kit.STEP
             p.add(kit.Thing { shape: .Box, at: at.plus(kit.UP.times(1.0 + 0.14 * (t * 5.0).sin())),
                 size: kit.vec3(0.7, 0.7, 0.7), color: kit.rgb(color),
                 turn: kit.turn_about(kit.RIGHT, 0.78).then(kit.turn_about(kit.UP, t * 3.0)), glow: 0.3 })
         } else if k < g.score { p.cylinder(at, 0.52, 0.1, kit.rgb(color)) }
     }
     let bar = beam(g.ticks)
+    if g.ticks > 0 { bar.middle = beam(g.ticks - 1).middle.mix(bar.middle, p.between) }
     p.solid(bar, kit.rgb(0xFF0B3A))
     p.box(bar.middle.plus(kit.UP.times(0.13)), kit.vec3(13.0, 0.02, 0.08), kit.rgb(0xFFF9E6))
     for side in [-1.0f32, 1.0] {
-        let rail = kit.RIGHT.times(side * 6.52)
-        p.box(rail, kit.vec3(0.16, 0.15, 13.0), kit.rgb(0x332D52))
+        let rail = kit.RIGHT.times(side * 6.85)
         p.cylinder(bar.middle.plus(rail), 0.35, 0.58, kit.rgb(0xCE1840))
     }
     // A ring of tiled pillars around the court.
@@ -61,7 +69,10 @@ fn runner(mut p: kit.Picture, g: Play) {
     let navy = kit.rgb(0x192442)
     let coat = kit.rgb(0x2863BF)
     let step = if g.hero.on_ground() { g.stride.sin() * g.hero.steer.velocity.level().length() * 0.04 } else { 0.24f32 }
-    if at.y >= 0.0 { p.cylinder(at.level().plus(up.times(0.06)), 0.48, 0.02, kit.rgb(0xAC7458)) }
+    let down = kit.ray(at.plus(up), up.times(-1.0))
+    if down.hits(g.room[0]) is .Some(hit) {
+        p.cylinder(hit.at.plus(up.times(0.06)), 0.45, 0.02, kit.rgb(0xAC7458))
+    }
     for s in [-1.0f32, 1.0] {
         p.ball(at.plus(kit.vec3(s * 0.18, 0.17, s * step).turned(g.yaw)), 0.19, navy)
         p.ball(at.plus(kit.vec3(s * 0.42, 0.67, -s * step).turned(g.yaw)), 0.16, coat)

@@ -6,7 +6,7 @@ wait 80
 expect state = lost
 wait 60
 expect state = lost
-tap restart
+hold restart 1
 expect state = playing
 expect seconds = 12
 expect score = 0
