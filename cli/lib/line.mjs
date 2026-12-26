@@ -1,45 +1,55 @@
 // One at a time: two Blood runs in one folder cancel each other, and agents call commands side by side. So whoever comes
-// waits in line, first come first served. The line is a folder of files, one for each process that waits or works.
+// waits in line, first come first served. The line is a folder: a numbered ticket for each that waits or works, and
+// `works` for the one whose turn it is. Every file gets there whole, by a link, so nobody ever reads half of one.
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { tell } from './say.mjs';
 
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+/** Whether the process that wrote this still lives. An empty or broken file is nobody's. */
+const alive = (text) => {
+  const pid = /^(\d+) /.exec(text ?? '')?.[1];
+  if (!pid) return false;
+  try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; }
+};
+/** Makes a file with this text if there is none: true for the one who made it. */
+const claim = (file, text) => {
+  const whole = path.join(path.dirname(file), `.${process.pid}-${Math.random().toString(36).slice(2)}`);
+  fs.writeFileSync(whole, text);
+  try { fs.linkSync(whole, file); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } finally { fs.rmSync(whole, { force: true }); }
+};
+/** Clears away what a dead process left. Two may see it at the same time, and one of them may already have taken the
+ *  place anew; so only who holds `clears` looks again and removes. */
+const clear = (file) => {
+  const broom = path.join(path.dirname(file), 'clears'), me = `${process.pid} ${Math.random()}`;
+  if (!claim(broom, me)) { if (!alive(read(broom))) fs.rmSync(broom, { force: true }); return; }
+  try { const text = read(file); if (text !== null && !alive(text)) fs.rmSync(file, { force: true }); } finally { fs.rmSync(broom, { force: true }); }
+};
 
 /** Runs `work` when nobody else works in `folder` any more. `name` is what the others are told. */
 export async function inLine(folder, name, work) {
-  const line = path.join(folder, '.orc/line'), lock = path.join(line, 'works');
+  const line = path.join(folder, '.orc/line'), works = path.join(line, 'works');
   fs.mkdirSync(line, { recursive: true });
-  const mine = `${String(Date.now()).padStart(15, '0')}-${process.pid}`, ticket = path.join(line, mine), me = `${process.pid} ${name}`;
-  fs.writeFileSync(ticket, me);
-  const leave = () => { fs.rmSync(ticket, { force: true }); if (read(lock) === me) fs.rmSync(lock, { force: true }); };
-  const interrupted = () => { leave(); process.exit(130); };
-  process.once('exit', leave);
-  process.once('SIGINT', interrupted);
-  process.once('SIGTERM', interrupted);
+  const tickets = () => fs.readdirSync(line).filter((f) => /^\d+$/.test(f)).sort((a, b) => a - b);
+  let mine, me;
+  do { mine = String(Number(tickets().at(-1) ?? 0) + 1); me = `${process.pid} ${mine} ${name}`; } while (!claim(path.join(line, mine), me));
+  const ticket = path.join(line, mine);
+  const leave = () => { fs.rmSync(ticket, { force: true }); if (read(works) === me) fs.rmSync(works, { force: true }); };
+  const on = { exit: leave, SIGINT: () => { leave(); process.exit(130); }, SIGTERM: () => { leave(); process.exit(143); } };
+  for (const [event, f] of Object.entries(on)) process.once(event, f);
   try {
     for (let told = false; ; await wait(150)) {
-      const first = fs.readdirSync(line).filter((f) => /^\d+-\d+$/.test(f)).sort().find((f) => {
-        if (alive(Number(f.split('-')[1]))) return true;
-        fs.rmSync(path.join(line, f), { force: true });
-        return false;
-      });
-      if (first === mine) {
-        // `wx` makes the file only if there is none: of two that try, one gets it.
-        try { fs.writeFileSync(lock, me, { flag: 'wx' }); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
-        const who = read(lock);
-        // Only the first in line comes here, so nobody else clears it away at the same time.
-        if (who && !alive(Number(who.split(' ')[0]))) { fs.rmSync(lock, { force: true }); continue; }
-      }
-      if (!told) { tell(`waiting: ${read(lock)?.split(' ').slice(1).join(' ') || 'another orc command'} works in this folder`); told = true; }
+      let first = null;
+      for (const t of tickets()) { const text = read(path.join(line, t)); if (alive(text)) { first = t; break; } if (text !== null) clear(path.join(line, t)); }
+      if (first === mine && claim(works, me)) break;
+      const who = read(works);
+      if (who !== null && !alive(who)) { clear(works); continue; }
+      if (!told && (who || first !== mine)) { tell(`waiting: ${who?.split(' ').slice(2).join(' ') || 'another orc command'} works in this folder`); told = true; }
     }
     return await work();
   } finally {
     leave();
-    process.off('exit', leave);
-    process.off('SIGINT', interrupted);
-    process.off('SIGTERM', interrupted);
+    for (const [event, f] of Object.entries(on)) process.off(event, f);
   }
 }
