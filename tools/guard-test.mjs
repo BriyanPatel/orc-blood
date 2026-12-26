@@ -81,7 +81,7 @@ try {
     raw.splice(i, 0, `mergetag object ${q.git('rev-parse', 'HEAD')}`, ' type commit', ' tag t', ` tagger a <${ME}> 1 +0000`, ' ', ' about zorgblatt');
     fs.writeFileSync(path.join(q.dir, 'c'), `${raw.join('\n')}\n`); q.git('update-ref', 'refs/heads/main', q.git('hash-object', '-t', 'commit', '-w', 'c')); want('a merged tag\'s words inside a commit', q.run(), 1, 'line 2 of the list'); }
   { // the hooks themselves, with a repo to push to
-    const q = repo({ 'a.md': 'x', 'tools/guard.mjs': fs.readFileSync(guard), 'tools/files.json': '{}' }), far = fs.mkdtempSync(path.join(base, 'far')), go = (...a) => spawnSync('git', a, { cwd: q.dir, env: q.env, encoding: 'utf8' });
+    const q = repo({ 'a.md': 'x', 'tools/guard.mjs': fs.readFileSync(guard), 'tools/check-copied.mjs': fs.readFileSync(path.join(import.meta.dirname, 'check-copied.mjs')), 'tools/files.json': '{}' }), far = fs.mkdtempSync(path.join(base, 'far')), go = (...a) => spawnSync('git', a, { cwd: q.dir, env: q.env, encoding: 'utf8' });
     q.git('init', '-q', '--bare', far); q.git('remote', 'add', 'far', far); q.git('config', 'core.hooksPath', hooks);
     want('pushing what is clean', go('push', '-q', 'far', 'main'), 0);
     const clean = q.git('rev-parse', 'HEAD');

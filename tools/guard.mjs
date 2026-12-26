@@ -144,7 +144,8 @@ function file(name, bytes, mode, tree, where = name) {
   if (!kind(name, mode, tree, where, bytes)) return;
   const text = isText(name, bytes), entry = tree.known[name];
   // Addresses that a licence wants kept, one by one in the list.
-  lookIn(where, bytes, text, 0, Array.isArray(entry?.addresses) ? entry.addresses : []);
+  const kept = name === LIST ? Object.values(tree.known).flatMap((e) => e?.addresses ?? []) : entry?.addresses;
+  lookIn(where, bytes, text, 0, Array.isArray(kept) ? kept : []);
   if (text && !entry?.mentions && name !== 'tools/guard.mjs' && name !== 'tools/guard-test.mjs') { const m = FOREIGN.exec(bytes.toString('utf8')); if (m) say(where, 'speaks of a licence we can\'t take', `Leave it out. If it only talks about it, add "mentions": "why" to its line in ${LIST}`); }
   if (bytes.length > MB && !entry?.large) say(where, `${(bytes.length / MB).toFixed(1)} MB, over 1 MB`, `Make it smaller, or add "large": "why" to its line in ${LIST}`);
 }
