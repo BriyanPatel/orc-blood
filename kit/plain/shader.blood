@@ -1,8 +1,108 @@
-/// Made by make-shader.mjs from thing.wgsl and sky.wgsl. Change those, not this one.
+/// Made by make-shader.mjs from the .wgsl files. Change those, not this one.
 namespace plain
 
-pub const THING_WGSL: str = r#"// The things of the small picture, in one light. Places are relative to the camera, depth is reversed, light is
-// linear until `on_screen`. The part down to the line of === is the same in both files.
+pub const BRIGHT_WGSL: str = r#"// Glow, the first step: what is brighter than white, in half the size. After a change: node kit/plain/make-shader.mjs
+
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var smooth_: sampler;
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  // one triangle over the whole picture; uv from the top left
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
+}
+
+// One very bright dot would flicker as it moves from pixel to pixel; weighed like this it doesn't.
+fn part(uv: vec2f) -> vec4f {
+  let c = min(textureSampleLevel(picture, smooth_, uv, 0.0).rgb, vec3f(60.0));
+  let top = max(c.r, max(c.g, c.b));
+  let over = c * (max(top - 1.0, 0.0) / max(top, 0.0001));
+  return vec4f(over, 1.0) / (1.0 + top);
+}
+
+@fragment fn fs(p: Spot) -> @location(0) vec4f {
+  let one = 1.0 / vec2f(textureDimensions(picture));
+  let sum = part(p.uv + one * vec2f(-1.0, -1.0)) + part(p.uv + one * vec2f(1.0, -1.0)) + part(p.uv + one * vec2f(-1.0, 1.0)) + part(p.uv + one);
+  return vec4f(sum.rgb / sum.a, 1.0);
+}
+"#
+
+pub const EDGES_WGSL: str = r#"// Smooth edges, worked out from the finished picture: where neighbours differ in brightness, find how far the step in the
+// edge runs both ways, and take the colour from a little across it. The idea is known as FXAA; the code is our own.
+// After a change: node kit/plain/make-shader.mjs
+
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var smooth_: sampler;
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  // one triangle over the whole picture; uv from the top left
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
+}
+
+fn bright(uv: vec2f) -> f32 { return textureSampleLevel(picture, smooth_, uv, 0.0).a; }
+
+@fragment fn fs(p: Spot) -> @location(0) vec4f {
+  let one = 1.0 / vec2f(textureDimensions(picture));
+  let here = textureSampleLevel(picture, smooth_, p.uv, 0.0);
+  let c = here.a;
+  let n = bright(p.uv + vec2f(0.0, -one.y)); let s = bright(p.uv + vec2f(0.0, one.y));
+  let w = bright(p.uv + vec2f(-one.x, 0.0)); let e = bright(p.uv + vec2f(one.x, 0.0));
+  let most = max(c, max(max(n, s), max(w, e)));
+  let range = most - min(c, min(min(n, s), min(w, e)));
+  if (range < max(0.03, most * 0.09)) { return vec4f(here.rgb, 1.0); }
+  let nw = bright(p.uv - one); let se = bright(p.uv + one);
+  let ne = bright(p.uv + vec2f(one.x, -one.y)); let sw = bright(p.uv + vec2f(-one.x, one.y));
+
+  // does the edge lie or stand?
+  let lies = abs(n + s - 2.0 * c) * 2.0 + abs(ne + se - 2.0 * e) + abs(nw + sw - 2.0 * w)
+          >= abs(w + e - 2.0 * c) * 2.0 + abs(nw + ne - 2.0 * n) + abs(sw + se - 2.0 * s);
+  let a = select(w, n, lies); let b = select(e, s, lies);
+  let side = select(1.0, -1.0, abs(a - c) >= abs(b - c));
+  let across = select(vec2f(one.x, 0.0), vec2f(0.0, one.y), lies) * side;
+  let along = select(vec2f(0.0, one.y), vec2f(one.x, 0.0), lies);
+  let middle = (c + select(b, a, side < 0.0)) * 0.5;
+  let enough = max(abs(a - c), abs(b - c)) * 0.25;
+
+  // along the line between the two rows of pixels, until one of them changes
+  let line = p.uv + across * 0.5;
+  var ends = vec2f(0.0);
+  var found = vec2f(0.0);
+  for (var way = 0; way < 2; way++) {
+    let go = along * select(1.0, -1.0, way == 0);
+    var far = 0.0;
+    var differs = 0.0;
+    for (var i = 0; i < 12; i++) {
+      far += select(select(4.0, 1.5, i < 8), 1.0, i < 4);
+      differs = bright(line + go * far) - middle;
+      if (abs(differs) >= enough) { break; }
+    }
+    ends[way] = far;
+    found[way] = differs;
+  }
+  let near = select(found.y, found.x, ends.x <= ends.y);
+  // only on the side of the step that sticks out
+  let steps_out = (c < middle) != (near < 0.0);
+  let shift = select(0.0, 0.5 - min(ends.x, ends.y) / (ends.x + ends.y), steps_out);
+  // single dots and thin lines: towards what is around them
+  let around = (2.0 * (n + s + w + e) + nw + ne + sw + se) / 12.0;
+  let lonely = smoothstep(0.0, 1.0, clamp(abs(around - c) / range, 0.0, 1.0));
+  return vec4f(textureSampleLevel(picture, smooth_, p.uv + across * max(shift, lonely * lonely * 0.7), 0.0).rgb, 1.0);
+}
+"#
+
+pub const FINISH_WGSL: str = r#"// Light becomes colours of the screen: glow, exposure, tone curve. How bright a pixel looks goes into alpha, for
+// edges.wgsl. The part down to the line of === is the same in all files that have it.
 // After a change: node kit/plain/make-shader.mjs
 
 struct Frame {
@@ -15,55 +115,113 @@ struct Frame {
   sun_color: vec4f,
   sky: vec4f,
   horizon: vec4f,
-  // stars, thickness of the haze per metre, share of the light from everywhere
+  // stars, 1.73 / how far one sees, share of the light from everywhere, seconds
   more: vec4f,
+  // exposure, how much the glow counts, clouds, nebula
+  tone: vec4f,
+  nebula: vec4f,
+  // width, height, and one divided by each
+  size: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
-
-fn on_screen(light: vec3f) -> vec4f {
-  let c = clamp(light, vec3f(0.0), vec3f(1.0));
-  return vec4f(select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c < vec3f(0.0031308)), 1.0);
-}
 
 // ===
 
-struct Point {
+@group(1) @binding(0) var light: texture_2d<f32>;
+@group(1) @binding(1) var glow: texture_2d<f32>;
+@group(1) @binding(2) var smooth_: sampler;
+
+struct Spot {
   @builtin(position) at: vec4f,
-  @location(0) place: vec3f,
-  @location(1) normal: vec3f,
-  @location(2) color: vec4f,
+  @location(0) uv: vec2f,
 }
 
-@vertex fn vs(
-  @location(0) corner: vec3f, @location(1) normal: vec3f,
-  @location(2) x: vec4f, @location(3) y: vec4f, @location(4) z: vec4f, @location(5) color: vec4f,
-) -> Point {
-  let c = vec4f(corner, 1.0);
-  let place = vec3f(dot(x, c), dot(y, c), dot(z, c));
-  // the thing's own sides; a normal is stretched the other way round than a place
-  let a = vec3f(x.x, y.x, z.x);
-  let b = vec3f(x.y, y.y, z.y);
-  let d = vec3f(x.z, y.z, z.z);
-  var out: Point;
-  out.at = frame.matrix * vec4f(place, 1.0);
-  out.place = place;
-  out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
-  out.color = color;
-  return out;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  // one triangle over the whole picture; uv from the top left
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
 }
 
-@fragment fn fs(p: Point) -> @location(0) vec4f {
-  let n = normalize(p.normal);
-  let shade = frame.more.z;
-  let all_round = mix(frame.horizon.rgb * 0.55, mix(frame.sky.rgb, vec3f(1.0), 0.6), n.y * 0.5 + 0.5);
-  let light = frame.sun_color.rgb * max(dot(n, frame.sun.xyz), 0.0) * (1.0 - shade) * 1.25 + all_round * shade;
-  let color = p.color.rgb * mix(light, vec3f(1.0), p.color.a);
-  let clear = exp(-length(p.place) * frame.more.y);
-  return on_screen(mix(frame.horizon.rgb, color, clear));
+// Up to a soft knee colours stay as they are. Above it the strongest part bends towards 1 and the others go with it, so
+// that nothing changes its hue; what is far brighter than white turns white itself, as in a photograph.
+fn tone(c: vec3f) -> vec3f {
+  let knee = 0.76;
+  let top = max(c.r, max(c.g, c.b));
+  if (top <= knee) { return c; }
+  let bent = 1.0 - (1.0 - knee) * exp((knee - top) / (1.0 - knee));
+  return mix(c * (bent / top), vec3f(bent), 1.0 - exp((bent - top) * 0.16));
+}
+fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c < vec3f(0.0031308)); }
+
+@fragment fn fs(p: Spot) -> @location(0) vec4f {
+  var c = textureSampleLevel(light, smooth_, p.uv, 0.0).rgb + textureSampleLevel(glow, smooth_, p.uv, 0.0).rgb * frame.tone.y;
+  // a little darker towards the corners, so that the eye stays in the middle
+  let off = p.uv - 0.5;
+  c *= frame.tone.x * (1.0 - 0.45 * dot(off, off));
+  let s = on_screen(clamp(tone(max(c, vec3f(0.0))), vec3f(0.0), vec3f(1.0)));
+  // half a step of the screen's 256, in a fixed pattern, or wide skies show bands
+  let at = vec2u(p.at.xy);
+  let grain = f32(((at.x * 7u + at.y * 11u + (at.x ^ at.y) * 5u) & 15u)) / 16.0 - 0.47;
+  return vec4f(s + grain / 255.0, dot(s, vec3f(0.299, 0.587, 0.114)));
 }
 "#
+
+pub const GROW_WGSL: str = r#"// Glow: twice the size again, softly, added to the next bigger one. After a change: node kit/plain/make-shader.mjs
+
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var smooth_: sampler;
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  // one triangle over the whole picture; uv from the top left
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
+}
+
+@fragment fn fs(p: Spot) -> @location(0) vec4f {
+  let one = 1.0 / vec2f(textureDimensions(picture));
+  var sum = vec3f(0.0);
+  for (var y = -1; y < 2; y++) {
+    for (var x = -1; x < 2; x++) {
+      sum += textureSampleLevel(picture, smooth_, p.uv + one * vec2f(f32(x), f32(y)), 0.0).rgb * f32((2 - abs(x)) * (2 - abs(y)));
+    }
+  }
+  return vec4f(sum / 16.0, 1.0);
+}
+"#
+
+pub const SHRINK_WGSL: str = r#"// Glow: half the size, smoothly. After a change: node kit/plain/make-shader.mjs
+
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var smooth_: sampler;
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  // one triangle over the whole picture; uv from the top left
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
+}
+
+@fragment fn fs(p: Spot) -> @location(0) vec4f {
+  let one = 1.0 / vec2f(textureDimensions(picture));
+  var sum = vec3f(0.0);
+  for (var y = -1.0; y < 2.0; y += 2.0) {
+    for (var x = -1.0; x < 2.0; x += 2.0) { sum += textureSampleLevel(picture, smooth_, p.uv + one * vec2f(x, y), 0.0).rgb; }
+  }
+  return vec4f(sum * 0.25, 1.0);
+}
+"#
+
 pub const SKY_WGSL: str = r#"// The sky of the small picture, with stars. Places are relative to the camera, depth is reversed, light is
-// linear until `on_screen`. The part down to the line of === is the same in both files.
+// linear and may be brighter than 1. The part down to the line of === is the same in all files that have it.
 // After a change: node kit/plain/make-shader.mjs
 
 struct Frame {
@@ -76,15 +234,15 @@ struct Frame {
   sun_color: vec4f,
   sky: vec4f,
   horizon: vec4f,
-  // stars, thickness of the haze per metre, share of the light from everywhere
+  // stars, 1.73 / how far one sees, share of the light from everywhere, seconds
   more: vec4f,
+  // exposure, how much the glow counts, clouds, nebula
+  tone: vec4f,
+  nebula: vec4f,
+  // width, height, and one divided by each
+  size: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
-
-fn on_screen(light: vec3f) -> vec4f {
-  let c = clamp(light, vec3f(0.0), vec3f(1.0));
-  return vec4f(select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c < vec3f(0.0031308)), 1.0);
-}
 
 // ===
 
@@ -102,21 +260,97 @@ struct Sky {
   return out;
 }
 
-fn chance(p: vec3f) -> f32 {
-  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
+// Chance from whole numbers: multiplied and folded a few times.
+fn chance(cell: vec3i, which: u32) -> f32 {
+  var h = u32(cell.x) * 0x9582c095u + u32(cell.y) * 0x85fdf8d9u + u32(cell.z) * 0xc6b5f163u + which * 0xdf2d351bu;
+  h = (h ^ (h >> 14u)) * 0x8b04fa7fu;
+  h = (h ^ (h >> 17u)) * 0xa3c600e7u;
+  h ^= h >> 13u;
+  return f32(h >> 8u) / 16777216.0;
 }
 
 @fragment fn fs(p: Sky) -> @location(0) vec4f {
   let way = normalize(p.way);
   var light = mix(frame.horizon.rgb, frame.sky.rgb, smoothstep(0.0, 0.6, abs(way.y)));
   let grid = way * 90.0;
-  let cell = floor(grid);
-  if (chance(cell) < frame.more.x * 0.06) {
-    let off = length(grid - cell - 0.5);
-    light += vec3f(smoothstep(0.16, 0.0, off) * (0.3 + 0.7 * chance(cell + 7.0)));
+  let cell = vec3i(floor(grid));
+  if (chance(cell, 0u) < frame.more.x * 0.06) {
+    let off = length(grid - vec3f(cell) - 0.5);
+    light += vec3f(smoothstep(0.16, 0.0, off) * (0.3 + 2.2 * pow(chance(cell, 1u), 6.0)));
   }
-  return on_screen(light);
+  return vec4f(light, 1.0);
+}
+"#
+
+pub const THING_WGSL: str = r#"// The things of the small picture, in one light. Places are relative to the camera, depth is reversed, light is
+// linear and may be brighter than 1. The part down to the line of === is the same in all files that have it.
+// After a change: node kit/plain/make-shader.mjs
+
+struct Frame {
+  matrix: mat4x4f,
+  // to the picture's right and upper edge and to its middle, one metre ahead
+  right: vec4f,
+  up: vec4f,
+  ahead: vec4f,
+  sun: vec4f,
+  sun_color: vec4f,
+  sky: vec4f,
+  horizon: vec4f,
+  // stars, 1.73 / how far one sees, share of the light from everywhere, seconds
+  more: vec4f,
+  // exposure, how much the glow counts, clouds, nebula
+  tone: vec4f,
+  nebula: vec4f,
+  // width, height, and one divided by each
+  size: vec4f,
+}
+@group(0) @binding(0) var<uniform> frame: Frame;
+
+// ===
+
+// A file says at most 1 for a light; this is what it means.
+const MADE_TO_SHINE = 4.0;
+
+struct Point {
+  @builtin(position) at: vec4f,
+  @location(0) place: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) color: vec3f,
+  @location(3) glow: vec3f,
+}
+
+@vertex fn vs(
+  // a corner: place, normal, place in its pictures; its own colour and roughness; its own light and metal. A roughness
+  // below 0 says that the shape has no surface of its own and takes the thing's.
+  @location(0) corner: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) paint: vec4f, @location(4) shine: vec4f,
+  // the thing: three rows that place it, its colour and glow, its roughness and metal
+  @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f, @location(8) color: vec4f, @location(9) surface: vec4f,
+) -> Point {
+  let c = vec4f(corner, 1.0);
+  let place = vec3f(dot(x, c), dot(y, c), dot(z, c));
+  // the thing's own sides; a normal is stretched the other way round than a place
+  let a = vec3f(x.x, y.x, z.x);
+  let b = vec3f(x.y, y.y, z.y);
+  let d = vec3f(x.z, y.z, z.z);
+  var out: Point;
+  out.at = frame.matrix * vec4f(place, 1.0);
+  out.place = place;
+  out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
+  out.color = paint.rgb * color.rgb;
+  // a shape shines in its colour, a model where it was made to
+  out.glow = select(shine.rgb * color.rgb * MADE_TO_SHINE * max(1.0 + color.a, 0.0), out.color * color.a, paint.a < 0.0);
+  return out;
+}
+
+@fragment fn fs(p: Point) -> @location(0) vec4f {
+  let n = normalize(p.normal);
+  let shade = frame.more.z;
+  let all_round = mix(frame.horizon.rgb * 0.55, mix(frame.sky.rgb, vec3f(1.0), 0.6), n.y * 0.5 + 0.5);
+  let light = frame.sun_color.rgb * max(dot(n, frame.sun.xyz), 0.0) * (1.0 - shade) * 1.25 + all_round * shade;
+  let color = p.color * light + p.glow;
+  // squared, so that near things keep their colours
+  let far = length(p.place) * frame.more.y;
+  let clear = exp(-far * far);
+  return vec4f(mix(frame.horizon.rgb, color, clear), 1.0);
 }
 "#

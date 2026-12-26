@@ -1,5 +1,11 @@
 namespace plain
 
+priv const OP_BUFFER: u32 = 1
+priv const OP_FREE: u32 = 2
+priv const OP_WRITE_BUFFER: u32 = 3
+priv const OP_PASS: u32 = 12
+priv const OP_DRAW_INDEXED: u32 = 18
+
 priv struct Command { code: u32, words: Vec<u32> }
 fn word(bytes: [u8], i: u64) -> u32 { bytes[i * 4].to_u32() | bytes[i * 4 + 1].to_u32() << 8 | bytes[i * 4 + 2].to_u32() << 16 | bytes[i * 4 + 3].to_u32() << 24 }
 fn float(bytes: [u8], i: u64) -> f32 { std.f32.from_bits(word(bytes, i)) }
@@ -15,7 +21,8 @@ fn read(bytes: [u8]) -> Vec<Command> {
     assert at * 4 == bytes.len()
     out
 }
-fn codes(c: Vec<Command>) -> Vec<u32> { [x.code for x in c] }
+fn of(commands: [Command], code: u32) -> Vec<Vec<u32>> { [c.words.clone() for c in commands if c.code == code] }
+fn one_of(x: u32, all: [u32]) -> bool { for y in all { if x == y { return true } } ; false }
 fn a_picture() -> kit.Picture {
     let p = kit.Picture.new()
     p.box(kit.Vec3 {}, kit.vec3(1.0, 2.0, 3.0), kit.rgb(0xFF0000))
@@ -23,76 +30,134 @@ fn a_picture() -> kit.Picture {
     p.box(kit.vec3(1.0, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x0000FF))
     p
 }
-
-test "the first picture makes everything, the next one only draws" {
-    let p = Painter.new()
-    p.paint(a_picture(), 1, [], 640, 360)
-    let first = read(p.out.view_of())
-    for made in [SHADER, LAYOUT, GROUP, PIPELINE, TEXTURE, BUFFER, PASS, DRAW_INDEXED, END_PASS] { assert codes(first).contains(made) }
+fn ready(own: [kit.Mesh]) -> Painter { let p = Painter.new() ; p.prepare(0, own) ; p }
+/// What painting it once more says.
+fn painted(mut p: Painter, picture: kit.Picture, wide: u32, high: u32) -> Vec<Command> {
     p.out.clear()
-    p.paint(a_picture(), 1, [], 640, 360)
-    let next = codes(read(p.out.view_of()))
-    assert next == [WRITE_BUFFER, WRITE_BUFFER, PASS, USE_GROUP, USE_PIPELINE, DRAW, USE_PIPELINE, VERTICES, VERTICES, INDICES, DRAW_INDEXED, VERTICES, INDICES, DRAW_INDEXED, END_PASS]
+    p.paint(picture, 0, wide, high)
+    read(p.out.bytes())
+}
+
+test "every object is made once, before it is used, and given back only if it is there" {
+    let p = Painter.new()
+    p.prepare(1, [])
+    let made = Set.new<u32>()
+    // three sizes, so that everything that depends on it is made anew twice
+    for (w, h) in [(640u32, 360u32), (640, 360), (300, 900), (8, 8)] {
+        p.paint(a_picture(), 1, w, h)
+        for c in read(p.out.bytes()) {
+            if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+            if c.code == OP_FREE { assert made.remove(c.words[0]) }
+            if one_of(c.code, [3u32, 13, 16]) { assert made.contains(c.words[0]) }
+            if one_of(c.code, [14u32, 15]) { assert made.contains(c.words[1]) }
+            if c.code == 10 { for k in 0..(c.words.len() - 2) / 2 { assert made.contains(c.words[3 + k * 2]) } }
+            // a pass draws on the screen or on something that is there
+            if c.code == OP_PASS { assert c.words[2] == 0 || made.contains(c.words[2]) }
+        }
+        p.out.clear()
+    }
+    assert p.wrong.is_empty()
+}
+test "the second picture of a size makes nothing new" {
+    let p = ready([])
+    let _ = painted(mut p, a_picture(), 640, 360)
+    for c in painted(mut p, a_picture(), 640, 360) { assert c.code == OP_WRITE_BUFFER || c.code >= OP_PASS }
 }
 test "boxes stand together, however they were named" {
-    let p = Painter.new()
-    p.paint(a_picture(), 0, [], 640, 360)
-    let draws = [c.words.clone() for c in read(p.out.view_of()) if c.code == DRAW_INDEXED]
+    let p = ready([])
+    let draws = of(painted(mut p, a_picture(), 640, 360), OP_DRAW_INDEXED)
     assert draws.len() == 2
     // indices, how many, first index, first corner, first thing
     assert draws[0] == [36, 2, 0, 0, 0]
     assert draws[1][1] == 1 && draws[1][4] == 2
 }
-test "a new size makes a new depth picture, more things a bigger buffer, and both give the old ones back" {
-    let p = Painter.new()
-    p.paint(a_picture(), 0, [], 640, 360)
-    p.out.clear()
-    p.paint(a_picture(), 0, [], 800, 600)
-    let resized = read(p.out.view_of())
-    assert resized[0].code == FREE && resized[0].words == [DEPTH]
-    assert resized[1].code == TEXTURE && resized[1].words[1] == 800 && resized[1].words[2] == 600
-    p.out.clear()
+test "more things get a bigger buffer" {
+    let p = ready([])
+    let _ = painted(mut p, a_picture(), 640, 360)
     let many = kit.Picture.new()
     for i in 0..500u64 { many.ball(kit.vec3(i.to_f32(), 0.0, 0.0), 0.5, kit.rgb(0xFFFFFF)) }
-    p.paint(many, 0, [], 800, 600)
-    let grown = read(p.out.view_of())
-    assert grown[0].code == FREE && grown[0].words == [THINGS]
-    assert grown[1].code == BUFFER && grown[1].words[1] >= 500 * THING_BYTES
+    let grown = painted(mut p, many, 640, 360)
+    assert of(grown, OP_FREE) == [[THINGS]]
+    assert of(grown, OP_BUFFER)[0][1] >= 500 * THING_BYTES
 }
-test "an empty picture, no size and an unknown shape do no harm" {
-    let p = Painter.new()
-    p.paint(kit.Picture.new(), 0, [], 0, 360)
-    assert p.out.is_empty()
-    p.paint(kit.Picture.new(), 0, [], 640, 360)
-    p.out.clear()
+test "an empty picture, no size, and a shape that isn't there do no harm" {
+    let p = ready([])
+    assert painted(mut p, kit.Picture.new(), 0, 360).is_empty()
     let q = kit.Picture.new()
     q.add(kit.Thing { shape: .Own(3), at: kit.Vec3 {} })
-    p.paint(q, 0, [], 640, 360)
-    assert !codes(read(p.out.view_of())).contains(DRAW_INDEXED)
+    q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+    assert of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED).is_empty()
+    assert p.wrong.is_empty()
 }
-test "own shapes come after the built-in ones" {
+test "own shapes come after the built-in ones, and models after them" {
     let m = kit.Mesh.new()
     m.triangle(kit.Vec3 {}, kit.RIGHT, kit.UP)
+    let p = ready([m])
+    p.model(1, a_model())
     let q = kit.Picture.new()
     q.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {} })
-    let p = Painter.new()
-    p.paint(q, 0, [m], 640, 360)
-    let draws = [c.words.clone() for c in read(p.out.view_of()) if c.code == DRAW_INDEXED]
-    assert draws.len() == 1 && draws[0][0] == 3
+    q.add(kit.Thing { shape: .Model(1), at: kit.Vec3 {} })
+    q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+    let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
+    assert draws.len() == 2 && draws[0][0] == 3 && draws[1][0] == 6
 }
-fn row(b: [u8], r: u64, c: kit.Vec3) -> f32 { float(b, r) * c.x + float(b, r + 1) * c.y + float(b, r + 2) * c.z + float(b, r + 3) }
+/// Two triangles in two parts, the second below a node that moves and stretches it.
+fn a_model() -> model.Model {
+    let verts: Vec<f32> = []
+    for (x, y) in [(0.0f32, 0.0f32), (1.0, 0.0), (0.0, 1.0), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0)] { for v in [x, y, 0.0, 0.0, 0.0, 1.0, x, y] { verts.push(v) } }
+    let mesh = model.Mesh { name: "m", verts, skin: [], indices: [0, 1, 2, 3, 4, 5], tangents: [], uv1: [], colors: [], morphs: [], primitives: [part(0, 0), part(3, 1)] }
+    let up = model.Node { name: "up", parent: .None, rest: model.Trs { move_by: model.Vec3 { x: 0.0, y: 5.0, z: 0.0 }, scale: model.Vec3 { x: 2.0, y: 1.0, z: 1.0 } }, mesh: .None, skin: .None, first_morph: 0, extras: "" }
+    let below = model.Node { name: "below", parent: .Some(0), rest: model.Trs {}, mesh: .Some(0), skin: .None, first_morph: 0, extras: "" }
+    model.Model { nodes: [up, below], meshes: [mesh], skins: [], clips: [], materials: [paint([0.5, 0.25, 1.0], 0.2, 1.0, [0.0, 0.0, 0.0]), paint([1.0, 1.0, 1.0], 0.9, 0.0, [0.0, 1.0, 0.0])], textures: [], images: [], morph_count: 0 }
+}
+fn part(first: u64, material: u64) -> model.Primitive { model.Primitive { first_index: first, index_count: 3, first_vertex: first, vertex_count: 3, material: .Some(material), bounds: model.Box3 {} } }
+fn paint(c: [f32; 3], rough: f32, metal: f32, shine: [f32; 3]) -> model.Material {
+    model.Material {
+        name: "p", base_color: [c[0], c[1], c[2], 1.0], base_texture: .None, metallic: metal, roughness: rough, metal_rough_texture: .None, normal_texture: .None, normal_scale: 1.0,
+        occlusion_texture: .None, occlusion_strength: 1.0, emissive: shine, emissive_texture: .None, specular: 1.0, alpha: model.Alpha.Opaque, double_sided: false, extras: "",
+    }
+}
+test "a model's parts lie where their nodes put them, with their own surface" {
+    let (b, indices) = flat(a_model())
+    assert indices == [0, 1, 2, 3, 4, 5] && b.len() == 6 * CORNER_BYTES.to_u64()
+    let bytes = b.view_of()
+    let at: fn(u64) -> u64 = { corner => corner * 16 }
+    // the second corner: stretched to 2 and lifted to 5
+    assert float(bytes, at(1)) == 2.0 && float(bytes, at(1) + 1) == 5.0 && float(bytes, at(1) + 5) == 1.0
+    assert float(bytes, at(1) + 8) == 0.5 && float(bytes, at(1) + 11) == 0.2 && float(bytes, at(1) + 15) == 1.0
+    assert float(bytes, at(4) + 11) == 0.9 && float(bytes, at(4) + 13) == 1.0 && float(bytes, at(4) + 15) == 0.0
+}
 test "what the card gets for a thing takes its corners to the right place" {
     let turn = kit.turn_about(kit.UP, 0.5).then(kit.turn_about(kit.RIGHT, 0.3))
-    let t = kit.Thing { shape: .Box, at: kit.vec3(3.0, 4.0, 5.0), size: kit.vec3(1.0, 2.0, 3.0), turn, glow: 0.5 }
+    // a turn that lost its length does no harm
+    let longer = kit.Turn { x: turn.x * 2.0, y: turn.y * 2.0, z: turn.z * 2.0, w: turn.w * 2.0 }
+    let t = kit.Thing { shape: .Box, at: kit.vec3(3.0, 4.0, 5.0), size: kit.vec3(1.0, 2.0, 3.0), turn: longer, glow: 0.5 }
     let eye = kit.vec3(1.0, 1.0, 1.0)
     let b = std.bytes.Bytes.new()
-    thing_bytes(mut b, t, eye)
-    assert b.len() == THING_BYTES.to_u64()
+    assert thing_bytes(mut b, t, eye) && b.len() == THING_BYTES.to_u64()
     let bytes = b.view_of()
     let corner = kit.vec3(0.5, -0.5, 0.5)
     let there = turn.apply(corner.stretched(t.size)).plus(t.at).minus(eye)
     assert kit.vec3(row(bytes, 0, corner), row(bytes, 4, corner), row(bytes, 8, corner)).far_from(there) < 0.0001
     assert float(bytes, 15) == 0.5
+}
+fn row(b: [u8], r: u64, c: kit.Vec3) -> f32 { float(b, r) * c.x + float(b, r + 1) * c.y + float(b, r + 2) * c.z + float(b, r + 3) }
+
+test "nothing that isn't a number reaches the card, and it is said" {
+    let none: f32 = std.f32.NAN
+    for k in 0..6u32 {
+        let q = a_picture()
+        if k == 0 { q.things[1].at.x = none }
+        if k == 1 { q.things[1].size.y = none }
+        if k == 2 { q.things[1].turn.w = none }
+        if k == 3 { q.camera.at.x = none ; q.camera.ahead.x = none }
+        if k == 4 { q.haze = none }
+        if k == 5 { q.things[1].glow = std.f32.INFINITY / std.f32.INFINITY }
+        let p = ready([])
+        let written = painted(mut p, q, 640, 360)
+        assert p.wrong.contains("NaN")
+        for w in of(written, OP_WRITE_BUFFER) { for i in 3..w.len() { assert std.f32.from_bits(w[i]).is_finite() } }
+    }
 }
 test "answers that don't fit aren't cut" {
     let small: [u8; 2] = [7, 7]

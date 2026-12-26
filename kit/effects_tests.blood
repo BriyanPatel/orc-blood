@@ -1,0 +1,51 @@
+namespace kit
+
+fn a_burst(age: f32) -> Vec<Sprite> { let p = Picture.new() ; p.burst(3, "coin", vec3(1.0, 2.0, 3.0), age, Burst {}) ; p.sprites.clone() }
+
+test "a burst begins in one place, flies apart and ends" {
+    for s in a_burst(0.0) { assert near3(s.at, vec3(1.0, 2.0, 3.0)) }
+    assert a_burst(0.0).len() == 24
+    let far: f32 = 0.0
+    for s in a_burst(0.3) { far = far.max(s.at.far_from(vec3(1.0, 2.0, 3.0))) ; assert s.fade > 0.0 && s.fade <= 1.0 }
+    assert far > 0.5 && far < 3.0
+    assert a_burst(0.81).is_empty() && a_burst(-0.1).is_empty() && a_burst(0.0 / 0.0f32).is_empty()
+}
+test "the same seed, name and age give the same sparks, and none of them jumps" {
+    assert a_burst(0.2) == a_burst(0.2)
+    let (a, b) = (a_burst(0.05), a_burst(0.06))
+    assert a.len() == b.len()
+    for i in 0..a.len() { assert a[i].at.far_from(b[i].at) < 0.06 }
+}
+test "a stream never runs dry, and goes the way it is told" {
+    for k in 0..50u64 {
+        let p = Picture.new()
+        p.time = k.to_f32() * 0.37
+        p.stream(1, "fire", Vec3 {}, Burst { way: AHEAD, spread: 0.1, falls: 0.0 })
+        assert p.sprites.len() > 8 && p.sprites.len() <= 24
+        for s in p.sprites { assert s.at.z <= 0.0 && s.at.is_finite() }
+    }
+}
+test "motes stay in their box, and in their place when it moves" {
+    let (p, q) = (Picture.new(), Picture.new())
+    let room = vec3(4.0, 2.0, 4.0)
+    p.motes(1, "dust", Vec3 {}, room, 200, rgb(0xFFFFFF), 1.0)
+    q.motes(1, "dust", vec3(0.1, 0.0, 0.0), room, 200, rgb(0xFFFFFF), 1.0)
+    let same = 0u64
+    for i in 0..200u64 {
+        assert p.sprites[i].at.x.abs() <= 2.001 && p.sprites[i].at.y.abs() <= 1.001
+        if p.sprites[i].at.far_from(q.sprites[i].at) < 0.001 { same += 1 }
+    }
+    assert same > 180
+}
+test "a trail needs two places and fades to its end" {
+    let p = Picture.new()
+    p.trail([], 1.0, rgb(0xFFFFFF), 1.0)
+    p.trail([UP], 1.0, rgb(0xFFFFFF), 1.0)
+    assert p.sprites.is_empty()
+    p.trail([Vec3 {}, UP, UP.times(2.0)], 1.0, rgb(0xFFFFFF), 1.0)
+    assert p.sprites.len() == 2 && p.sprites[0].fade > p.sprites[1].fade
+}
+test "models are numbered as they are named" {
+    let a = about("X").model("ship.glb").model("ring.glb")
+    assert a.models().len() == 2 && a.models()[1] == "ring.glb"
+}

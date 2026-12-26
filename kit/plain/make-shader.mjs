@@ -1,19 +1,22 @@
-// Puts thing.wgsl and sky.wgsl into shader.blood, because Blood can't read files into a program. With --check it only
-// looks whether that was done.
+// Puts the .wgsl files into shader.blood, because Blood can't read files into a program: sky.wgsl becomes SKY_WGSL. With
+// --check it only looks whether that was done.
 import fs from 'node:fs';
 import path from 'node:path';
 
 const here = import.meta.dirname, to = path.join(here, 'shader.blood');
-const [thing, sky] = ['thing.wgsl', 'sky.wgsl'].map((f) => fs.readFileSync(path.join(here, f), 'utf8'));
-const shared = (s) => s.slice(s.indexOf('struct Frame'), s.indexOf('// ==='));
 const stop = (why) => { console.error(why); process.exit(1); };
-if (shared(thing) !== shared(sky)) stop('The parts of thing.wgsl and sky.wgsl above the line of === differ. Make them the same.');
-if ((thing + sky).includes('"#')) stop('A shader has "# in it, which ends a text in Blood. Write it another way.');
-const text = `/// Made by make-shader.mjs from thing.wgsl and sky.wgsl. Change those, not this one.
-namespace plain
-
-pub const THING_WGSL: str = r#"${thing}"#
-pub const SKY_WGSL: str = r#"${sky}"#
-`;
+const files = fs.readdirSync(here).filter((f) => f.endsWith('.wgsl')).sort();
+let text = '/// Made by make-shader.mjs from the .wgsl files. Change those, not this one.\nnamespace plain\n';
+let shared = null;
+for (const f of files) {
+  const wgsl = fs.readFileSync(path.join(here, f), 'utf8');
+  if (wgsl.includes('"#')) stop(`${f} has "# in it, which ends a text in Blood. Write it another way.`);
+  if (wgsl.includes('struct Frame')) {
+    const part = wgsl.slice(wgsl.indexOf('struct Frame'), wgsl.indexOf('// ==='));
+    shared ??= { f, part };
+    if (part !== shared.part) stop(`The parts of ${f} and ${shared.f} above the line of === differ. Make them the same.`);
+  }
+  text += `\npub const ${f.replace('.wgsl', '').toUpperCase()}_WGSL: str = r#"${wgsl}"#\n`;
+}
 if (!process.argv.includes('--check')) fs.writeFileSync(to, text);
-else if (!fs.existsSync(to) || fs.readFileSync(to, 'utf8') !== text) stop('kit/plain/shader.blood is older than its .wgsl files. Run: node kit/plain/make-shader.mjs');
+else if (!fs.existsSync(to) || fs.readFileSync(to, 'utf8') !== text) stop('kit/plain/shader.blood is older than the .wgsl files. Run: node kit/plain/make-shader.mjs');

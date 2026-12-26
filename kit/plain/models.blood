@@ -1,0 +1,49 @@
+/// A .glb file as one mesh: every part where its node puts it, with its material written into its corners.
+namespace plain
+
+/// Corners as thing.wgsl reads them, 64 bytes each, and the indices.
+fn flat(m: model.Model) -> (std.bytes.Bytes, Vec<u32>) {
+    let (b, indices) = (std.bytes.Bytes.new(), Vec.new<u32>())
+    // parents come before their children
+    let places: Vec<model.Affine> = []
+    let count: u32 = 0
+    for node in m.nodes {
+        let own = node.rest.to_affine()
+        let place = if node.parent is .Some(up) { places[up].times(own) } else { own }
+        places.push(place)
+        let .Some(which) = node.mesh else { continue }
+        let mesh = m.meshes[which]
+        for part in mesh.primitives {
+            let s = surface(m, part.material)
+            for k in part.first_vertex..part.first_vertex + part.vertex_count { corner(mut b, mesh, k, place, s) }
+            for k in part.first_index..part.first_index + part.index_count { indices.push((mesh.indices[k].to_u64() - part.first_vertex).to_u32() + count) }
+            count += part.vertex_count.to_u32()
+        }
+    }
+    (b, indices)
+}
+
+@derive(Copy)
+priv struct Surface { color: [f32; 3], rough: f32, shine: [f32; 3], metal: f32 }
+priv fn surface(m: model.Model, material: Option<u64>) -> Surface {
+    let .Some(i) = material else { return Surface { color: [1.0, 1.0, 1.0], rough: 0.6, shine: [0.0, 0.0, 0.0], metal: 0.0 } }
+    let s = m.materials[i]
+    Surface { color: [s.base_color[0], s.base_color[1], s.base_color[2]], rough: s.roughness.clamp(0.0, 1.0), shine: s.emissive, metal: s.metallic.clamp(0.0, 1.0) }
+}
+priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Affine, s: Surface) {
+    let v = k * model.VERT_FLOATS
+    let at = place.point(model.Vec3 { x: mesh.verts[v], y: mesh.verts[v + 1], z: mesh.verts[v + 2] })
+    let n = normal(place, [mesh.verts[v + 3], mesh.verts[v + 4], mesh.verts[v + 5]])
+    let paint: [f32; 3] = if mesh.colors.is_empty() { [1.0, 1.0, 1.0] } else { [mesh.colors[k * 4], mesh.colors[k * 4 + 1], mesh.colors[k * 4 + 2]] }
+    for x in [
+        at.x, at.y, at.z, n.x, n.y, n.z, mesh.verts[v + 6], mesh.verts[v + 7],
+        s.color[0] * paint[0], s.color[1] * paint[1], s.color[2] * paint[2], s.rough, s.shine[0], s.shine[1], s.shine[2], s.metal,
+    ] { b.push_u32_le(x.to_bits()) }
+}
+/// A normal is stretched the other way round than a place: across the two other sides.
+priv fn normal(p: model.Affine, n: [f32; 3]) -> kit.Vec3 {
+    let (a, b, c) = (kit.vec3(p.m[0], p.m[4], p.m[8]), kit.vec3(p.m[1], p.m[5], p.m[9]), kit.vec3(p.m[2], p.m[6], p.m[10]))
+    let v = b.cross(c).times(n[0]).plus(c.cross(a).times(n[1])).plus(a.cross(b).times(n[2]))
+    // a part that is mirrored has its sides the other way round
+    v.times(if a.dot(b.cross(c)) < 0.0 { -1.0 } else { 1.0 }).unit_or(kit.UP)
+}

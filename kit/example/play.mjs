@@ -54,7 +54,7 @@ function read(bytes, made) {
   for (let a = 0; a < w.length;) {
     const [code, n] = [w[a], w[a + 1]], at = w.subarray(a + 2, a + 2 + n);
     ok(at.length === n, 'a command is cut off');
-    if ([1, 4, 8, 9, 10, 11].includes(code)) { ok(!made.has(at[0]), `object ${at[0]} is made twice`); made.add(at[0]); }
+    if ([1, 4, 7, 8, 9, 10, 11, 20].includes(code)) { ok(!made.has(at[0]), `object ${at[0]} is made twice`); made.add(at[0]); }
     if (code === 2) ok(made.delete(at[0]), `object ${at[0]} is freed but was never made`);
     if ([3, 13, 16].includes(code)) ok(made.has(at[0]), `object ${at[0]} is used but was never made`);
     if ([14, 15].includes(code)) ok(made.has(at[1]), `object ${at[1]} is used but was never made`);

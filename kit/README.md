@@ -47,3 +47,21 @@ kit/example/build.sh                   # puts the example together as a game's f
 node kit/example/play.mjs              # after it: plays it without a screen, and reads every drawing command;
                                        # with --write FILE.play it puts down what its own player pressed
 ```
+
+## Looks
+A game fills `kit.Picture` and never paints. What it gets without asking: light that may be brighter than white and a tone curve that brings it to the screen, glow around whatever is bright, smooth edges. So leave out painted shadows and stand-in lights, and don't fill large surfaces with full-strength or pure white colours: `0xE9E4D8` looks better than `0xFFFFFF`.
+
+**Models.** Name them in `about`: `kit.about("Slipstream").model("ship.glb").model("ring.glb")`, files below `assets/`, and draw them with `p.add(kit.Thing { shape: .Model(0), at, turn })`. `color` tints a model, `size` stretches it. A file that is missing or broken stops the game with its name.
+- Metres, +y up, **front to -z**, the origin where the game puts it: the feet of a figure, the middle of a ship. glTF 2.0 in one `.glb`, triangles with indices and normals.
+- One file is one stiff thing. What moves by itself, such as a wheel, is a file of its own with its pivot in the origin.
+- Materials with colour, metal, roughness and emission; colours in the corners multiply the material's. Emission 1 in the file is 4 here, so it glows.
+- Refused with a reason: node matrices, compressed meshes, cameras, lights, every extension but `KHR_materials_specular`. Bones and clips are read and not used.
+- As a rule up to 15,000 triangles for the hero, 3,000 for a thing, 500 for what stands there a hundred times, 150,000 in a picture. All copies of one model are one draw.
+
+**Surfaces** of a thing without a file: `glow` (1 is as bright as white in the sun, from 3 on it spills over), `rough` (0 a mirror, 1 chalk) and `metal`. In a model `glow` is for its glowing parts: 0 as made, 1 twice as bright, -1 off.
+
+**Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.motes` in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
+
+**Light and air:** `sun`, `sun_color`, `sky`, `horizon`, `shade`, `haze`, `stars`, `clouds`, `nebula`, `exposure`, `bloom`, and `p.lamp(at, color, reach, bright)`.
+
+**Not painted yet,** though the names are there and do no harm: `rough` and `metal`, `casts`, lamps, sprites, clouds, nebula, pictures inside a `.glb`.

@@ -14,8 +14,10 @@ pub enum Shape {
     Cylinder
     /// Seen from above only.
     Plane
-    /// The game's own, by its number in `meshes`.
+    /// The game's own, built in code: its number in `meshes`.
     Own(u32)
+    /// The game's own, from a .glb file: its number in `about`, in the order of `.model(..)`.
+    Model(u32)
 }
 
 /// Something in the picture.
@@ -27,10 +29,22 @@ pub struct Thing {
     /// Its whole size; for an own shape how much it is stretched.
     pub size: Vec3 = Vec3 { x: 1.0, y: 1.0, z: 1.0 }
     pub turn: Turn = Turn {}
-    pub color: Color = Color { r: 200, g: 200, b: 200 }
-    /// 0 is lit by the light, 1 shines by itself in its colour.
+    /// What it is painted with. A model is tinted by it.
+    pub color: Color = Color { r: 255, g: 255, b: 255 }
+    /// Light of its own, in its colour: 1 is as bright as white in the sun, from 3 on it spills over what is around it.
+    /// In a model it is for the glowing parts: 0 as they were made, 1 twice as bright, -1 off.
     pub glow: f32 = 0.0
+    /// 0 a mirror, 1 chalk. A model brings its own, and `metal` too.
+    pub rough: f32 = 0.6
+    /// 1 for bare metal, 0 for everything else.
+    pub metal: f32 = 0.0
+    /// Whether it throws a shadow. Not for flames, or for rocks far out in space.
+    pub casts: bool = true
 }
+
+/// A coloured light that reaches so many metres. It throws no shadow.
+@derive(Copy, Eq, Show)
+pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0 }
 
 pub struct Picture {
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
@@ -46,13 +60,29 @@ pub struct Picture {
     pub shade: f32 = 0.45
     /// How many stars, 0 none to 1 many.
     pub stars: f32 = 0.0
-    /// So far one sees before everything fades into the horizon, metres. 0: for ever.
+    /// How much of the sky clouds cover, 0 to 1. Where there are stars there are none.
+    pub clouds: f32 = 0.35
+    /// Coloured fog between the stars, 0 to 1.
+    pub nebula: f32 = 0.0
+    pub nebula_color: Color = Color { r: 120, g: 70, b: 190 }
+    /// Of the whole picture: 2 is twice as bright.
+    pub exposure: f32 = 1.0
+    /// How far bright things spill over what is around them. 0 not at all.
+    pub bloom: f32 = 1.0
+    /// Seconds of the game. The picture's own movements, such as sparks and clouds, go by it.
+    pub time: f32 = 0.0
+    /// So far one sees before everything has faded into the horizon, metres. Half as far, half the colour is left.
+    /// 0: for ever.
     pub haze: f32 = 0.0
     pub things: Vec<Thing>
+    pub lamps: Vec<Lamp>
+    pub sprites: Vec<Sprite>
     pub words: Words
 }
 
-pub fn Picture.new() -> Picture { Picture { things: [], words: Words.new() } }
+pub fn Picture.new() -> Picture { Picture { things: [], lamps: [], sprites: [], words: Words.new() } }
+/// The strongest eight near the camera count, four on the low level.
+pub fn Picture.lamp(mut p: Picture, at: Vec3, color: Color, reach: f32, bright: f32) { p.lamps.push(Lamp { at, color, reach, bright }) }
 
 pub fn Picture.add(mut p: Picture, thing: Thing) { p.things.push(thing) }
 pub fn Picture.box(mut p: Picture, middle: Vec3, size: Vec3, color: Color) { p.add(Thing { shape: .Box, at: middle, size, color }) }
