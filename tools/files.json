@@ -3,6 +3,7 @@
     "mentions": "the notices themselves, word for word",
     "addresses": ["ian@cygnus.com"]
   },
+  "cli/web/letters.ttf": { "from": "The Barlow Project Authors, github.com/jpt/barlow (Barlow Semi Condensed SemiBold)", "licence": "OFL-1.1" },
   "starters/space/assets/cinder.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/space/assets/giant.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/space/assets/kestrel.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
