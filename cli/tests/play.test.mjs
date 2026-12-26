@@ -42,9 +42,10 @@ test('several at once: each mistake with its line, what it is and what to do', a
 });
 
 test('a play that expects nothing doesn\'t count: exit code 2', async () => {
-  const { code, text } = await g.orc('play', 'quiet');
+  const { code, json } = await g.orc('play', 'quiet', '--json');
   assert.equal(code, 2);
-  assert.match(text, /DOESN'T COUNT/);
+  assert.equal(json.verdict, 'void');
+  assert.ok(says(json, /quiet\.play/, /no expect or until line/).fix.includes('expect state = won'));
 });
 
 test('--auto wins, and what it writes down wins again', async () => {
@@ -74,4 +75,18 @@ test('two at once in one folder wait for each other and both pass', async () => 
   assert.deepEqual(both.map((b) => b.code), [0, 0]);
   assert.ok(both.some((b) => /waiting: orc play works in this folder/.test(b.said)));
   assert.ok(!fs.readdirSync(g.file('.orc/line')).length);
+});
+
+test('drawing that changes the game late, that breaks it, and a player that isn\'t the same twice', async () => {
+  const late = ['if g.peeks { g.x += 0.25 }', 'if g.steps >= 4 { g.x += 0.25 }'], all = [
+    game(({ swap, write }) => { swap('game/game.blood', ...late); write('plays/a.play', 'wait 5\nexpect state = playing\n'); }),
+    game(({ swap, write }) => { swap('game/game.blood', 'if g.peeks { g.x += 0.25 }', 'if g.steps >= 5 { g.got = 99 }'); swap('game/web.blood', 'pub fn c_problem(_h: u64, mut _out: [u8]) -> u32 { 0 }', 'pub fn c_problem(h: u64, mut out: [u8]) -> u32 {\n    let g = std.hot.box_take<Game>(h)\n    let bad = g.got == 99\n    std.hot.box_put(h, move g)\n    if bad { copy_out(mut out, "drawing broke it") } else { 0 }\n}'); swap('game/game.blood', 'files ${g.got}', 'files 1'); write('plays/a.play', 'wait 5\nexpect state = playing\n'); }),
+    game(({ swap }) => { swap('game/web.blood', 'pub fn c_auto(_h: u64, mut out: [f32]) -> u32 {', 'pub fn c_auto(h: u64, mut out: [f32]) -> u32 {\n    let g = std.hot.box_take<Game>(h)\n    let drawn = g.out.len() > 0 || g.x > 1.0 && g.peeked\n    std.hot.box_put(h, move g)'); swap('game/web.blood', 'if out.len() > 0 { out[0] = 1.0 }', 'if out.len() > 0 { out[0] = if drawn { 2.0 } else { 1.0 } }'); swap('game/game.blood', '    peeks: bool = false\n', '    peeks: bool = false\n    pub peeked: bool = false\n'); swap('game/game.blood', 'if g.peeks { g.x += 0.25 }', 'g.peeked = true'); }),
+  ];
+  try {
+    const [a, b, c] = await Promise.all([all[0].orc('play', 'a', '--json'), all[1].orc('play', 'a', '--json'), all[2].orc('play', '--auto', '--json')]);
+    assert.ok(a.code === 1 && says(a.json, /a\.play/, /isn't the same every time/), JSON.stringify(a.json.problems));
+    assert.ok(b.code === 1 && says(b.json, /a\.play/, /drawing broke it/), JSON.stringify(b.json.problems));
+    assert.ok(c.code === 1 && says(c.json, null, /wants something else in a second run/), JSON.stringify(c.json.problems));
+  } finally { for (const h of all) h.end(); }
 });

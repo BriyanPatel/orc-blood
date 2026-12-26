@@ -101,6 +101,7 @@ export function readNumbers(text) {
     if (seen.has(name)) throw new GameError(`orc_numbers names ${name} twice`, 'Give each number its own name.');
     seen.add(name);
     if (/^-?(nan|inf|infinity)$/i.test(value)) throw new GameError(`the number ${name} is ${value}`, `Look for a division by zero or the root of a negative number where ${name} is computed.`);
+    if (/^[-+]?[\d.]+e[-+]?\d+$/i.test(value) || /^[-+]?\d*\.\d{5,}$/.test(value)) throw new GameError(`the number ${name} is written as ${value}`, 'Numbers have at most four decimals and no exponent. Round it where orc_numbers writes it.');
     out.push([name, value === 'true' ? true : value === 'false' ? false : /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value]);
   }
   if (out[0]?.[0] !== 'state' || !STATES.includes(out[0][1])) throw new GameError(`orc_numbers has to begin with \`state\` and one of ${STATES.join(', ')}, and begins with ${JSON.stringify(text.split('\n')[0])}`, 'Let the game say in its first line whether it is being played, won or lost.');
@@ -202,7 +203,8 @@ export class Game {
       let busy = false;
       for (const { i, path } of this.wants()) { this.give(i, await read(path)); busy = true; }
       for (let job; (job = this.job()); busy = true) {
-        this.helper ??= new Instance(this.module);
+        // With `forgets`, a new instance does each job: a job must not count on what another one left behind.
+        if (!this.helper || this.forgets) this.helper = new Instance(this.module);
         this.jobDone(runJob(this.helper, job));
       }
       if (!busy) return;

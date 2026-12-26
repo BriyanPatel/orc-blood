@@ -33,7 +33,10 @@ export function readPlay(text) {
     const no = (what, fix) => { play.wrong.push({ line, what, fix }); };
     // `hold`, `look`, `point` and `wheel` may follow in any order.
     const rest = (from) => {
+      const had = new Set(w[0] === 'hold' ? ['hold'] : []);
       for (let p = from; p < w.length;) {
+        if (had.has(w[p])) return `"${w[p]}" stands there twice`;
+        had.add(w[p]);
         const [a, b] = [number(w[p + 1]), number(w[p + 2])];
         if (w[p] === 'hold' && w[p + 1]) { order.held = w[p + 1].split('+'); p += 2; }
         else if ((w[p] === 'look' || w[p] === 'point') && a !== null && b !== null) { order[w[p]] = [a, b]; p += 3; }
@@ -66,7 +69,7 @@ export function readPlay(text) {
         order.steps = steps(w[at]);
         if (!order.steps) return no(`"${said}" has no time`, time);
         const bad = rest(at + 1);
-        if (bad) return no(bad, 'After the time there may be: look RIGHT UP (degrees), point X Y (-1 to 1), wheel NOTCHES.');
+        if (bad) return no(bad, 'After the time there may be, each once: look RIGHT UP (degrees), point X Y (-1 to 1), wheel NOTCHES. Several actions at once: hold left+jump 30');
         break;
       }
       case 'tap':
@@ -80,7 +83,7 @@ export function readPlay(text) {
         order.steps = w[4] === 'within' ? steps(w[5]) : null;
         if (!order.steps) return no('it does not say how long to try', `Write: until ${w.slice(1, 4).join(' ')} within 30s. ${time}`);
         const more = rest(6);
-        if (more) return no(more, 'After the time there may be: hold ACTIONS, look RIGHT UP, point X Y, wheel NOTCHES.');
+        if (more) return no(more, 'After the time there may be, each once: hold ACTIONS, look RIGHT UP, point X Y, wheel NOTCHES.');
         break;
       }
       case 'expect': {
@@ -113,7 +116,10 @@ export class Player {
   }
   judge(o, numbers) {
     if (!(o.name in numbers)) throw Object.assign(new GameError(`the game has no number called ${o.name}`, `It has: ${Object.keys(numbers).join(', ')}.`, 'play'), { line: o.line });
-    return OPS[o.op](numbers[o.name], o.value);
+    const got = numbers[o.name], kind = (v) => ({ number: 'a number', boolean: 'true or false', string: 'a word' })[typeof v];
+    // `true >= 1` is true in JavaScript, and a word is never equal to a number: neither says anything about the game.
+    if (typeof got !== typeof o.value) throw Object.assign(new GameError(`${o.name} is ${kind(got)} (${got}), and ${o.value} is ${kind(o.value)}`, `Compare it with ${kind(got)}.`, 'play'), { line: o.line });
+    return OPS[o.op](got, o.value);
   }
   /** The input for the next step, or null when the play is over. */
   input() {

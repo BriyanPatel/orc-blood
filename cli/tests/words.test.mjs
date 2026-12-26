@@ -34,9 +34,13 @@ test('a play: an until that never comes true fails and ends it', () => {
 });
 
 test('a play: each line that can\'t be read says its number and what to write', () => {
-  const { wrong } = readPlay('hold right\nexpect score\njump 3\nuntil x > 3\nwait 5 look 3\nexpect state > won\nwait 1\nseed 3\n');
-  assert.deepEqual(wrong.map((w) => w.line), [1, 2, 3, 4, 5, 6, 8]);
+  const { wrong } = readPlay('hold right\nexpect score\njump 3\nuntil x > 3\nwait 5 look 3\nexpect state > won\nwait 1\nseed 3\nhold right 10 hold left\nwait 3 look 1 2 look 3 4\n');
+  assert.deepEqual(wrong.map((w) => w.line), [1, 2, 3, 4, 5, 6, 8, 9, 10]);
   for (const w of wrong) assert.ok(w.fix.length > 10, w.what);
+});
+
+test('a play: numbers, words and true or false are not compared with each other', () => {
+  for (const line of ['expect state != 3', 'expect x = won', 'expect x != true']) assert.throws(() => run(`${line}\n`), (e) => e.name === 'GameError' && e.line === 1 && /Compare it with/.test(e.fix), line);
 });
 
 test('a play that is written down does the same again', () => {
@@ -50,7 +54,7 @@ test('a play that is written down does the same again', () => {
 
 test('numbers: the rules of the contract', () => {
   assert.deepEqual(readNumbers('state won\nship.x -1.25\nok true\nwhere cave\n'), [['state', 'won'], ['ship.x', -1.25], ['ok', true], ['where', 'cave']]);
-  for (const bad of ['x 1\nstate won\n', 'state winning\n', 'state won\nx nan\n', 'state won\nx 1\nx 2\n', 'state won\ntwo words here\n', '']) assert.throws(() => readNumbers(bad), (e) => e.name === 'GameError' && e.fix.length > 10, bad);
+  for (const bad of ['x 1\nstate won\n', 'state winning\n', 'state won\nx nan\n', 'state won\nx 1e-5\n', 'state won\nx 1.5E+3\n', 'state won\nx 0.12345\n', 'state won\nx 1\nx 2\n', 'state won\ntwo words here\n', '']) assert.throws(() => readNumbers(bad), (e) => e.name === 'GameError' && e.fix.length > 10, bad);
 });
 
 test('words: boxes and texts, and nothing else', () => {
@@ -64,5 +68,6 @@ test('a film: the parts of the file are as long as they say', () => {
   const read = (at, end) => { const out = []; while (at < end) { let n = 1; while (!(b[at] & (0x80 >> (n - 1)))) n += 1; const id = b.toString('hex', at, at + n), size = Number(b.readBigUInt64BE(at + n) & 0xffffffffffffffn); out.push([id, at + n + 8, size]); at += n + 8 + size; } assert.equal(at, end); return out; };
   const top = read(0, b.length);
   assert.deepEqual(top.map((t) => t[0]), ['1a45dfa3', '18538067']);
+  assert.doesNotThrow(() => webm([{ at: 0, key: true, data: Buffer.from('a') }, { at: 90000, key: false, data: Buffer.from('b') }], { width: 64, height: 48, long: 90033 }), 'a long time without a key picture');
   assert.deepEqual(read(top[1][1], top[1][1] + top[1][2]).map((t) => t[0]), ['1549a966', '1654ae6b', '1f43b675', '1f43b675']);
 });

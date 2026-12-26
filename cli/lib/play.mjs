@@ -56,11 +56,13 @@ export async function play(argv) {
   const game = findGame();
   const time = (word, name) => readSteps(word) ?? (() => { throw stopped(`--${name} ${word} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })();
   if (named.forget) {
+    if (!plain.length) throw stopped('it does not say which play to forget', 'For example: orc play --forget win');
+    return inLine(game, 'orc play', async () => {
     const list = kept(game), out = plain.map((f) => [f, short(game, f), `plays/${f}`, `plays/${f}.play`].find((n) => n in list) ?? (() => { throw stopped(`${f} was not kept`, `Kept are: ${Object.keys(list).join(', ') || 'none'}.`); })());
-    if (!out.length) throw stopped('it does not say which play to forget', 'For example: orc play --forget win');
     for (const n of out) delete list[n];
     keep(game, list);
     return { verdict: 'pass', forgotten: out, lines: out.map((n) => `forgotten: ${n}. The file is still there, and orc check doesn't play it any more.`) };
+    });
   }
   if (!named.auto) for (const k of ['for', 'seed', 'level', 'write']) if (named[k] !== undefined) throw stopped(`--${k} goes only with --auto`, k === 'seed' || k === 'level' ? `Write it into the play: ${k} ${named[k]}` : 'See: orc help play');
   if (named.auto ? plain.length : !plain.length) throw stopped(named.auto ? '--auto plays by itself and takes no file' : 'it does not say which play', 'For example: orc play plays/win.play, or orc play --auto');
@@ -82,7 +84,6 @@ export async function play(argv) {
       all.push({ play: p.name, verdict, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, expected: r.judged, ...(watch.length && { watched: r.watched }), memory: r.memory });
       lines.push(`${{ pass: 'ok     ', fail: 'WRONG  ', void: 'nothing' }[verdict]}  ${p.name}: ${r.steps} steps (${clock(r.steps)}), ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`, ...table(r.watched));
       if (r.numbers) lines.push(`  at the end: ${Object.entries(r.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
-      if (verdict === 'void') lines.push('  This play has no expect or until line, so it can\'t pass or fail.');
       if (verdict === 'pass') {
         // Only plays of the game's own folder: another place may be gone tomorrow.
         if (!p.name.startsWith('plays/')) lines.push(`  Not kept, because it isn't in plays/. Move it there, and orc check plays it from then on.`);

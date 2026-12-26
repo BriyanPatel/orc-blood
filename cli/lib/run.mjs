@@ -7,7 +7,7 @@ import { asProblem, isGameError, newGame, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 
 const clock = (n) => `${(n / STEPS).toFixed(n % STEPS ? 2 : 0)}s`;
-/** Draws in every so many steps of the second game. */
+/** The second game is drawn in each step of the first second, then in every so many, and at the end. */
 const LOOKS = 7;
 
 /** Plays it here and now. { verdict, problems, judged, steps, numbers, watched, inputs, seconds } */
@@ -15,11 +15,25 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
   const problems = [], watched = [], inputs = [], files = reader(game), at = (line) => (line ? `${name}:${line}` : name);
   const done = (verdict, more) => {
     problems.push(...files.problems());
+    if (!problems.length && verdict === 'void') return { steps: one?.steps ?? 0, watched, inputs, verdict, ...more, problems: [{ where: name, what: 'this play has no expect or until line, so it can\'t pass or fail', fix: 'Say in it what has to be true, for example: expect state = won. If it is only for looking, use it with orc see.' }] };
     return { steps: one?.steps ?? 0, watched, inputs, problems, verdict: problems.length ? 'fail' : verdict, ...more };
+  };
+  const where = () => at(player.play.orders[Math.min(player.order, player.play.orders.length - 1)]?.line);
+  /** Whether both games still say the same. The second one was drawn, so this finds a picture that changes the game. */
+  const same = (text) => {
+    const other = two.numbersText();
+    if (text !== other) {
+      const [a, b] = [readNumbers(text), Object.fromEntries(readNumbers(other))], [key, value] = a.find(([k, v]) => b[k] !== v) ?? ['numbers', '?'];
+      problems.push({ where: where(), what: `the game isn't the same every time: after ${one.steps} steps ${key} is ${value} in one run and ${b[key]} in the other`, fix: 'The second run is also drawn. So look whether orc_draw changes the game; if not, look for something that isn\'t made from the seed.' });
+      return false;
+    }
+    for (const why of [one.problem(), two.problem()]) if (why) { problems.push({ where: where(), what: `the game says after ${one.steps} steps: ${why}`, fix: 'That sentence comes from the game (orc_problem). Mend what it names.' }); return false; }
+    return true;
   };
   let one = null, two = null, player = null, input = null;
   try {
     [one, two] = [newGame(module, play), newGame(module, play)];
+    two.forgets = true;
     player = new Player(one, play);
     const began = one.memory();
     if (auto && !one.auto()) throw stopped('this game has no player of its own', 'Export orc_auto (cli/CONTRACT.md), or write a play.');
@@ -29,15 +43,8 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       await one.settle(files.read);
       await two.settle(files.read);
       text = one.numbersText();
-      const other = two.numbersText();
-      if (text !== other) {
-        const [a, b] = [readNumbers(text), Object.fromEntries(readNumbers(other))], [key, value] = a.find(([k, v]) => b[k] !== v) ?? ['numbers', '?'];
-        problems.push({ where: at(player.play.orders[player.order]?.line), what: `the game isn't the same every time: after ${one.steps} steps ${key} is ${value} in one run and ${b[key]} in the other`, fix: 'The second run is also drawn now and then. So look whether orc_draw changes the game; if not, look for something that isn\'t made from the seed.' });
-        break;
-      }
+      if (!same(text)) break;
       numbers = Object.fromEntries(readNumbers(text));
-      const why = one.problem();
-      if (why) { problems.push({ where: at(player.play.orders[player.order]?.line), what: `the game says after ${one.steps} steps: ${why}`, fix: 'That sentence comes from the game (orc_problem). Mend what it names.' }); break; }
       if (watch.length && n % every === 0) {
         const none = watch.find((k) => !(k in numbers));
         if (none) throw stopped(`the game has no number called ${none}`, `It has: ${Object.keys(numbers).join(', ')}.`);
@@ -45,12 +52,18 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       }
       if (auto && (n >= auto || ['won', 'lost'].includes(numbers.state))) break;
       input = auto ? one.auto() : player.input();
+      if (auto) {
+        const other = two.auto();
+        if (JSON.stringify(other) !== JSON.stringify(input)) { problems.push({ where: name, what: `it isn't the same every time: after ${one.steps} steps it wants something else in a second run`, fix: 'orc_auto may use only what the game knows and the seed, and must not change the game.' }); break; }
+      }
       if (!input) break;
       inputs.push(input);
       one.step(input);
       two.step(input);
-      if (n % LOOKS === 0) two.draw(640, 360, 1);
+      if (n < STEPS || n % LOOKS === 0) two.draw(640, 360, 1);
     }
+    // Once more at the very end, where the last step's picture would show.
+    if (!problems.length) { two.draw(640, 360, 1); same(one.numbersText()); }
     const judged = player.judged;
     for (const j of judged) if (!j.ok) problems.push({ where: at(j.line), what: `${j.said}: it is ${j.got} after ${j.step} steps (${clock(j.step)})`, fix: j.said.startsWith('until') ? 'Watch the numbers on the way with --watch, or look with: orc see. What comes after this line was not played.' : 'Either the game is wrong or the play expects the wrong thing. Look with: orc see' });
     return done(judged.length || auto ? 'pass' : 'void', { judged, numbers, memory: { began, ended: one.memory() } });
