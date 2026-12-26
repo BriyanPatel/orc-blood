@@ -1,0 +1,150 @@
+namespace model
+
+priv fn close(a: f32, b: f32) -> bool { (a - b).abs() < 0.00001 }
+priv fn at(p: Vec3, x: f32, y: f32, z: f32) -> bool { close(p.x, x) && close(p.y, y) && close(p.z, z) }
+
+/// A quarter turn about z.
+priv fn quarter() -> Quat { Quat { x: 0.0, y: 0.0, z: 0.5f32.sqrt(), w: 0.5f32.sqrt() } }
+
+priv fn bone(name: str, parent: Option<u64>, y: f32) -> Node {
+    Node { name: name.clone(), parent, rest: Trs { move_by: Vec3 { x: 0.0, y, z: 0.0 } }, mesh: .None, skin: .None, first_morph: 0, extras: "" }
+}
+
+/// Turns `node` from rest to a quarter turn in one second.
+priv fn turning(name: str, node: u64, loops: bool) -> Clip {
+    let q = quarter()
+    Clip {
+        name: name.clone(), length: 1.0, loops, times: [0.0, 1.0], values: [0.0, 0.0, 0.0, 1.0, q.x, q.y, q.z, q.w]
+        tracks: [Track { node, path: .Turn, step: false, first_key: 0, keys: 2, first_value: 0 }], bounds: Box3 {}
+    }
+}
+
+priv fn arm() -> Model {
+    Model {
+        nodes: [bone("root", .None, 0.0), bone("upper", .Some(0), 1.0), bone("hand", .Some(1), 1.0)]
+        meshes: [], skins: [], clips: [turning("bend", 1, false), turning("sway", 0, true)], materials: [], textures: [], images: [], morph_count: 0
+    }
+}
+
+priv fn hand(m: Model, pose: Pose) -> Vec3 {
+    let places: Vec<Affine> = []
+    m.places(pose, mut places)
+    places[2].point(Vec3 {})
+}
+
+test "acos and slerp hit the exact values" {
+    assert acos(1.0) == 0.0 && acos(2.0) == 0.0
+    assert acos(0.0).to_bits() == 0x3fc90fdb && acos(-1.0).to_bits() == 0x40490fdb
+    assert acos(0.5).to_bits() == 0x3f860a92 && acos(-0.5).to_bits() == 0x40060a92
+    let half = Quat {}.slerp(quarter(), 0.5)
+    assert close(half.z, 0.38268343) && close(half.w, 0.92387953)
+    // the short way round, also when the target has the other sign
+    let q = quarter()
+    let other = Quat {}.slerp(Quat { x: -q.x, y: -q.y, z: -q.z, w: -q.w }, 0.5)
+    assert close(other.z, 0.38268343) && close(other.w, 0.92387953)
+}
+
+test "a turn moves everything below it" {
+    let m = arm()
+    let pose = m.rest_pose()
+    assert at(hand(m, pose), 0.0, 2.0, 0.0)
+    m.pose_clip(0, 1.0, mut pose)
+    assert at(hand(m, pose), -1.0, 1.0, 0.0)
+    m.pose_clip(1, 0.5, mut pose)
+    assert at(hand(m, pose), -2.0 * 0.70710678, 2.0 * 0.70710678, 0.0)
+}
+
+test "a repeating clip starts over, another holds its end" {
+    let m = arm()
+    assert m.clips[1].wrap(1.0) == 0.0 && m.clips[1].wrap(2.25) == 0.25 && m.clips[1].wrap(-0.25) == 0.75
+    assert m.clips[0].wrap(1.0) == 1.0 && m.clips[0].wrap(7.0) == 1.0 && m.clips[0].wrap(-1.0) == 0.0
+    let nan: f64 = 0.0 / 0.0
+    for c in m.clips { assert c.wrap(nan) == 0.0 && c.wrap(1.0 / 0.0) == 0.0 }
+}
+
+test "Mixer.over leaves nodes outside the mask alone" {
+    let m = arm()
+    let mask = m.branch(1)
+    assert !mask[0] && mask[1] && mask[2]
+    let mix = Mixer.new()
+    mix.clear(m)
+    let low = mix.add(m, 1, 0.999999, 1.0)
+    let high = mix.add(m, 0, 1.0, 1.0)
+    mix.over(low, high, 0.5, mask)
+    let pose = m.rest_pose()
+    mix.apply(m, .Sum, mut pose)
+    // the root keeps its whole turn, the upper arm gets half of its own
+    assert (pose.local[0].turn.z - quarter().z).abs() < 0.0001
+    assert close(pose.local[1].turn.z, 0.38268343)
+}
+
+test "Player keeps nodes that no clip moves, and ends a fade" {
+    let m = arm()
+    let pose = m.rest_pose()
+    let p = Player.new()
+    p.play(m, 0, 0.0)
+    p.advance(m, 0.5, mut pose)
+    assert p.time() == 0.0
+    p.advance(m, 5.0, mut pose)
+    assert !p.is_playing() && p.time() == 1.0
+    p.play(m, 1, 0.0)
+    p.advance(m, 0.0, mut pose)
+    p.advance(m, 0.5, mut pose)
+    // "sway" does not move the upper arm, so it stays bent
+    assert close(pose.local[1].turn.z, quarter().z)
+    assert close(pose.local[0].turn.z, 0.38268343)
+}
+
+test "a fade that starts with a long frame still holds the new clip's first frame" {
+    let m = arm()
+    try { share_tracks(mut m, mut Used { most: MAX_BYTES })? } catch { _ => { assert false } }
+    let pose = m.rest_pose()
+    let p = Player.new()
+    p.play(m, 0, 0.0)
+    p.advance(m, 0.0, mut pose)
+    p.advance(m, 1.0, mut pose)
+    assert close(pose.local[1].turn.z, quarter().z)
+    // half the fade goes by in the first frame, but that frame still shows only the old clip
+    p.play(m, 1, 0.2)
+    p.advance(m, 0.1, mut pose)
+    assert p.time() == 0.0 && (pose.local[1].turn.z - quarter().z).abs() < 0.0001 && close(pose.local[0].turn.z, 0.0)
+    p.advance(m, 0.05, mut pose)
+    assert close(p.time().to_f32(), 0.05) && pose.local[1].turn.z < 0.6 && pose.local[0].turn.z > 0.0
+}
+
+test "thinning keeps the ends and drops what a straight line gives" {
+    let t: Vec<f64> = [0.0, 0.1, 0.2, 0.3, 0.4]
+    let line: Vec<f32> = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0, 3.0, 5.0, 0.0]
+    assert thin3(line, t, false) == [0, 3, 4]
+    let still: Vec<f32> = Vec.filled(15u64, 1.0f32)
+    assert thin3(still, t, false) == [0]
+}
+
+test "bake times end exactly at the end" {
+    let t = bake_times(1.0, 30.0)
+    assert t.len() == 31 && t[30] == 1.0
+    assert bake_times(0.0, 30.0) == [0.0]
+    assert bake_times(0.05, 30.0).len() == 3
+}
+
+test "the box around a moved box holds its corners" {
+    let b = Box3 { lo: Vec3 { x: -1.0, y: 0.0, z: 0.0 }, hi: Vec3 { x: 1.0, y: 2.0, z: 0.0 } }
+    let turned = b.moved(Trs { turn: quarter() }.to_affine()).grown(0.00001)
+    assert turned.has(Vec3 { x: -2.0, y: -1.0, z: 0.0 }) && turned.has(Vec3 { x: 0.0, y: 1.0, z: 0.0 }) && !turned.has(Vec3 { x: 0.5, y: 0.0, z: 0.0 })
+    assert Box3 {}.moved(Affine.identity()).is_empty()
+}
+
+test "files that are not models give errors" {
+    let no = [try { let _ = load(std.bytes.of_str(""), LoadOptions {})?; "" } catch { e => e.message() }
+        try { let _ = load(std.bytes.of_str("glTF, but only just, not really"), LoadOptions {})?; "" } catch { e => e.message() }]
+    assert no[0].contains("cut off") && no[1].contains("not a .glb")
+}
+
+test "a job carries how its file is to be read" {
+    let o = LoadOptions { bake_fps: 23.976, drop_still_tracks: false, thin_keys: true, moves_only: ["root", "h\u{fc}fte"], loops: ["walk"] }
+    let b = std.bytes.Bytes.new()
+    put_options(mut b, o)
+    let .Some(got) = get_options(mut std.bytes.Reader.new(b.view_of())) else { assert false; return }
+    assert got.bake_fps == 23.976 && !got.drop_still_tracks && got.thin_keys && got.moves_only == o.moves_only && got.loops == o.loops
+    for cut in 0..b.len() { assert get_options(mut std.bytes.Reader.new(b.view_of()[0..cut])).is_none() }
+}

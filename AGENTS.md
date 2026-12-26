@@ -15,6 +15,6 @@ node tools/guard-test.mjs            # the guard itself, with things it has to r
 - A part made by others needs its notice with the file's path in `THIRD-PARTY-NOTICES.md` in the same commit.
 
 ## Engine packages
-`packages/` holds copies. Until the switch the engine is changed in the game it comes from, and only `tools/copy-packages.mjs` writes here. The hooks refuse a change by hand; if you need one, ask the engine's thread. `basis` has places, changes to the ground, exact maths and XXH3; `texture` unpacks PNG and JPEG for the graphics card. More come one by one.
+`packages/` holds copies. Until the switch the engine is changed in the game it comes from, and only `tools/copy-packages.mjs` writes here. The hooks refuse a change by hand; if you need one, ask the engine's thread. `basis` has places, changes to the ground, exact maths and XXH3; `texture` unpacks PNG and JPEG for the graphics card; `model` reads .glb files, poses them and mixes their movements. More come one by one.
 
 Commit small, with explicit paths. Another model than the author's reviews.

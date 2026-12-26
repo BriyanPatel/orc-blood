@@ -5,7 +5,8 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 | Taken over from | Where | Licence |
 |---|---|---|
 | libm 0.2.16 (from musl and FreeBSD msun) | `packages/basis/trig.blood`, `packages/basis/trig_consts.blood` | MIT, with the Sun Microsystems notices below |
-| FreeBSD msun, 64-bit sine (Sun Microsystems) | `packages/basis/trig.blood` (`sin_f64`) | Sun's permissive notice |
+| FreeBSD msun, 64-bit sine and arccosine (Sun Microsystems) | `packages/basis/trig.blood` (`sin_f64`), `packages/model/math.blood` | Sun's permissive notice |
+| Godot 4.7.2: clip import, sampling, mixing, cross-fades and key thinning | `packages/model/clips.blood`, `packages/model/pose.blood`, `packages/model/player.blood`, `packages/model/math.blood` | MIT |
 | xxhash-rust 0.8.21 (XXH3 by Yann Collet) | `packages/basis/xxh3.blood`, `packages/basis/xxh3_secret.blood` | BSL-1.0 |
 
 Not in this repo, but inside every game: Blood's standard library and its package `image` (MIT, Anomaly; the notices come with the compiler). The compiler fetches `image`, and `package.lock` pins it.
@@ -140,7 +141,7 @@ For `k_tanf` (FreeBSD /usr/src/lib/msun/src/k_tan.c):
  */
 ```
 
-## FreeBSD msun, 64-bit sine
+## FreeBSD msun, 64-bit sine and arccosine
 
 ```text
 Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
@@ -149,6 +150,31 @@ Developed at SunSoft, a Sun Microsystems, Inc. business.
 Permission to use, copy, modify, and distribute this
 software is freely granted, provided that this notice
 is preserved.
+```
+
+## Godot
+
+```text
+Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md).
+Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## xxhash-rust
