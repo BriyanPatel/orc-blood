@@ -1,0 +1,96 @@
+// orc see with the test game: pictures without a window and without a graphics card. Needs the browser.
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { launch } from '../lib/browser.mjs';
+import { game, says } from './kit.mjs';
+
+const g = game(({ write }) => {
+  write('plays/smudge.play', 'wait 5\ntap smudge\nwait 5\n');
+  write('plays/ask.play', 'tap ask\nwait 5\n');
+  write('plays/crash.play', 'wait 5\ntap crash\n');
+});
+after(g.end);
+const size = (png) => [png.readUInt32BE(16), png.readUInt32BE(20)];
+/** The colour of one place, 0 to 1 from the left and the top. */
+async function colour(png, x, y) {
+  const browser = await launch(), page = await browser.newPage();
+  try {
+    return await page.evaluate(async ([b64, x, y]) => {
+      const i = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob()), c = new OffscreenCanvas(i.width, i.height).getContext('2d');
+      c.drawImage(i, 0, 0);
+      return [...c.getImageData(Math.floor(x * i.width), Math.floor(y * i.height), 1, 1).data.slice(0, 3)];
+    }, [png.toString('base64'), x, y]);
+  } finally { await browser.close(); }
+}
+const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 3);
+const SQUARE = [230, 77, 26], AIR = [13, 13, 51];
+
+test('one picture: the square in the middle, the air around it, the words on top, and the numbers', async () => {
+  const { code, json } = await g.orc('see', '--size', '640x360', '--json');
+  assert.equal(code, 0, JSON.stringify(json.problems));
+  assert.equal(json.file, '.orc/see/picture.png');
+  assert.equal(json.step, 60);
+  assert.deepEqual(json.camera.eye, [0, 0, 5]);
+  assert.deepEqual(json.camera.ahead, [0, 0, -1]);
+  assert.deepEqual(json.drawn, { passes: 1, draws: 1, instances: 1, triangles: 2, words: 3, width: 640, height: 360 });
+  assert.equal(json.numbers.state, 'playing');
+  const png = g.read(json.file);
+  assert.deepEqual(size(png), [640, 360]);
+  assert.ok(near(await colour(png, 0.5, 0.5), SQUARE), String(await colour(png, 0.5, 0.5)));
+  assert.ok(near(await colour(png, 0.9, 0.2), AIR), String(await colour(png, 0.9, 0.2)));
+});
+
+test('after a play the square is where the play brought it, and the same call gives the same picture', async () => {
+  const a = await g.orc('see', 'win', '--at', '30', '--size', '640x360', '--out', 'a.png', '--json'), b = await g.orc('see', 'win', '--at', '30', '--size', '640x360', '--out', 'b.png', '--json');
+  assert.equal(a.json.numbers.x, 1.875);
+  assert.ok(g.read('a.png').equals(g.read('b.png')), 'two runs, one picture');
+  // x 1.875, half of 360/640 each: 0.53 of half the width right of the middle
+  assert.ok(near(await colour(g.read('a.png'), 0.5 + 1.875 * 0.28125 / 2, 0.5), SQUARE));
+});
+
+test('a free camera moves the picture and not the game', async () => {
+  const { json } = await g.orc('see', '--from', '1,0,5', '--to', '1,0,0', '--lens', '50', '--size', '640x360', '--json');
+  assert.equal(json.camera.eye[0], 1);
+  assert.equal(json.numbers.x, 0);
+  assert.ok(near(await colour(g.read(json.file), 0.5 - 0.28125 / 2, 0.5), SQUARE));
+});
+
+test('a shader with a mistake: the line in the game\'s own file', async () => {
+  const { code, json } = await g.orc('see', 'smudge', '--json');
+  assert.equal(code, 1);
+  const p = says(json, /^game\/game\.blood:\d+$/, /colour_of_nothing/);
+  assert.ok(p, JSON.stringify(json.problems));
+  const line = Number(p.where.split(':')[1]);
+  assert.match(g.read('game/game.blood').toString().split('\n')[line - 1], /colour_of_nothing/);
+});
+
+test('a missing file and a crash are told, with what to do', async () => {
+  const [ask, crash] = [await g.orc('see', 'ask', '--json'), await g.orc('see', 'crash', '--json')];
+  assert.equal(ask.code, 1);
+  assert.ok(says(ask.json, null, /assets\/not\/there\.png/));
+  assert.equal(crash.code, 1);
+  assert.ok(says(crash.json, null, /stopped inside orc_step/));
+});
+
+test('a strip is one sheet, from the beginning to the end', async () => {
+  const { code, json } = await g.orc('see', 'win', '--strip', '4', '--size', '160x90', '--json');
+  assert.equal(code, 0, JSON.stringify(json.problems));
+  assert.equal(json.pictures, 4);
+  assert.deepEqual(size(g.read(json.file)), [2 * 164 - 4, 2 * 94 - 4]);
+});
+
+test('a film plays in a browser and is as long as the play', async () => {
+  const { code, json } = await g.orc('see', 'win', '--film', '--size', '160x90', '--json');
+  assert.equal(code, 0, JSON.stringify(json.problems));
+  const film = g.read(json.file), browser = await launch(), page = await browser.newPage();
+  try {
+    const got = await page.evaluate(async (b64) => {
+      const v = document.createElement('video');
+      v.src = URL.createObjectURL(await (await fetch(`data:video/webm;base64,${b64}`)).blob());
+      await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(Error(v.error.message)); });
+      return [v.videoWidth, v.videoHeight, v.duration];
+    }, film.toString('base64'));
+    assert.deepEqual(got.slice(0, 2), [160, 90]);
+    assert.ok(Math.abs(got[2] - json.pictures / 30) < 0.05, String(got));
+  } finally { await browser.close(); }
+});

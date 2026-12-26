@@ -5,6 +5,7 @@ import { print } from './lib/say.mjs';
 
 const COMMANDS = {
   doctor: ['is this computer ready?', async () => { const m = await import('./lib/doctor.mjs'); return { run: m.doctor, help: m.help }; }],
+  see: ['what does it look like?', async () => { const m = await import('./lib/see.mjs'); return { run: m.see, help: m.help }; }],
   play: ['does it play as it should?', async () => { const m = await import('./lib/play.mjs'); return { run: m.play, help: m.help }; }],
 };
 const [name, ...args] = process.argv.slice(2);

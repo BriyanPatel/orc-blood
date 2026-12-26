@@ -1,0 +1,68 @@
+// The readers of written things: plays, numbers, words, and the film file. Needs no tools.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { webm } from '../lib/webm.mjs';
+import { readNumbers } from '../web/game.js';
+import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
+import { readWords } from '../web/words.js';
+
+/** A game in JavaScript: x goes right while `right` is held, and it has won at 5. */
+class Fake {
+  constructor() { this.x = 0; this.steps = 0; this.turned = 0; this.log = []; this.about = { actions: [{ name: 'right' }, { name: 'jump' }] }; }
+  held(names) { return names.reduce((b, n) => { const k = this.about.actions.findIndex((a) => a.name === n); if (k < 0) throw Object.assign(new Error(n), {}); return b | (1 << k); }, 0); }
+  step(i) { this.steps += 1; this.x += i.held & 1; this.turned += i.look[0]; this.log.push(i); }
+  numbersText() { return `state ${this.x >= 5 ? 'won' : 'playing'}\nx ${this.x}\n`; }
+}
+const run = (text) => { const g = new Fake(), play = readPlay(text), p = new Player(g, play); assert.deepEqual(play.wrong, []); while (p.next()); return { g, p }; };
+
+test('times: steps and seconds', () => {
+  assert.deepEqual(['60', '1s', '1.5s', '0.5', '0', '-3', 'x', undefined, '99999999'].map(steps), [60, 60, 90, null, null, null, null, null, null]);
+});
+
+test('a play: hold, tap, look, until and expect', () => {
+  const { g, p } = run('seed 7\nhold right 3 look 90 0   # turn\ntap right+jump\nexpect x = 4\nuntil state = won within 10 hold right\nexpect x >= 5\nexpect state != lost\n');
+  assert.equal(g.x, 5);
+  assert.ok(Math.abs(g.turned - Math.PI / 2) < 1e-9);
+  assert.deepEqual(g.log.map((i) => i.held), [1, 1, 1, 3, 0, 1]);
+  assert.deepEqual(p.judged.map((j) => j.ok), [true, true, true, true]);
+});
+
+test('a play: an until that never comes true fails and ends it', () => {
+  const { g, p } = run('until state = won within 4\nexpect x = 99\n');
+  assert.equal(g.steps, 4);
+  assert.deepEqual(p.judged.map((j) => [j.ok, j.got]), [[false, 'playing']]);
+});
+
+test('a play: each line that can\'t be read says its number and what to write', () => {
+  const { wrong } = readPlay('hold right\nexpect score\njump 3\nuntil x > 3\nwait 5 look 3\nexpect state > won\nwait 1\nseed 3\n');
+  assert.deepEqual(wrong.map((w) => w.line), [1, 2, 3, 4, 5, 6, 8]);
+  for (const w of wrong) assert.ok(w.fix.length > 10, w.what);
+});
+
+test('a play that is written down does the same again', () => {
+  const inputs = [...Array(5).fill({ held: 1, look: [0.02, 0], point: [0, 0], wheel: 0 }), { held: 3, look: [0, 0], point: [0.5, 0], wheel: 1 }, { held: 0, look: [0, 0], point: [0, 0], wheel: 0 }];
+  const text = writePlay(new Fake(), inputs, { seed: 7n, level: 1, title: 'test', last: ['expect state = won'] }), again = run(text);
+  assert.match(text, /hold right 5 look 5\.729578 0\nhold right\+jump 1 point 0\.5 0 wheel 1\nwait 1 point 0 0\n/);
+  assert.equal(readPlay(text).seed, 7n);
+  assert.deepEqual(again.g.log.map((i) => [i.held, i.point, i.wheel]), inputs.map((i) => [i.held, i.point, i.wheel]));
+  assert.equal(longest(readPlay(text)), 7);
+});
+
+test('numbers: the rules of the contract', () => {
+  assert.deepEqual(readNumbers('state won\nship.x -1.25\nok true\nwhere cave\n'), [['state', 'won'], ['ship.x', -1.25], ['ok', true], ['where', 'cave']]);
+  for (const bad of ['x 1\nstate won\n', 'state winning\n', 'state won\nx nan\n', 'state won\nx 1\nx 2\n', 'state won\ntwo words here\n', '']) assert.throws(() => readNumbers(bad), (e) => e.name === 'GameError' && e.fix.length > 10, bad);
+});
+
+test('words: boxes and texts, and nothing else', () => {
+  assert.deepEqual(readWords('box tr 3 4 20 5 1 ff0000aa\ntext c 0 -5 8 ffffffff a <b> c\n'), [
+    { corner: 'tr', x: 3, y: 4, w: 20, h: 5, round: 1, colour: '#ff0000aa' }, { corner: 'c', x: 0, y: -5, size: 8, colour: '#ffffffff', says: 'a <b> c' }]);
+  assert.throws(() => readWords('text c 0 0 8 white hello'), /can't be read/);
+});
+
+test('a film: the parts of the file are as long as they say', () => {
+  const b = webm([{ at: 0, key: true, data: Buffer.from('abc') }, { at: 33, key: false, data: Buffer.from('d') }, { at: 4000, key: true, data: Buffer.from('e') }], { width: 64, height: 48, long: 4033 });
+  const read = (at, end) => { const out = []; while (at < end) { let n = 1; while (!(b[at] & (0x80 >> (n - 1)))) n += 1; const id = b.toString('hex', at, at + n), size = Number(b.readBigUInt64BE(at + n) & 0xffffffffffffffn); out.push([id, at + n + 8, size]); at += n + 8 + size; } assert.equal(at, end); return out; };
+  const top = read(0, b.length);
+  assert.deepEqual(top.map((t) => t[0]), ['1a45dfa3', '18538067']);
+  assert.deepEqual(read(top[1][1], top[1][1] + top[1][2]).map((t) => t[0]), ['1549a966', '1654ae6b', '1f43b675', '1f43b675']);
+});

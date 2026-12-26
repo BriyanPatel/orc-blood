@@ -1,0 +1,162 @@
+// A game on its page in the browser without a window, driven step by step. `orc see` and `orc check` look through this.
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { CLI, launch } from './browser.mjs';
+import { filesIn } from './project.mjs';
+import { stopped } from './say.mjs';
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.txt': 'text/plain' };
+// Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
+const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:";
+
+function serve(game, wasm) {
+  const web = path.join(CLI, 'web'), pages = new Set(fs.readdirSync(web)), assets = new Set(filesIn(path.join(game, 'assets')));
+  const server = http.createServer((ask, answer) => {
+    let name;
+    try { name = decodeURIComponent(new URL(ask.url, 'http://x').pathname).slice(1) || 'index.html'; } catch { name = ''; }
+    const body = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(path.join(game, name)) : null;
+    answer.writeHead(body === null ? 404 : 200, { 'content-type': name === 'blank' ? 'text/html' : TYPES[path.extname(name)] ?? 'application/octet-stream', 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store' });
+    answer.end(body);
+  });
+  return new Promise((done) => { server.listen(0, '127.0.0.1', () => done(server)); });
+}
+
+/** Where a line of a shader stands in the game's own files. */
+function sourceOf(game, near) {
+  if (!near) return null;
+  for (const folder of ['game', 'engine']) for (const f of filesIn(path.join(game, folder)).filter((n) => /\.(wgsl|blood)$/.test(n))) {
+    const line = fs.readFileSync(path.join(game, folder, f), 'utf8').split('\n').findIndex((l) => l.includes(near));
+    if (line >= 0) return `${folder}/${f}:${line + 1}`;
+  }
+  return null;
+}
+const FIXES = {
+  shader: 'Mend that line of the shader.',
+  card: 'The graphics card refused something the game asked for. Compare the sizes, formats and bindings of what the message names.',
+  file: 'Put the file there, or take its name out of the game. Capitals count.',
+  stream: 'Look at the calls of `Commands` in the drawing code.',
+  game: 'Look at what the game does at this step.',
+};
+
+const PATIENCE = 90;      // seconds for one answer; drawing in software on a busy computer takes its time
+export class Stage {
+  static async open(game, wasm, { width, height, seed = 1n, level = 'medium' }) {
+    const s = new Stage();
+    s.game = game;
+    s.found = [];
+    [s.server, s.browser] = await Promise.all([serve(game, wasm), launch()]).catch((e) => { throw e; });
+    try {
+      s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+      s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
+      s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
+      await s.page.goto(`${s.address}/?tool&seed=${seed}&level=${level}`);
+      const o = await s.ask(() => window.orc.then((x) => ({ ok: x.ok, wrong: x.wrong, about: x.about })));
+      s.stands = o.ok;
+      s.about = o.about;
+      if (!o.ok) s.found.push(o.wrong);
+      return s;
+    } catch (e) { await s.close(); throw e; }
+  }
+  get address() { return `http://127.0.0.1:${this.server.address().port}`; }
+  /** Runs something in the page. A step that never ends would hold it for ever. */
+  async ask(work, given) {
+    let late;
+    const patience = new Promise((_, fail) => { late = setTimeout(() => fail(Object.assign(new Error(`the page gave no answer for ${PATIENCE} seconds`), { late: true })), PATIENCE * 1000); });
+    try { return await Promise.race([this.page.evaluate(work, given), patience]); } finally { clearTimeout(late); }
+  }
+  /** `what`: start, go, draw or look of the page's `window.orc`. Null when the game failed; `problems()` says why. */
+  async do(what, ...given) {
+    try {
+      const r = await this.ask(async ([name, args]) => (await window.orc)[name](...args), [what, given]);
+      if (r.wrong) { this.found.push(r.wrong); this.stands = false; return null; }
+      return r.ok ?? true;
+    } catch (e) {
+      if (!e.late) throw e;
+      this.stands = false;
+      this.found.push({ kind: 'game', text: `${e.message}: a step or a picture doesn't end`, fix: 'Look for a loop that never ends. `orc play` names the step.' });
+      return null;
+    }
+  }
+  async problems() {
+    const own = this.stands === undefined ? [] : await this.ask(() => window.orc.then((x) => x.problems)).catch(() => []);
+    const seen = new Set(), out = [];
+    for (const p of [...own, ...this.found]) {
+      const key = `${p.kind} ${p.text}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const where = p.kind === 'shader' ? sourceOf(this.game, p.near) ?? `a shader, line ${p.line}` : undefined;
+      out.push({ kind: p.kind, ...(where && { where }), what: `${p.text}${p.near ? `, in: ${p.near}` : ''}`, fix: p.fix ?? FIXES[p.kind] ?? 'Look at the page\'s own messages.' });
+    }
+    return out;
+  }
+  async picture() { return this.page.screenshot({ type: 'png', timeout: PATIENCE * 1000 }); }
+  /** A second page for work with pictures. */
+  async desk() {
+    if (!this.table) { this.table = await this.browser.newPage(); await this.table.goto(`${this.address}/blank`); }
+    return this.table;
+  }
+  /** How much there is to see: the colours of a picture and the share of the one there is most of. */
+  async colours(png) {
+    return (await this.desk()).evaluate(async (b64) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))])), { width, height } = image;
+      const c = new OffscreenCanvas(width, height).getContext('2d');
+      c.drawImage(image, 0, 0);
+      const count = new Map();
+      for (const p of new Uint32Array(c.getImageData(0, 0, width, height).data.buffer)) count.set(p, (count.get(p) ?? 0) + 1);
+      const [p, n] = [...count].reduce((a, b) => (b[1] > a[1] ? b : a));
+      return { colours: count.size, most: `#${[p & 255, (p >> 8) & 255, (p >> 16) & 255].map((x) => x.toString(16).padStart(2, '0')).join('')}`, share: Math.round(n / (width * height) * 1000) / 1000 };
+    }, png.toString('base64'));
+  }
+  /** Several pictures on one sheet, each with its step on it. */
+  async sheet(pictures, { width, height, columns }) {
+    const b64 = await (await this.desk()).evaluate(async ({ all, width, height, columns }) => {
+      const c = new OffscreenCanvas(columns * (width + 4) - 4, Math.ceil(all.length / columns) * (height + 4) - 4), g = c.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      for (const [i, p] of all.entries()) {
+        const x = (i % columns) * (width + 4), y = Math.floor(i / columns) * (height + 4);
+        g.drawImage(await createImageBitmap(new Blob([Uint8Array.from(atob(p.png), (ch) => ch.charCodeAt(0))])), x, y);
+        g.font = '14px sans-serif';
+        g.fillStyle = '#000c';
+        g.fillRect(x, y + height - 20, g.measureText(p.label).width + 12, 20);
+        g.fillStyle = '#fff';
+        g.fillText(p.label, x + 6, y + height - 6);
+      }
+      const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      return btoa(s);
+    }, { all: pictures.map((p) => ({ png: p.png.toString('base64'), label: p.label })), width, height, columns });
+    return Buffer.from(b64, 'base64');
+  }
+  /** Begins a film: { add(png), end() }, and `end` gives the coded pictures for webm.mjs. */
+  async film({ width, height, rate }) {
+    const desk = await this.desk();
+    const can = await desk.evaluate(async ({ width, height, rate }) => {
+      const config = { codec: 'vp8', width, height, bitrate: Math.max(1e6, width * height * rate * 0.15), framerate: rate };
+      if (!globalThis.VideoEncoder || !(await VideoEncoder.isConfigSupported(config)).supported) return false;
+      const film = { out: [], n: 0, wrong: null };
+      film.coder = new VideoEncoder({ output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); film.out.push({ at: Math.round(chunk.timestamp / 1000), key: chunk.type === 'key', data: btoa(s) }); }, error: (e) => { film.wrong = e.message; } });
+      film.coder.configure(config);
+      globalThis.film = Object.assign(film, { rate });
+      return true;
+    }, { width, height, rate });
+    if (!can) throw stopped('this browser can\'t write films', 'Run: orc doctor --install. Or use --strip.');
+    return {
+      add: (png) => desk.evaluate(async (b64) => {
+        const f = globalThis.film, image = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+        const frame = new VideoFrame(image, { timestamp: Math.round(f.n * 1e6 / f.rate) });
+        f.coder.encode(frame, { keyFrame: f.n % (f.rate * 4) === 0 });
+        frame.close();
+        f.n += 1;
+      }, png.toString('base64')),
+      end: async () => {
+        const r = await desk.evaluate(async () => { const f = globalThis.film; await f.coder.flush().catch((e) => { f.wrong ??= e.message; }); return { out: f.out, wrong: f.wrong }; });
+        if (r.wrong) throw stopped(`the film could not be written: ${r.wrong}`, 'Use --strip.');
+        return r.out.map((p) => ({ ...p, data: Buffer.from(p.data, 'base64') }));
+      },
+    };
+  }
+  async close() { this.server?.close(); this.server?.closeAllConnections(); await this.browser?.close().catch(() => {}); }
+}

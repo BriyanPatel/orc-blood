@@ -37,22 +37,28 @@ async function draws() {
   const server = http.createServer((_, a) => a.setHeader('content-type', 'text/html').end('<!doctype html>')).listen(0, '127.0.0.1');
   try {
     await new Promise((r) => { server.once('listening', r); if (server.listening) r(); });
-    const page = await browser.newPage();
+    const page = await browser.newPage({ viewport: { width: 64, height: 64 } });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    const got = await page.evaluate(async () => {
+    // On a canvas, and read from a picture of the page: that is the whole way of orc see.
+    const why = await page.evaluate(async () => {
       const adapter = await navigator.gpu?.requestAdapter();
-      if (!adapter) return null;
-      const device = await adapter.requestDevice();
-      const target = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: 17 }), back = device.createBuffer({ size: 256, usage: 9 });
+      if (!adapter) return 'the browser has no WebGPU';
+      const device = await adapter.requestDevice(), canvas = document.body.appendChild(document.createElement('canvas')), context = canvas.getContext('webgpu');
+      canvas.style = 'position: fixed; inset: 0; width: 100%; height: 100%';
+      context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
       const e = device.createCommandEncoder();
-      e.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [1, 0, 0, 1] }] }).end();
-      e.copyTextureToBuffer({ texture: target }, { buffer: back, bytesPerRow: 256 }, [1, 1]);
+      e.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [1, 0, 0, 1] }] }).end();
       device.queue.submit([e.finish()]);
-      await back.mapAsync(1);
-      return [...new Uint8Array(back.getMappedRange(0, 4))];
+      return device.queue.onSubmittedWorkDone().then(() => null, (x) => `the browser's graphics process stopped: ${x.message}`);
     });
-    if (!got) throw stopped('the browser has no WebGPU', 'Run: orc doctor --install, which brings the browser that orc was tested with');
-    if (String(got) !== '255,0,0,255') throw stopped(`the browser drew red and got ${got}`, 'Please report it with the output of: orc doctor --json');
+    if (why) throw stopped(why, 'Run: orc doctor --install, which brings the browser that orc was tested with');
+    const png = (await page.screenshot()).toString('base64');
+    const got = await page.evaluate(async (b64) => {
+      const c = new OffscreenCanvas(64, 64).getContext('2d');
+      c.drawImage(await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (x) => x.charCodeAt(0))])), 0, 0);
+      return [...c.getImageData(32, 32, 1, 1).data];
+    }, png);
+    if (String(got) !== '255,0,0,255') throw stopped(`the browser drew red, and the picture shows ${got}`, 'Please report it with the output of: orc doctor --json');
     return `drew a picture without a graphics card (Chromium ${browser.version()})`;
   } finally { server.close(); await browser.close(); }
 }

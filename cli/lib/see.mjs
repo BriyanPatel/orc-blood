@@ -1,0 +1,141 @@
+// orc see: what the game looks like, without a window and without a graphics card, and in numbers why it looks like that.
+import fs from 'node:fs';
+import path from 'node:path';
+import { STEPS } from '../web/game.js';
+import { LEVELS, longest, steps as readSteps } from '../web/play.js';
+import { inLine } from './line.mjs';
+import { badLines, loadPlay } from './play.mjs';
+import { build, findGame, short } from './project.mjs';
+import { options, stopped, tell } from './say.mjs';
+import { Stage } from './stage.mjs';
+import { webm } from './webm.mjs';
+
+export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--out FILE] [--json]
+orc see [PLAY] --strip 12 [--for TIME]     so many pictures on one sheet, from the beginning to the end
+orc see [PLAY] --film [--for TIME]         a film without sound, 30 pictures a second (.webm)
+  One picture after the play has ended, or at the time --at. Without a play nobody touches the keys, and it is taken after 1s.
+  --from, --to   a free camera there that looks there; without them the player's own eyes
+  --seed N, --level low|medium|high          only without a play; a play says them itself
+  Pictures go to .orc/see/ in the game's folder. --json tells the camera, what was drawn, the game's numbers and every error.
+  It is drawn in software: good for looks and errors, and it says nothing about speed.`;
+
+const place = (word, name) => {
+  const v = (word ?? '').split(',').map(Number);
+  if (v.length !== 3 || v.some((x) => !Number.isFinite(x)) || word.split(',').some((x) => !x.trim())) throw stopped(`--${name} ${word} is no place`, `Write three numbers in metres: --${name} 0,2,8`);
+  return v;
+};
+const round = (x) => Math.round(x * 1000) / 1000;
+const triple = (v) => v.map(round).join(', ');
+
+/** Why there may be nothing to see. */
+export function emptiness(seen, look) {
+  if (look.colours > 1) return null;
+  const { camera: c, drawn: d } = seen;
+  const base = `the whole picture is one colour, ${look.most}`;
+  if (!d.draws) return { what: `${base}: the game drew nothing`, fix: 'orc_draw wrote no draw command. Look whether it waits for something, such as a file, or whether its list of things is empty.' };
+  return { what: `${base}, though ${d.triangles} triangles were drawn`, fix: `They are not where the camera looks: it is at ${triple(c.eye)} and looks along ${triple(c.ahead)}. Or they are behind the near distance (${round(c.near)}), seen from the back (front faces are counter-clockwise), have the same colour as the background, or the depth is the wrong way round (it is reversed: clear to 0, compare Greater). A free camera helps: orc see --from 0,20,30 --to 0,0,0` };
+}
+
+export async function see(argv) {
+  const { named, plain } = options(argv, { at: true, from: true, to: true, lens: true, size: true, out: true, strip: true, film: false, for: true, seed: true, level: true });
+  const game = findGame();
+  if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
+  if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
+  const many = named.strip !== undefined || named.film, time = (k) => (named[k] === undefined ? null : named[k] === '0' ? 0 : readSteps(named[k]) ?? (() => { throw stopped(`--${k} ${named[k]} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })());
+  const count = named.strip === undefined ? 0 : Number(named.strip);
+  if (named.strip !== undefined && !(Number.isInteger(count) && count >= 2 && count <= 60)) throw stopped('--strip needs a number from 2 to 60', 'For example: --strip 12');
+  if (many && named.at !== undefined) throw stopped('--at is for one picture', 'Use --for TIME to say how long a strip or a film is.');
+  if (!many && named.for !== undefined) throw stopped('--for is for a strip or a film', 'Use --at TIME to say when the picture is taken.');
+  const size = /^(\d+)x(\d+)$/.exec(named.size ?? (named.film ? '640x360' : many ? '480x270' : '1280x720'))?.slice(1).map(Number);
+  if (!size || size.some((n) => n < 64 || n > 4096)) throw stopped('--size is written as 1280x720, from 64 to 4096', 'For example: --size 640x360');
+  if (!!named.from !== !!named.to) throw stopped('--from and --to go together', 'Say where the camera is and what it looks at: --from 0,20,30 --to 0,0,0');
+  const eye = named.from && [place(named.from, 'from'), place(named.to, 'to'), Number(named.lens ?? 60)];
+  if (eye && !(eye[2] > 0 && eye[2] < 180)) throw stopped('--lens is an angle between 0 and 180 degrees', 'For example: --lens 60');
+  const play = plain.length ? loadPlay(game, plain[0]) : null;
+  if (play && (named.seed !== undefined || named.level !== undefined)) throw stopped('a play says its own seed and level', 'Write them into its first lines: seed 7');
+  if (named.level !== undefined && !(named.level in LEVELS)) throw stopped('a level is low, medium or high', 'For example: --level low');
+  if (named.seed !== undefined && !/^\d+$/.test(named.seed)) throw stopped('a seed is a whole number', 'For example: --seed 7');
+  if (play?.wrong.length) return { verdict: 'fail', problems: badLines(play), lines: [] };
+
+  return inLine(game, 'orc see', async () => {
+    const { bytes, module, problems } = await build(game);
+    if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
+    const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
+    const stage = await Stage.open(game, bytes, { width, height, seed, level });
+    try { return await look(stage, { game, play, eye, width, height, count, film: named.film, at: time('at'), long: time('for'), out: named.out }); } finally { await stage.close(); }
+  });
+}
+
+async function look(stage, { game, play, eye, width, height, count, film, at, long, out }) {
+  const taken = [], lines = [];
+  let last = null, step = 0, over = false, judged = [];
+  const finish = async (more = {}) => {
+    const problems = [...await stage.problems(), ...(more.problems ?? [])];
+    return { verdict: problems.length ? 'fail' : 'pass', ...more, problems, lines };
+  };
+  const go = async (n) => {
+    const r = await stage.do('go', n);
+    if (!r) return false;
+    step += r.gone;
+    over = r.over;
+    judged = r.judged;
+    return true;
+  };
+  const take = async () => {
+    last = await stage.do('draw');
+    if (!last) return null;
+    if (last.problem) stage.found.push({ kind: 'game', text: `the game says: ${last.problem}` });
+    return stage.picture();
+  };
+  if (!stage.stands) return finish();
+  if (play && !await stage.do('start', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
+  if (eye && !await stage.do('look', ...eye)) return finish();
+  const folder = path.join(game, '.orc/see'), file = out ? path.resolve(out) : path.join(folder, film ? 'film.webm' : count ? 'strip.png' : 'picture.png');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+
+  let png = null, look = null;
+  if (!film && !count) {
+    const until = at ?? (play ? Infinity : STEPS);
+    // In pieces, so that a long play doesn't look like one that hangs.
+    while (step < until && !over) if (!await go(Math.min(300, until - step))) return finish();
+    png = await take();
+    if (!png) return finish();
+    fs.writeFileSync(file, png);
+    look = await stage.colours(png);
+  } else {
+    // How long it is shows only at its end: a play may wait for something. So a strip takes too many and drops some.
+    const most = Math.min(long ?? Infinity, play ? longest(play) : 5 * STEPS);
+    let every = film ? 2 : Math.max(1, Math.floor(most / Math.max(1, count - 1)));
+    const reel = film ? await stage.film({ width, height, rate: STEPS / 2 }) : null;
+    if (count && play && long === null) {
+      // First without pictures, to learn how long it is.
+      while (!over) if (!await go(300)) return finish();
+      every = Math.max(1, Math.floor(step / (count - 1)));
+      if (!await stage.do('again', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
+      if (eye && !await stage.do('look', ...eye)) return finish();
+      [step, over] = [0, false];
+    }
+    for (let n = 0; ; n++) {
+      png = await take();
+      if (!png) return finish();
+      if (reel) await reel.add(png); else taken.push({ png, step, label: `${step}  ${(step / STEPS).toFixed(2)}s  ${last.numbers.state}` });
+      if (film && n % 150 === 149) tell(`${n + 1} pictures`);
+      if (over || step >= most || (count && taken.length >= count)) break;
+      if (!await go(Math.min(every, most - step))) return finish();
+    }
+    look = await stage.colours(png);
+    if (reel) {
+      const pictures = await reel.end();
+      fs.writeFileSync(file, webm(pictures, { width, height, long: pictures.length * 2000 / STEPS }));
+      taken.length = pictures.length;
+    } else fs.writeFileSync(file, await stage.sheet(taken, { width, height, columns: Math.min(taken.length, Math.ceil(Math.sqrt(taken.length))) }));
+  }
+  const empty = emptiness(last, look), { camera, drawn, numbers } = last, name = short(game, file);
+  lines.push(`${name}: ${film || count ? `${taken.length} pictures of ` : ''}${width} x ${height}, ${film || count ? 'the last one ' : ''}after ${step} steps (${(step / STEPS).toFixed(2)}s)`);
+  lines.push(`camera at ${triple(camera.eye)}, looks along ${triple(camera.ahead)}, lens ${round(camera.lens)} degrees`);
+  lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes, ${drawn.words} words and boxes; ${look.colours} colours, ${Math.round(look.share * 100)}% of the picture is ${look.most}`);
+  lines.push(`numbers: ${Object.entries(numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  const missed = judged.filter((j) => !j.ok);
+  if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`);
+  return finish({ file: name, step, seconds: round(step / STEPS), width, height, pictures: film || count ? taken.length : 1, camera, drawn, look, numbers, problems: empty ? [empty] : [], drawnIn: 'software' });
+}

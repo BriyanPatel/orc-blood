@@ -5,7 +5,10 @@ import { stopped } from './say.mjs';
 
 export const CLI = path.join(import.meta.dirname, '..');
 export const INSTALL = `npm ci --prefix "${CLI}" && "${path.join(CLI, 'node_modules/.bin/playwright-core')}" install chromium-headless-shell`;
-const FLAGS = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--force-color-profile=srgb', '--disable-lcd-text'];
+const FLAGS = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--force-color-profile=srgb', '--disable-lcd-text',
+  // On Linux the page itself has to be put together in the same software Vulkan. Without this the browser's graphics
+  // process dies as soon as a canvas shows what WebGPU drew.
+  ...(process.platform === 'linux' ? ['--use-vulkan=swiftshader', '--enable-features=Vulkan', '--use-angle=vulkan', '--disable-vulkan-surface'] : [])];
 
 export async function playwright() {
   try { return await import('playwright-core'); } catch (e) {
