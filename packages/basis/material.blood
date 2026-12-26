@@ -1,6 +1,6 @@
 /// Which materials there are is the game's to say: numbers from 1 on, 0 is air. Never renumber or reuse one that a save
 /// may hold.
-namespace core
+namespace basis
 
 pub const AIR: u8 = 0
 

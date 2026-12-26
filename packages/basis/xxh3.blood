@@ -1,6 +1,6 @@
 /// XXH3 (64-bit, default secret, seed 0): the hash of every chunk, mesh and world digest.
 /// Ported from xxhash-rust 0.8.21.
-namespace core
+namespace basis
 
 priv const P32_1: u64 = 0x9E3779B1
 priv const P32_2: u64 = 0x85EBCA77

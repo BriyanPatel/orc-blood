@@ -1,6 +1,6 @@
 /// Positions and sizes shared by every package. Integers only: one canonical byte form on
 /// every machine, and no floats in the network or the save.
-namespace core
+namespace basis
 
 /// Cells per chunk edge, at 1 m.
 pub const CHUNK_SIZE: i32 = 32

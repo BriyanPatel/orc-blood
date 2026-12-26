@@ -10,7 +10,7 @@
 ///
 /// Every op is a function of (position, old sample) only, so the result never depends on the grid
 /// that reads it.
-namespace core
+namespace basis
 
 /// Harvestable objects per chunk.
 pub const HARVEST_SLOTS: u64 = 256

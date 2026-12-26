@@ -4,9 +4,9 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 
 | Taken over from | Where | Licence |
 |---|---|---|
-| libm 0.2.16 (from musl and FreeBSD msun) | `packages/core/trig.blood`, `packages/core/trig_consts.blood` | MIT, with the Sun Microsystems notices below |
-| FreeBSD msun, 64-bit sine (Sun Microsystems) | `packages/core/trig.blood` (`sin_f64`) | Sun's permissive notice |
-| xxhash-rust 0.8.21 (XXH3 by Yann Collet) | `packages/core/xxh3.blood`, `packages/core/xxh3_secret.blood` | BSL-1.0 |
+| libm 0.2.16 (from musl and FreeBSD msun) | `packages/basis/trig.blood`, `packages/basis/trig_consts.blood` | MIT, with the Sun Microsystems notices below |
+| FreeBSD msun, 64-bit sine (Sun Microsystems) | `packages/basis/trig.blood` (`sin_f64`) | Sun's permissive notice |
+| xxhash-rust 0.8.21 (XXH3 by Yann Collet) | `packages/basis/xxh3.blood`, `packages/basis/xxh3_secret.blood` | BSL-1.0 |
 
 Not in this repo, but inside every game: Blood's standard library and its package `image` (MIT, Anomaly; the notices come with the compiler). The compiler fetches `image`, and `package.lock` pins it.
 
@@ -68,7 +68,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 ```
 
-The functions ported to `packages/core/trig.blood` also carry these notices, which must be preserved:
+The functions ported to `packages/basis/trig.blood` also carry these notices, which must be preserved:
 
 For `sinf` (FreeBSD /usr/src/lib/msun/src/s_sinf.c), `cosf` (FreeBSD /usr/src/lib/msun/src/s_cosf.c), `tanf` (FreeBSD /usr/src/lib/msun/src/s_tanf.c), `k_sinf` (FreeBSD /usr/src/lib/msun/src/k_sinf.c):
 

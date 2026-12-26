@@ -3,7 +3,7 @@
 /// Our own copy on purpose: terrain and saved edits depend on every bit, so they must not follow
 /// changes in `std.f32`. NaN and infinities give NaN, as there. Copyright notices, including Sun
 /// Microsystems', are in THIRD-PARTY-NOTICES.md. Never call `std.f32.sin` and friends from anything that is hashed.
-namespace core
+namespace basis
 
 @inline
 priv fn k_sin(x: f64) -> f32 {

@@ -1,4 +1,4 @@
-namespace core
+namespace basis
 
 /// A game with 18 materials.
 priv const KNOWN: u8 = 18
