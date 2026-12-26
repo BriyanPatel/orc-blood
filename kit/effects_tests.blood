@@ -49,3 +49,14 @@ test "models are numbered as they are named" {
     let a = about("X").model("ship.glb").model("ring.glb")
     assert a.models().len() == 2 && a.models()[1] == "ring.glb"
 }
+
+test "a flat box, one of a size below 0 and a very late time do no harm" {
+    let p = Picture.new()
+    // a box without height is a layer of dust
+    p.motes(1, "b", Vec3 {}, vec3(4.0, 0.0, -4.0), 50, rgb(0xFFFFFF), 1.0)
+    assert p.sprites.len() == 50
+    for s in p.sprites { assert s.at.is_finite() && s.at.y.abs() < 0.001 && s.at.z.abs() < 2.001 && s.fade >= 0.0 && s.fade <= 1.0 }
+    // so late that the count of rounds would run over
+    p.time = 1.0e30
+    p.stream(1, "c", Vec3 {}, Burst { life: 0.0001 })
+}

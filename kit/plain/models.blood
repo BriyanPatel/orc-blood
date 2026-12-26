@@ -1,26 +1,48 @@
 /// A .glb file as one mesh: every part where its node puts it, with its material written into its corners.
 namespace plain
 
-/// Corners as thing.wgsl reads them, 64 bytes each, and the indices.
-fn flat(m: model.Model) -> (std.bytes.Bytes, Vec<u32>) {
-    let (b, indices) = (std.bytes.Bytes.new(), Vec.new<u32>())
+/// A part of a model that is one draw: corners as thing.wgsl reads them, 64 bytes each, and the indices.
+struct Piece { material: Option<u64>, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32 }
+
+/// Everything without pictures in one piece, whatever its materials are, and one piece for each material with pictures.
+fn pieces(m: model.Model) -> Vec<Piece> {
+    let out: Vec<Piece> = []
     // parents come before their children
     let places: Vec<model.Affine> = []
-    let count: u32 = 0
     for node in m.nodes {
         let own = node.rest.to_affine()
         let place = if node.parent is .Some(up) { places[up].times(own) } else { own }
         places.push(place)
         let .Some(which) = node.mesh else { continue }
         let mesh = m.meshes[which]
+        let mirrored = is_mirrored(place)
         for part in mesh.primitives {
+            let shows: Option<u64> = if part.material is .Some(i) && has_pictures(m, i) { .Some(i) } else { .None }
+            let k = out.view_of().find_index { p => p.material == shows } ?? out.len()
+            if k == out.len() { out.push(Piece { material: shows, corners: std.bytes.Bytes.new(), indices: [], count: 0 }) }
             let s = surface(m, part.material)
-            for k in part.first_vertex..part.first_vertex + part.vertex_count { corner(mut b, mesh, k, place, s) }
-            for k in part.first_index..part.first_index + part.index_count { indices.push((mesh.indices[k].to_u64() - part.first_vertex).to_u32() + count) }
-            count += part.vertex_count.to_u32()
+            for v in part.first_vertex..part.first_vertex + part.vertex_count { corner(mut out[k].corners, mesh, v, place, s) }
+            for t in 0..part.index_count / 3 {
+                for e in 0..3u64 {
+                    // a mirrored part has its triangles the wrong way round
+                    let i = part.first_index + t * 3 + if mirrored { 2 - e } else { e }
+                    out[k].indices.push((mesh.indices[i].to_u64() - part.first_vertex).to_u32() + out[k].count)
+                }
+            }
+            out[k].count += part.vertex_count.to_u32()
         }
     }
-    (b, indices)
+    out
+}
+/// Its pictures by their number in `images`: colour, normal, surface, glow.
+fn pictures_of(m: model.Model, material: u64) -> [Option<u64>; 4] {
+    let s = m.materials[material]
+    [image_of(m, s.base_texture), image_of(m, s.normal_texture), image_of(m, s.metal_rough_texture), image_of(m, s.emissive_texture)]
+}
+priv fn image_of(m: model.Model, t: Option<model.TextureUse>) -> Option<u64> { if t is .Some(u) { .Some(m.textures[u.texture].image) } else { .None } }
+priv fn has_pictures(m: model.Model, material: u64) -> bool { for p in pictures_of(m, material) { if p.is_some() { return true } } ; false }
+priv fn is_mirrored(p: model.Affine) -> bool {
+    kit.vec3(p.m[0], p.m[4], p.m[8]).dot(kit.vec3(p.m[1], p.m[5], p.m[9]).cross(kit.vec3(p.m[2], p.m[6], p.m[10]))) < 0.0
 }
 
 @derive(Copy)

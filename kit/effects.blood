@@ -87,12 +87,14 @@ pub fn Picture.burst(mut p: Picture, seed: u64, name: str, at: Vec3, age: f32, b
 }
 /// The same without an end: a thruster, a fire. All of it stays with `at`, so it moves along with it.
 pub fn Picture.stream(mut p: Picture, seed: u64, name: str, at: Vec3, b: Burst) {
-    if !(b.life > 0.0) { return }
+    if !(b.life > 0.0 && p.time.is_finite()) { return }
     let count = std.num.min(b.count, MOST)
     for i in 0..count {
         // each begins again after its life, evenly spread, and flies another way each time
         let t = p.time / b.life + i.to_f32() / count.to_f32()
-        let r = dice(seed ^ std.rand.splitmix_mix(t.floor().to_u64() * 4096 + i.to_u64()), name)
+        // which time it flies; after thousands of years it is always the same
+        let round = t.floor().clamp(0.0, 1.0e12).to_u64() * 4096 + i.to_u64()
+        let r = dice(seed ^ std.rand.splitmix_mix(round), name)
         if flying(mut r, at, (t - t.floor()) * b.life, b) is .Some(s) { p.sprites.push(s) }
     }
 }
@@ -108,6 +110,7 @@ pub fn Picture.trail(mut p: Picture, points: [Vec3], width: f32, color: Color, b
 /// Little things that float slowly in a box of the size `room` round `middle`. They stay where they are in the world when
 /// the box moves, so it may follow the camera.
 pub fn Picture.motes(mut p: Picture, seed: u64, name: str, middle: Vec3, room: Vec3, count: u32, color: Color, bright: f32) {
+    let room = vec3(room.x.abs().max(0.001), room.y.abs().max(0.001), room.z.abs().max(0.001))
     let r = dice(seed, name)
     for _ in 0..std.num.min(count, MOST) {
         let (a, b, c) = (r.unit_f32(), r.unit_f32(), r.unit_f32())
@@ -121,6 +124,5 @@ pub fn Picture.motes(mut p: Picture, seed: u64, name: str, middle: Vec3, room: V
     }
 }
 priv fn floats_in(share: f32, gone: f32, middle: f32, room: f32) -> f32 {
-    let w = room.max(0.001)
-    middle - w * 0.5 + std.f32.rem_euclid(share * w + gone - middle + w * 0.5, w)
+    middle - room * 0.5 + std.f32.rem_euclid(share * room + gone - middle + room * 0.5, room)
 }

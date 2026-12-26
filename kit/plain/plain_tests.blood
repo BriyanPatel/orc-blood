@@ -30,7 +30,7 @@ fn a_picture() -> kit.Picture {
     p.box(kit.vec3(1.0, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x0000FF))
     p
 }
-fn ready(own: [kit.Mesh]) -> Painter { let p = Painter.new() ; p.prepare(0, own) ; p }
+fn ready(own: [kit.Mesh]) -> Painter { let p = Painter.new(0) ; p.prepare(0, own) ; p }
 /// What painting it once more says.
 fn painted(mut p: Painter, picture: kit.Picture, wide: u32, high: u32) -> Vec<Command> {
     p.out.clear()
@@ -39,7 +39,7 @@ fn painted(mut p: Painter, picture: kit.Picture, wide: u32, high: u32) -> Vec<Co
 }
 
 test "every object is made once, before it is used, and given back only if it is there" {
-    let p = Painter.new()
+    let p = Painter.new(1)
     p.prepare(1, [])
     let made = Set.new<u32>()
     // three sizes, so that everything that depends on it is made anew twice
@@ -65,8 +65,10 @@ test "the second picture of a size makes nothing new" {
 }
 test "boxes stand together, however they were named" {
     let p = ready([])
-    let draws = of(painted(mut p, a_picture(), 640, 360), OP_DRAW_INDEXED)
-    assert draws.len() == 2
+    // the last pass with things in it is the one with the light; before it come the shadows
+    let all = of(painted(mut p, a_picture(), 640, 360), OP_DRAW_INDEXED)
+    let draws = [d.clone() for d in all[all.len() - 2..]]
+    assert all.len() == 4 && all[0] == all[2] && all[1] == all[3]
     // indices, how many, first index, first corner, first thing
     assert draws[0] == [36, 2, 0, 0, 0]
     assert draws[1][1] == 1 && draws[1][4] == 2
@@ -93,13 +95,13 @@ test "own shapes come after the built-in ones, and models after them" {
     let m = kit.Mesh.new()
     m.triangle(kit.Vec3 {}, kit.RIGHT, kit.UP)
     let p = ready([m])
-    p.model(1, a_model())
+    p.model(1, a_model(), 1)
     let q = kit.Picture.new()
     q.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {} })
     q.add(kit.Thing { shape: .Model(1), at: kit.Vec3 {} })
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
     let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
-    assert draws.len() == 2 && draws[0][0] == 3 && draws[1][0] == 6
+    assert draws.len() == 4 && draws[0][0] == 3 && draws[1][0] == 6
 }
 /// Two triangles in two parts, the second below a node that moves and stretches it.
 fn a_model() -> model.Model {
@@ -118,9 +120,9 @@ fn paint(c: [f32; 3], rough: f32, metal: f32, shine: [f32; 3]) -> model.Material
     }
 }
 test "a model's parts lie where their nodes put them, with their own surface" {
-    let (b, indices) = flat(a_model())
-    assert indices == [0, 1, 2, 3, 4, 5] && b.len() == 6 * CORNER_BYTES.to_u64()
-    let bytes = b.view_of()
+    let all = pieces(a_model())
+    assert all.len() == 1 && all[0].indices == [0, 1, 2, 3, 4, 5] && all[0].corners.len() == 6 * CORNER_BYTES.to_u64()
+    let bytes = all[0].corners.view_of()
     let at: fn(u64) -> u64 = { corner => corner * 16 }
     // the second corner: stretched to 2 and lifted to 5
     assert float(bytes, at(1)) == 2.0 && float(bytes, at(1) + 1) == 5.0 && float(bytes, at(1) + 5) == 1.0
@@ -145,8 +147,12 @@ fn row(b: [u8], r: u64, c: kit.Vec3) -> f32 { float(b, r) * c.x + float(b, r + 1
 
 test "nothing that isn't a number reaches the card, and it is said" {
     let none: f32 = std.f32.NAN
-    for k in 0..6u32 {
+    for k in 0..10u32 {
         let q = a_picture()
+        if k == 6 { q.things = [] ; q.camera.at.x = none }
+        if k == 7 { q.sun.y = none }
+        if k == 8 { q.haze = std.f32.INFINITY }
+        if k == 9 { q.bloom = none }
         if k == 0 { q.things[1].at.x = none }
         if k == 1 { q.things[1].size.y = none }
         if k == 2 { q.things[1].turn.w = none }
@@ -164,4 +170,94 @@ test "answers that don't fit aren't cut" {
     assert give(mut small, [1, 2, 3]) == 3 && small[0] == 7
     let right: [u8; 3] = [0, 0, 0]
     assert give(mut right, [1, 2, 3]) == 3 && right[2] == 3
+}
+
+/// The same with a picture on its second material: a PNG of one red pixel would need a compressor, so it stays broken.
+fn with_picture() -> model.Model {
+    let m = a_model()
+    m.images.push(model.Image { name: "i", kind: .Png, width: 1, height: 1, srgb: true, bytes: [1, 2, 3] })
+    m.textures.push(model.Texture { image: 0, mag: .Linear, min: .Linear, mip: .Linear, wrap_u: .Repeat, wrap_v: .Repeat })
+    m.materials[1].base_texture = .Some(model.TextureUse { texture: 0, uv_set: 0 })
+    m
+}
+/// What texture.run_job gives for one red pixel.
+fn red_pixel(ticket: u32) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for w in [texture.JOB_TEXTURE, ticket, texture.RGBA8_SRGB, 1u32, 1, 1, texture.FINE, 0, texture.HEAD.to_u32(), 1, 1, 0] { b.push_u32_le(w) }
+    while b.len() < texture.HEAD { b.push_byte(0) }
+    for v in [255u8, 0, 0, 255] { b.push_byte(v) }
+    std.bytes.Bytes.into_vec(move b)
+}
+test "a material with a picture is a draw of its own, plain until the picture is there" {
+    let p = ready([])
+    p.model(0, with_picture(), 1)
+    assert p.models[0].len() == 2 && p.jobs.len() == 1
+    let q = kit.Picture.new()
+    q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+    p.paint(q, 1, 640, 360)
+    let first = read(p.out.bytes())
+    // both parts in the shadow and in the light
+    assert of(first, OP_DRAW_INDEXED).len() == 4
+    p.out.clear()
+    assert p.picture(red_pixel(0))
+    let made = read(p.out.bytes())
+    // the picture, its pixel, and its group anew
+    assert [c.code for c in made] == [4, 6, OP_FREE, 10]
+    assert made[3].words[3] == made[0].words[0]
+    assert !p.picture([1, 2, 3]) && !p.picture(red_pixel(9))
+}
+test "a mirrored part still looks out" {
+    let m = a_model()
+    m.nodes[0].rest.scale.x = -2.0
+    let all = pieces(m)
+    assert all[0].indices == [2, 1, 0, 5, 4, 3]
+    // the wrong way round twice: its normal is still +z
+    assert float(all[0].corners.view_of(), 5) == 1.0
+}
+test "the lamps that count are kept, the nearest and brightest first" {
+    let q = a_picture()
+    q.camera = kit.camera(kit.Vec3 {}, kit.AHEAD, 50.0)
+    for i in 0..20u64 { q.lamp(kit.vec3(0.0, 0.0, -2.0 * i.to_f32()), kit.rgb(0xFFFFFF), 3.0, 1.0) }
+    q.lamp(kit.vec3(0.0, 0.0, -30.0), kit.rgb(0xFFFFFF), 3.0, 900.0)
+    q.lamp(kit.vec3(0.0, 0.0, -1.0), kit.rgb(0xFFFFFF), 0.0, 1.0)
+    let all = nearest_lamps(q, 8)
+    assert all.len() == 64 && all[2] == -30.0
+    assert nearest_lamps(q, 4).len() == 32
+}
+
+test "what throws no shadow is drawn only in the light" {
+    let q = a_picture()
+    q.things[0].casts = false
+    q.things[1].casts = false
+    let p = ready([])
+    let draws = of(painted(mut p, q, 640, 360), OP_DRAW_INDEXED)
+    // one box in the shadow; two boxes and the ball in the light, the box with a shadow first
+    assert draws.len() == 3 && draws[0] == [36, 1, 0, 0, 0] && draws[1] == [36, 2, 0, 0, 0]
+}
+test "smoke comes before sparks, and from far to near" {
+    let q = a_picture()
+    q.camera = kit.camera(kit.Vec3 {}, kit.AHEAD, 50.0)
+    for z in [-1.0f32, -5.0, -3.0] {
+        q.sprite(kit.Sprite { look: .Spark, at: kit.vec3(1.0, 0.0, z), tail: kit.vec3(1.0, 0.0, z) })
+        q.sprite(kit.Sprite { look: .Smoke, at: kit.vec3(2.0, 0.0, z), tail: kit.vec3(2.0, 0.0, z) })
+    }
+    q.sprite(kit.Sprite { at: kit.Vec3 {}, tail: kit.Vec3 {}, fade: 0.0 })
+    let p = ready([])
+    let all = painted(mut p, q, 640, 360)
+    let draws = [d.clone() for d in of(all, 17) if d[0] == 6]
+    assert draws == [[6, 3, 0, 0], [6, 3, 0, 3]]
+    let bytes = [w.clone() for w in of(all, OP_WRITE_BUFFER) if w[0] == SPRITES]
+    let z = [std.f32.from_bits(bytes[0][3 + i * 16 + 2]) for i in 0..4u64]
+    assert z == [-5.0, -3.0, -1.0, -1.0]
+}
+test "the shadows reach over what is near, in steps" {
+    let q = a_picture()
+    q.camera = kit.camera(kit.vec3(0.0, 0.0, 16.0), kit.Vec3 {}, 50.0)
+    let a = reach(q, 0.0)
+    assert a > 16.0 && a < 28.0
+    // nearer and further, and it stays; far away it doesn't
+    for z in [16.3f32, 12.0, 9.0] { q.camera.at.z = z ; assert reach(q, a) == a }
+    q.camera.at.z = 40.0
+    assert reach(q, a) > 40.0
+    assert reach(kit.Picture.new(), 7.0) == 7.0
 }

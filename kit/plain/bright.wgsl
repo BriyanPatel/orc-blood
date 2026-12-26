@@ -16,7 +16,7 @@ struct Spot {
 
 // One very bright dot would flicker as it moves from pixel to pixel; weighed like this it doesn't.
 fn part(uv: vec2f) -> vec4f {
-  let c = min(textureSampleLevel(picture, smooth_, uv, 0.0).rgb, vec3f(60.0));
+  let c = clamp(textureSampleLevel(picture, smooth_, uv, 0.0).rgb, vec3f(0.0), vec3f(60.0));
   let top = max(c.r, max(c.g, c.b));
   let over = c * (max(top - 1.0, 0.0) / max(top, 0.0001));
   return vec4f(over, 1.0) / (1.0 + top);

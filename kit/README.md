@@ -21,6 +21,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
+| `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
 | `check.blood` | Stops numbers that are infinite or none at all | nothing to call |
 
@@ -38,10 +39,10 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - Jump forgiveness: a press counts up to 6 steps after an edge and 7 before landing (`hero.steer.late_steps`, `early_steps`). Letting go early makes a small hop.
 - `kit.walls(13.0, 13.0, 2.4, 0.3)` is four walls round a room of that size inside; `kit.room` has the floor too, first in the list.
 - **Text has size 4 or more**, 5 for what counts: 4 is 14 pixels in a picture 360 high. Few words, numbers first.
-- `glow: 1.0` shines in its own colour. `haze` is how far one sees; 0 is for ever. In space: `stars: 1.0`, dark `sky` and `horizon`, `shade` near 0.1.
+- `haze` is how far one sees, in metres; 0 is for ever.
 
 ## Not in it
-Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), shadows, gamepad, touch, sound. The small picture has no soft edges.
+Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch, sound.
 
 ## Checks
 ```sh
@@ -53,19 +54,20 @@ node kit/example/play.mjs              # after it: plays it without a screen, an
 ```
 
 ## Looks
-A game fills `kit.Picture` and never paints. What it gets without asking: light that may be brighter than white and a tone curve that brings it to the screen, glow around whatever is bright, smooth edges. So leave out painted shadows and stand-in lights, and don't fill large surfaces with full-strength or pure white colours: `0xE9E4D8` looks better than `0xFFFFFF`.
+A game fills `kit.Picture` and never paints. What it gets without asking: sunlight with soft shadows (`packages/sun`), the sky mirrored in what is smooth, light that may be brighter than white with a tone curve that brings it to the screen, glow around whatever is bright, clouds, worn edges on boxes and cylinders, a little unevenness in every plain colour, smooth edges. So leave out painted shadows and stand-in lights, and don't fill large surfaces with full-strength or pure white colours: `0xE9E4D8` looks better than `0xFFFFFF`.
 
-**Models.** Name them in `about`: `kit.about("Slipstream").model("ship.glb").model("ring.glb")`, files below `assets/`, and draw them with `p.add(kit.Thing { shape: .Model(0), at, turn })`. `color` tints a model, `size` stretches it. A file that is missing or broken stops the game with its name.
+**Models.** Name them in `about`: `kit.about("Moon Race").model("ship.glb").model("ring.glb")`, files below `assets/`, and draw them with `p.add(kit.Thing { shape: .Model(0), at, turn })`. `color` tints a model, `size` stretches it. A file that is missing or broken stops the game with its name.
 - Metres, +y up, **front to -z**, the origin where the game puts it: the feet of a figure, the middle of a ship. glTF 2.0 in one `.glb`, triangles with indices and normals.
 - One file is one stiff thing. What moves by itself, such as a wheel, is a file of its own with its pivot in the origin.
 - Materials with colour, metal, roughness and emission; colours in the corners multiply the material's. Emission 1 in the file is 4 here, so it glows.
-- Refused with a reason: node matrices, compressed meshes, cameras, lights, every extension but `KHR_materials_specular`. Bones and clips are read and not used.
-- As a rule up to 15,000 triangles for the hero, 3,000 for a thing, 500 for what stands there a hundred times, 150,000 in a picture. All copies of one model are one draw.
+- Pictures inside the file, PNG or JPEG: colour, normal, roughness and metal (closed-in places in red), emission. Up to 512, 1024 and 2048 a side are shown on low, medium and high. Closed-in places are read from that same picture, not from one of their own. They are decoded on another thread; until then the material's plain colour stands there.
+- Refused with a reason: node matrices, compressed meshes, cameras, lights, every extension but `KHR_materials_specular`. Bones and clips are read and not used; everything is solid, whatever its alpha says.
+- As a rule up to 15,000 triangles for the hero, 3,000 for a thing, 500 for what stands there a hundred times, 150,000 in a picture. All copies of one model are one draw for each material with pictures, and one for all the others together.
 
-**Surfaces** of a thing without a file: `glow` (1 is as bright as white in the sun, from 3 on it spills over), `rough` (0 a mirror, 1 chalk) and `metal`. In a model `glow` is for its glowing parts: 0 as made, 1 twice as bright, -1 off.
+**Surfaces** of a thing without a file: `rough` (0 a mirror, 1 chalk), `metal`, and `glow` (1 is as bright as white in the sun, from 3 on it spills over). In a model `glow` is for its glowing parts: 0 as made, 1 twice as bright, -1 off. `casts: false` for what throws no shadow, such as a flame.
+
+**Lamps:** `p.lamp(at, color, reach, bright)`, reach in metres. The eight that count most for what the camera sees are lit, four on the low level. They throw no shadow.
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.motes` in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
-**Light and air:** `sun`, `sun_color`, `sky`, `horizon`, `shade`, `haze`, `stars`, `clouds`, `nebula`, `exposure`, `bloom`, and `p.lamp(at, color, reach, bright)`.
-
-**Not painted yet,** though the names are there and do no harm: `rough` and `metal`, `casts`, lamps, sprites, clouds, nebula, pictures inside a `.glb`.
+**Light and air:** `sun` (where it stands), `sun_color`, `sky` (straight up), `horizon`, `shade` (how much light comes from everywhere: 0.15 in space, 0.45 on a clear day, 0.8 under clouds), `haze`, `clouds`, `exposure`, `bloom`. In space: `stars: 1.0`, `nebula: 0.7` with `nebula_color`, dark `sky` and `horizon`.
