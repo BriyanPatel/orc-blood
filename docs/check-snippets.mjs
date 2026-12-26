@@ -66,6 +66,12 @@ function parseSnippets(markdown) {
       if (h) heading = h[1].trim();
       const open = line.match(/^```(.*)$/);
       if (open) {
+        if (open[1].includes('`')) {
+          console.error(
+            `Line ${i + 1}: backtick in fence info string breaks CommonMark parsing; remove backticks from expected text.`
+          );
+          process.exit(1);
+        }
         inFence = true;
         fenceInfo = open[1].trim();
         startLine = i + 1;
@@ -192,7 +198,8 @@ try {
     } else {
       failCount++;
       const firstDiag = compilerRejected ? String(parsed.diagnostics[0]).split('\n')[0] : '';
-      if (compilerRejected && firstDiag.includes(s.expectDiag)) {
+      const normalizedDiag = firstDiag.replace(/`/g, '');
+      if (compilerRejected && normalizedDiag.includes(s.expectDiag)) {
         console.log(`ok   line ${String(s.line).padStart(3)}  [fail]  ${s.heading}`);
         if (verbose) console.log(`     -> ${firstDiag}`);
       } else if (compilerRejected) {

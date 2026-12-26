@@ -27,7 +27,7 @@ pub fn room_left(m: Map<str, u64>) -> u64 {
 }
 ```
 Not:
-```blood fail Blood has no `use`
+```blood fail Blood has no use
 namespace s01_bad
 use std::collections::HashMap
 pub fn room_left() -> u64 { u64::MAX }
@@ -54,7 +54,7 @@ pub fn tick() -> u64 {
 
 ### 3. `mut` is required at call sites; values passed to `push` / `insert` are moved
 
-Parameters borrow by default. Dot calls supply receiver `mut` automatically, but non-receiver `mut` arguments still need `mut` (`buf.fill(mut dst)`). `move` is optional at call sites — the value is gone either way, so compute a new value before moving a key into `Map.insert` (or `.clone()`).
+Parameters borrow by default. Dot calls supply receiver `mut` automatically, but non-receiver `mut` arguments still need `mut` (`g.draw(mut p)`). `move` is optional at call sites — the value is gone either way, so compute a new value before moving a key into `Map.insert` (or `.clone()`).
 
 Write:
 ```blood ok
@@ -98,7 +98,7 @@ impl Mover for Pos {
 }
 ```
 Not:
-```blood fail `self` is a keyword
+```blood fail self is a keyword
 @derive(Copy)
 pub struct Pos { x: f32, y: f32 }
 pub fn Pos.shift(mut self: Pos, dx: f32) { self.x += dx }
@@ -117,11 +117,11 @@ pub fn scale(n: i32, a: u32, b: u64, xs: Vec<u64>) -> f32 {
 }
 ```
 Not (missing type on `const`):
-```blood fail expected `:`
+```blood fail expected :, found =
 pub const STEP = 1.0 / 60.0
 ```
 Not (`as` cast):
-```blood fail Blood has no `as`
+```blood fail Blood has no as
 pub fn scale(n: i32) -> f32 { n as f32 }
 ```
 Not (mixed integer widths):
@@ -154,7 +154,7 @@ pub fn double_or_zero(o: Option<u64>) -> u64 {
 }
 ```
 Not:
-```blood fail `if let` is written with `is`
+```blood fail if let is written with is
 pub fn double_or_zero(o: Option<u64>) -> u64 {
     if let Some(v) = o { v * 2 } else { 0 }
 }
@@ -177,7 +177,7 @@ Not (deriving `Clone`):
 pub struct Tile { x: i32, y: i32 }
 ```
 Not (`==` without `@derive(Eq)`):
-```blood fail no impl of `std.Eq`
+```blood fail no impl of std.Eq
 @derive(Copy)
 pub enum Phase { Play, Done }
 pub fn finished(p: Phase) -> bool { p == .Done }
@@ -197,7 +197,7 @@ pub fn label(name: str, score: u64) -> str {
 }
 ```
 Not:
-```blood fail `str` has no `+`
+```blood fail str has no +
 pub fn label(name: str) -> str {
     "player " + name
 }
@@ -256,7 +256,7 @@ pub fn try_burn(tank: u64, need: u64) -> u64 {
 }
 ```
 Not:
-```blood fail `throw` is `fail`
+```blood fail throw is fail
 pub struct NoFuel { short_by: u64 }
 pub fn burn(tank: u64, need: u64) -> u64 fails { NoFuel } {
     if tank < need { throw NoFuel { short_by: need - tank } }
@@ -279,7 +279,7 @@ pub fn total(xs: Vec<u64>, m: Map<str, u64>) -> u64 {
 }
 ```
 Not:
-```blood fail no impl of `std.Iter`
+```blood fail no impl of std.Iter
 pub fn total(m: Map<str, u64>) -> u64 {
     let count: u64 = 0
     for k in m { count += 1 }
@@ -329,7 +329,7 @@ pub fn extent(b: Body) -> f32 {
 }
 ```
 Not:
-```blood fail unsupported_type: `dyn Shape`
+```blood fail unsupported_type: dyn Shape
 pub trait Shape { fn extent(s: Self) -> f32 }
 pub fn read_extent(s: dyn Shape) -> f32 { s.extent() }
 ```
@@ -348,7 +348,7 @@ pub fn drain_ticks(steps: u64, fuel: u64) -> u64 {
 }
 ```
 Not:
-```blood fail `recur` was removed
+```blood fail recur was removed
 pub fn drain_ticks(steps: u64, fuel: u64) -> u64 {
     loop (i: u64 = 0, left: u64 = fuel) {
         if i >= steps || left == 0 { break left }
