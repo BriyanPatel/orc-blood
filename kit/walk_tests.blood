@@ -239,28 +239,51 @@ test "straight down is a camera too" {
     assert near3(c.ahead, UP.times(-1.0)) && near(c.up.length(), 1.0) && near(c.up.dot(c.ahead), 0.0)
 }
 test "the camera follows, turns with the mouse and stays out of walls" {
-    let f = follow(Vec3 {})
+    let f = follow(Vec3 {}, [])
     assert near(f.seen(1.0).at.far_from(vec3(0.0, f.above, 0.0)), f.away)
     for i in 0..300u64 { f.step(vec3(0.0, 0.0, -0.1 * i.to_f32()), 0.0, 0.0, []) }
     // a little behind while it runs, never far
     assert f.seen(1.0).at.far_from(vec3(0.0, f.above, -29.9)) < f.away + 1.0
     // the mouse to the right turns to the right, and up looks up
-    let g = follow(Vec3 {})
+    let g = follow(Vec3 {}, [])
     g.step(Vec3 {}, 0.5, 0.2, [])
     assert g.seen(1.0).ahead.x > 0.3 && g.tilt > -0.2
     for _ in 0..200u64 { g.step(Vec3 {}, 0.0, 0.1, []) }
     assert g.tilt == g.highest
     // a wall two metres behind
     let wall = [block(vec3(0.0, 2.0, 2.5), vec3(20.0, 10.0, 1.0))]
-    let h = follow(Vec3 {})
+    let h = follow(Vec3 {}, [])
     h.step(Vec3 {}, 0.0, 0.0, wall)
     assert h.seen(1.0).at.z < 2.0 - 0.2
     for _ in 0..200u64 { h.step(Vec3 {}, 0.0, 0.0, []) }
     assert (h.seen(1.0).at.far_from(vec3(0.0, h.above, 0.0)) - h.away).abs() < 0.01
 }
 test "halfway between two steps the camera is halfway" {
-    let f = follow(Vec3 {})
+    let f = follow(Vec3 {}, [])
     f.step(vec3(0.0, 0.0, -1.0), 0.2, 0.0, [])
     let (a, b, m) = (f.seen(0.0), f.seen(1.0), f.seen(0.5))
     assert near3(m.at, a.at.mix(b.at, 0.5)) && near(m.ahead.length(), 1.0) && near(m.up.dot(m.ahead), 0.0)
+}
+test "nobody runs faster than their speed" {
+    let level = [floor()]
+    for want in [vec3(0.0, 0.0, -2.0), vec3(1.0, 0.0, -1.0), vec3(50.0, 9.0, 0.0)] {
+        let w = walker(Vec3 {})
+        for _ in 0..60u64 { w.step(want, false, false, level) }
+        assert (w.steer.velocity.level().length() - w.steer.speed).abs() < 0.001
+    }
+}
+test "nobody jumps without a press, and odd settings don't break the speed" {
+    for steps in [999u32, 1000, 5000, std.u32.MAX] {
+        let w = walker(Vec3 {})
+        w.steer.early_steps = steps
+        w.steer.late_steps = steps
+        for _ in 0..30u64 { w.step(Vec3 {}, false, false, [floor()]) ; assert !w.steer.jumped }
+    }
+    for (high, gravity) in [(-1.0f32, 24.0f32), (1.3, -5.0)] {
+        let w = walker(Vec3 {})
+        w.step(Vec3 {}, false, false, [floor()])
+        w.steer.jump_high = high
+        w.steer.gravity = gravity
+        for i in 0..10u64 { w.step(Vec3 {}, i == 2, true, [floor()]) ; assert w.at.is_finite() && w.steer.velocity.is_finite() }
+    }
 }

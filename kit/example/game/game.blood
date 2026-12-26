@@ -19,11 +19,15 @@ pub struct Play {
     eye: kit.Follow
     /// The floor, the lift, the wheel, the high place: in this order in every step, because the hero rides on them.
     level: Vec<kit.Solid>
-    coins: Vec<kit.Zone>
+    coins: Vec<kit.Solid>
+    /// Everything below: who gets there has fallen off.
+    below: kit.Zone
     left: f32
     state: kit.State
     steps: u64
     seed: u64
+    /// How good the picture is, as `start` was told: a game that starts again keeps it.
+    detail: u32
 }
 
 /// Where everything that moves is at a step.
@@ -37,7 +41,7 @@ fn level_at(steps: u64) -> Vec<kit.Solid> {
         kit.block(kit.vec3(0.0, 2.0, -16.0), kit.vec3(6.0, 1.0, 5.0)),
     ]
 }
-fn coin(at: kit.Vec3) -> kit.Zone { kit.zone(kit.ball(at, 0.5)) }
+fn coin(at: kit.Vec3) -> kit.Solid { kit.ball(at, 0.5) }
 
 impl kit.Game for Play {
     fn about() -> kit.About {
@@ -51,18 +55,20 @@ impl kit.Game for Play {
             .mouse(.Look)
     }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
-    fn start(seed: u64, _level: u32) -> Self {
+    fn start(seed: u64, detail: u32) -> Self {
         // the seed only moves the first coin a little
         let r = kit.dice(seed, "first coin")
         let feet = kit.vec3(0.0, 0.0, 5.0)
+        let level = level_at(0)
         Play {
-            hero: kit.walker(feet), eye: kit.follow(feet), level: level_at(0), left: SECONDS, state: .Playing, steps: 0, seed,
+            hero: kit.walker(feet), eye: kit.follow(feet, level), level, left: SECONDS, state: .Playing, steps: 0, seed, detail,
             coins: [coin(kit.vec3(r.range_f32(-5.0, -3.0), 0.8, 0.0)), coin(kit.vec3(12.0, 0.8, -2.0)), coin(kit.vec3(0.0, 3.3, -16.0))],
+            below: kit.zone(kit.block(kit.vec3(0.0, -28.0, 0.0), kit.vec3(400.0, 40.0, 400.0))),
         }
     }
     fn step(mut g: Self, i: kit.Input) {
         if i.pressed(AGAIN) {
-            g = Play.start(g.seed, 0)
+            g = Play.start(g.seed, g.detail)
             return
         }
         if g.state != .Playing { return }
@@ -71,9 +77,11 @@ impl kit.Game for Play {
         g.hero.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.eye.yaw), i.pressed(JUMP), i.holds(JUMP), g.level)
         g.eye.step(g.hero.at, i.now.look_x, i.now.look_y, g.level)
         let body = g.hero.body()
-        g.coins.retain { c => !c.solid.touches(body) }
+        // a coin is gone once touched; the zone also says when somebody comes, stays and leaves
+        g.coins.retain { c => !c.touches(body) }
+        let fell = g.below.look(0, body) == .Entered
         g.left = (g.left - kit.STEP).max(0.0)
-        if g.coins.is_empty() { g.state = .Won } else if g.hero.at.y < -8.0 || g.left == 0.0 { g.state = .Lost }
+        if g.coins.is_empty() { g.state = .Won } else if fell || g.left == 0.0 { g.state = .Lost }
     }
     fn draw(g: Self, mut p: kit.Picture) {
         p.camera = g.eye.seen(p.between)
@@ -87,7 +95,7 @@ impl kit.Game for Play {
         }
         for c in g.coins {
             let turn = kit.turn_about(kit.RIGHT, std.f32.HALF_PI).then(kit.turn_about(kit.UP, g.steps.to_f32() * 0.05))
-            p.add(kit.Thing { shape: .Cylinder, at: c.solid.middle, size: kit.vec3(0.9, 0.12, 0.9), turn, color: kit.rgb(0xFFC928), glow: 0.35 })
+            p.add(kit.Thing { shape: .Cylinder, at: c.middle, size: kit.vec3(0.9, 0.12, 0.9), turn, color: kit.rgb(0xFFC928), glow: 0.35 })
         }
         // a dark spot below the hero, where it would land: without it nobody can judge a jump
         let body = g.hero.body()
@@ -112,7 +120,7 @@ impl kit.Game for Play {
     /// Goes for the coins one after the other: over the gap to the wheel and back, then up with the lift.
     fn auto(g: Self) -> Option<kit.Moves> {
         if g.state != .Playing { return .Some(kit.Moves {}) }
-        let (to, jump) = way_to(g.hero, g.level[1], g.coins[0].solid.middle)
+        let (to, jump) = way_to(g.hero, g.level[1], g.coins[0].middle)
         let held: Vec<u32> = []
         let way = to.minus(g.hero.at).turned(-g.eye.yaw)
         if way.x < -0.25 { held.push(LEFT) }

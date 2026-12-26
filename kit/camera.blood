@@ -1,8 +1,8 @@
 /// Where the picture is seen from, and a camera that follows somebody.
 ///
-///     let eye = kit.follow(hero.at)
+///     let eye = kit.follow(hero.at, level)                       // `level`: a Vec<kit.Solid>
 ///     // every step, after the hero:
-///     eye.step(hero.at, i.look_x, i.look_y, level)
+///     eye.step(hero.at, i.now.look_x, i.now.look_y, level)
 ///     // in `draw`:
 ///     p.camera = eye.seen(p.between)
 ///
@@ -15,7 +15,8 @@ pub struct Camera {
     /// Both one metre long, and square to each other.
     pub ahead: Vec3 = AHEAD
     pub up: Vec3 = UP
-    /// The angle from the picture's bottom to its top, radians.
+    /// The angle from the picture's bottom to its top, in radians: `kit.degrees(50.0)`. Only `kit.camera` and `Follow` take
+    /// degrees.
     pub lens: f32 = 0.87266463
     /// Nothing nearer than this is drawn, metres.
     pub near: f32 = 0.1
@@ -66,7 +67,8 @@ pub fn Camera.mix(a: Camera, b: Camera, k: f32) -> Camera {
     Camera { at: a.at.mix(b.at, k), ahead, up: right.cross(ahead), lens: a.lens + (b.lens - a.lens) * k, near: b.near }
 }
 
-/// A camera behind somebody's back. It comes closer instead of going through walls.
+/// A camera behind somebody's back. It comes closer instead of going through walls, stays below ceilings, and keeps so
+/// far from both that it doesn't cut into them.
 @derive(Copy, Eq, Show)
 pub struct Follow {
     /// Radians. The mouse changes both; set them to turn the camera yourself.
@@ -88,21 +90,35 @@ pub struct Follow {
     priv now: Camera = Camera { at: Vec3 {} }
 }
 
-/// Behind somebody whose feet are at `target`, looking ahead (-z). For other values: `kit.Follow { away: 8.0, ..f }`,
-/// then `jump_to`.
-pub fn follow(target: Vec3) -> Follow {
+/// Behind somebody whose feet are at `target`, looking ahead (-z). For other values set them (`f.away = 8.0`), then
+/// `jump_to`. Where there is nothing in the way, `solids` is `[]`.
+pub fn follow(target: Vec3, solids: [Solid]) -> Follow {
     let f = Follow {}
-    f.jump_to(target)
+    f.jump_to(target, solids)
     f
 }
 /// There at once, without a flight: at the start, or after somebody was put elsewhere.
-pub fn Follow.jump_to(mut f: Follow, target: Vec3) {
-    f.aim = target.plus(UP.times(f.above))
-    f.out = f.away
+pub fn Follow.jump_to(mut f: Follow, target: Vec3, solids: [Solid]) {
+    f.aim = f.over(target, solids)
+    f.out = f.room(solids)
     f.now = f.place()
     f.before = f.now
 }
-priv const SKIN: f32 = 0.3
+/// The camera is a ball of this radius, so that not even the corners of a wide picture reach into a wall.
+priv const EYE: f32 = 0.25
+/// From one place towards another, as far as the camera has room.
+priv fn moved(from: Vec3, to: Vec3, solids: [Solid]) -> Vec3 {
+    let r = ray_to(from, to)
+    if r.first_ball(EYE, solids, from.far_from(to)) is .Some(h) { r.point(h.far) } else { to }
+}
+/// What it aims at, straight above the feet. Somebody stands there, so the way up begins at a place with room.
+priv fn Follow.over(f: Follow, target: Vec3, solids: [Solid]) -> Vec3 {
+    moved(target.plus(UP.times(f.above.min(0.4))), target.plus(UP.times(f.above)), solids)
+}
+/// How far back there is room.
+priv fn Follow.room(f: Follow, solids: [Solid]) -> f32 {
+    if ray(f.aim, way_of(f.yaw, f.tilt).times(-1.0)).first_ball(EYE, solids, f.away) is .Some(h) { h.far } else { f.away }
+}
 priv fn Follow.place(f: Follow) -> Camera {
     let way = way_of(f.yaw, f.tilt)
     looking(f.aim.minus(way.times(f.out)), way, degrees(f.lens))
@@ -111,9 +127,10 @@ priv fn Follow.place(f: Follow) -> Camera {
 pub fn Follow.step(mut f: Follow, target: Vec3, look_x: f32, look_y: f32, solids: [Solid]) {
     f.yaw = turn_between(0.0, f.yaw - look_x)
     f.tilt = (f.tilt + look_y).clamp(f.lowest, f.highest)
-    f.aim = f.aim.mix(target.plus(UP.times(f.above)), 1.0 / f.soft.max(1.0))
-    let back = ray(f.aim, way_of(f.yaw, f.tilt).times(-1.0))
-    let room = if back.first(solids, f.away + SKIN) is .Some(h) { (h.far - SKIN).max(0.2) } else { f.away }
+    // it comes after softly, but always from where there is a free way to whom it follows
+    let over = f.over(target, solids)
+    f.aim = moved(over, f.aim.mix(over, 1.0 / f.soft.max(1.0)), solids)
+    let room = f.room(solids)
     // in at once, out again softly
     f.out = if room < f.out { room } else { f.out + (room - f.out) * 0.1 }
     f.before = f.now

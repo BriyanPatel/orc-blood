@@ -1,0 +1,202 @@
+/// Nobody gets through anything, and slopes and steps are the same from wherever one comes.
+namespace kit
+
+fn ground() -> Solid { block(vec3(0.0, -0.5, 0.0), vec3(100.0, 1.0, 100.0)) }
+fn settled(at: Vec3, level: [Solid]) -> Walker {
+    let w = walker(at)
+    for _ in 0..5u64 { w.step(Vec3 {}, false, false, level) }
+    w
+}
+/// A hill of 50 m radius, and somebody on it where it slopes so many degrees.
+fn hill() -> Solid { ball(vec3(0.0, -50.0, 0.0), 50.0) }
+fn on_hill(slope: f32) -> Vec3 { let a = degrees(slope) ; vec3(50.4 * a.sin(), 50.4 * a.cos() - 50.4, 0.0) }
+
+test "no wall is too thin and no speed too high" {
+    for thick in [0.0f32, 0.001, 0.05, 1.0] {
+        for go in [3.0f32, 9.0, 30.0, 400.0, 100000.0] {
+            for yaw in [0.0f32, 0.4] {
+                let wall = [block(vec3(0.0, 0.0, -2.0 - thick * 0.5), vec3(900000.0, 10.0, thick))]
+                let s = slide(Vec3 {}, 0.4, vec3(go * yaw, 0.0, -go), vec3(0.0, 0.0, -go * 60.0), wall)
+                assert s.bumped && (s.middle.z + 1.6).abs() < 0.001
+            }
+        }
+    }
+    // a bullet of a walker
+    let s = slide(Vec3 {}, 0.05, vec3(0.0, 0.0, -4.0), Vec3 {}, [block(vec3(0.0, 0.0, -2.0), vec3(9.0, 9.0, 0.01))])
+    assert s.middle.z > -1.96
+}
+test "a post in the way stops as well as a wall does, wherever it stands" {
+    let r = std.rand.seeded(11)
+    for _ in 0..400u64 {
+        let way = way_of(r.range_f32(-3.1, 3.1), r.range_f32(-1.0, 1.0))
+        let there = way.times(r.range_f32(2.0, 40.0))
+        for post in [cylinder(there, 0.02, 0.5), ball(there, 0.03), block(there, vec3(0.04, 0.5, 0.04)).facing(1.0)] {
+            let h = ray(Vec3 {}, way).first_ball(0.4, [post], 100.0)
+            let .Some(hit) = h else { assert false ; continue }
+            // it touches there, and nowhere before
+            let at = way.times(hit.far)
+            assert (post.nearest(at).far - 0.4).abs() < 0.002
+            for k in 0..20u64 { assert post.nearest(at.times(k.to_f32() / 20.0)).far > 0.399 }
+        }
+    }
+}
+test "a thick ray meets what a slow walk along it meets" {
+    let r = std.rand.seeded(12)
+    let (hits, misses) = (0u64, 0u64)
+    let solids = [ball(vec3(1.0, 2.0, -3.0), 1.5), block(vec3(-2.0, 1.0, 4.0), vec3(2.0, 1.0, 6.0)).facing(0.7), cylinder(vec3(0.0, -1.0, 2.0), 2.0, 0.6)]
+    for _ in 0..300u64 {
+        let (from, to) = (vec3(r.range_f32(-8.0, 8.0), r.range_f32(-5.0, 7.0), r.range_f32(-8.0, 8.0)), vec3(r.range_f32(-8.0, 8.0), r.range_f32(-5.0, 7.0), r.range_f32(-8.0, 8.0)))
+        for s in solids {
+            if s.nearest(from).far < 0.4 { continue }
+            let (way, most) = (ray_to(from, to), from.far_from(to))
+            let least: f32 = 100.0
+            let first: Option<f32> = .None
+            for k in 0..=1000u64 {
+                let far = most * k.to_f32() / 1000.0
+                let gap = s.nearest(way.point(far)).far - 0.4
+                least = least.min(gap)
+                if gap < 0.0 { first = .Some(far) ; break }
+            }
+            match (way.first_ball(0.4, [s], most), first) {
+                (.Some(h), .Some(far)) => { hits += 1 ; assert (h.far - far).abs() < 0.02 }
+                (.None, .None) => misses += 1
+                // only a graze may be seen by one and not by the other
+                _ => assert least > -0.002 && least < 0.02
+            }
+        }
+    }
+    assert hits > 60 && misses > 200
+}
+test "a lift carries nobody through a wall or a ceiling" {
+    let platform = block(vec3(0.0, -0.5, 0.0), vec3(4.0, 1.0, 4.0))
+    let wall = block(vec3(0.5, 1.0, 0.0), vec3(0.05, 4.0, 10.0))
+    let w = settled(Vec3 {}, [platform, wall])
+    // a metre to the side in one step
+    w.step(Vec3 {}, false, false, [platform.moved_to(vec3(1.0, -0.5, 0.0)), wall])
+    assert w.at.x < 0.08 && w.at.y.abs() < 0.01 && w.on_ground()
+    // and slowly up against a thin ceiling, on a thin lift
+    let lift = block(vec3(0.0, -0.05, 0.0), vec3(4.0, 0.1, 4.0))
+    let ceiling = block(vec3(0.0, 2.0, 0.0), vec3(10.0, 0.05, 10.0))
+    let v = settled(Vec3 {}, [lift, ceiling])
+    for i in 1..=200u64 {
+        v.step(Vec3 {}, false, false, [lift.moved_to(vec3(0.0, -0.05 + 0.02 * i.to_f32(), 0.0)), ceiling])
+        assert v.at.y + 0.4 < 1.975
+    }
+}
+test "a lift that comes from below takes everybody along, thin and fast" {
+    // just above it, standing in the air or falling as fast as one can
+    for speed in [0.05f32, 0.2, 0.35] {
+        for thick in [0.02f32, 0.1, 0.5] {
+            let w = walker(vec3(0.0, 20.0, 0.0))
+            for _ in 0..90u64 { w.step(Vec3 {}, false, false, []) }
+            assert w.steer.velocity.y == -30.0
+            let top = w.at.y - 0.01 + speed
+            w.step(Vec3 {}, false, false, [block(vec3(0.0, top - thick * 0.5, 0.0), vec3(4.0, thick, 4.0))])
+            assert (w.at.y - top).abs() < 0.002 && w.on_ground()
+        }
+    }
+}
+test "standing on a slope is standing" {
+    for slope in [5.0f32, 25.0, 40.0] {
+        let w = settled(on_hill(slope), [hill()])
+        assert w.on_ground()
+        let at = w.at
+        for _ in 0..600u64 { w.step(Vec3 {}, false, false, [hill()]) ; assert w.on_ground() }
+        assert w.at.far_from(at) < 0.002
+    }
+    // also half over an edge
+    let w = settled(vec3(50.2, 0.05, 0.0), [ground()])
+    for _ in 0..20u64 { w.step(Vec3 {}, false, false, [ground()]) }
+    let at = w.at
+    for _ in 0..300u64 { w.step(Vec3 {}, false, false, [ground()]) }
+    assert w.on_ground() && w.at.far_from(at) < 0.002
+}
+test "down a hill and up again the feet stay on it" {
+    let w = settled(on_hill(-35.0), [hill()])
+    let off = 0u64
+    for i in 0..600u64 {
+        w.step(RIGHT, false, false, [hill()])
+        if !w.on_ground() { off += 1 }
+        // as fast as on the level, seen from above
+        if i > 20 { assert (w.steer.velocity.level().length() - 6.0).abs() < 0.01 }
+        if w.at.x > 28.0 { break }
+    }
+    assert off == 0 && w.at.x > 28.0
+}
+test "too steep to stand on is too steep to walk up" {
+    // a boulder whose side comes out of the ground at about 55 degrees
+    let level = [ground(), ball(vec3(0.0, -5.736, 0.0), 10.0)]
+    let w = settled(vec3(10.0, 0.0, 0.0), level)
+    for _ in 0..240u64 { w.step(RIGHT.times(-1.0), false, false, level) ; assert w.at.y < 0.05 }
+    assert w.bumped && w.on_ground()
+}
+/// Whether somebody who starts so far before a step gets up on it, and the least speed on the way.
+fn climbs(high: f32, before: f32, push: f32) -> (bool, f32) {
+    let level = [ground(), block(vec3(0.0, high * 0.5, -10.0), vec3(10.0, high, 10.0))]
+    let w = settled(vec3(0.0, 0.0, -5.0 + before), level)
+    let slowest: f32 = 100.0
+    for i in 0..400u64 {
+        w.step(AHEAD.times(push), false, false, level)
+        if i > 12 { slowest = slowest.min(w.steer.velocity.level().length()) }
+        if w.at.z < -6.0 { break }
+    }
+    (w.on_ground() && (w.at.y - high).abs() < 0.001, slowest)
+}
+test "steps up to half the radius are climbed every time, higher ones never" {
+    for k in 0..40u64 {
+        let before = 0.45 + k.to_f32() * 0.0437
+        for high in [0.03f32, 0.1, 0.14, 0.15, 0.17, 0.2] {
+            assert climbs(high, before, 1.0).0 && climbs(high, before, 0.1).0
+        }
+        for high in [0.21f32, 0.3, 0.5] { assert !climbs(high, before, 1.0).0 }
+    }
+    // and without getting slower
+    assert climbs(0.2, 3.0, 1.0).1 > 5.99
+}
+test "stairs, up and down again" {
+    let level: Vec<Solid> = [ground()]
+    for i in 0..10u64 { level.push(block(vec3(0.0, 0.09 * (i + 1).to_f32(), -5.0 - 0.3 * i.to_f32()), vec3(4.0, 0.18 * (i + 1).to_f32(), 0.3))) }
+    let w = settled(vec3(0.0, 0.0, -3.0), level)
+    let (top, off) = (0.0f32, 0u64)
+    for _ in 0..40u64 { w.step(AHEAD, false, false, level) ; if !w.on_ground() { off += 1 } }
+    assert w.at.y > 0.5 && off == 0
+    while w.at.y < 1.75 && w.at.z > -9.0 { w.step(AHEAD, false, false, level) ; top = top.max(w.at.y) }
+    assert top > 1.75 && w.on_ground()
+    for _ in 0..70u64 { w.step(AHEAD.times(-1.0), false, false, level) ; if !w.on_ground() { off += 1 } }
+    assert off == 0 && w.at.y.abs() < 0.01
+}
+test "over the joints of tiles one runs as on one floor" {
+    let level: Vec<Solid> = []
+    for x in -3..=3i32 { for z in -30..=3i32 { level.push(block(vec3(x.to_f32(), -0.1, z.to_f32()), vec3(1.0, 0.2, 1.0))) } }
+    let w = settled(vec3(0.2, 0.0, 0.0), level)
+    for _ in 0..30u64 { w.step(way_of(0.05, 0.0), false, false, level) }
+    let from = w.at
+    for _ in 0..180u64 { w.step(way_of(0.05, 0.0), false, false, level) ; assert w.on_ground() && !w.bumped && w.at.y.abs() < 0.001 }
+    assert (w.at.far_from(from) - 18.0).abs() < 0.02
+}
+test "in a gap that is a little too narrow one stands and can jump out" {
+    let level = [block(vec3(-5.375, -0.5, 0.0), vec3(10.0, 1.0, 10.0)), block(vec3(5.375, -0.5, 0.0), vec3(10.0, 1.0, 10.0))]
+    let w = walker(vec3(0.05, 0.5, 0.0))
+    for _ in 0..60u64 { w.step(Vec3 {}, false, false, level) }
+    assert w.on_ground() && w.at.y > -0.4
+    w.step(Vec3 {}, true, true, level)
+    assert w.steer.jumped
+}
+test "somebody lost among many solids never ends up inside one" {
+    let r = std.rand.seeded(5)
+    let level = room(12.0, 12.0, 30.0, 0.05)
+    for _ in 0..25u64 { level.push(block(vec3(r.range_f32(-6.0, 6.0), r.range_f32(0.0, 2.0), r.range_f32(-6.0, 6.0)), vec3(r.range_f32(0.05, 2.0), r.range_f32(0.05, 1.0), r.range_f32(0.05, 2.0))).facing(r.range_f32(0.0, 3.0))) }
+    for _ in 0..8u64 { level.push(cylinder(vec3(r.range_f32(-6.0, 6.0), 0.5, r.range_f32(-6.0, 6.0)), r.range_f32(0.05, 1.0), 1.0)) }
+    for _ in 0..8u64 { level.push(ball(vec3(r.range_f32(-6.0, 6.0), 0.0, r.range_f32(-6.0, 6.0)), r.range_f32(0.1, 1.0))) }
+    let w = walker(vec3(0.0, 2.95, 0.0))
+    for _ in 0..200u64 { w.step(Vec3 {}, false, false, level) }
+    let yaw: f32 = 0.0
+    w.steer.speed = 25.0
+    w.steer.jump_high = 1.8
+    for i in 0..6000u64 {
+        if i % 40 == 0 { yaw = r.range_f32(-3.1, 3.1) }
+        w.step(way_of(yaw, 0.0), i % 55 == 0, true, level)
+        assert w.at.is_finite() && w.at.x.abs() < 5.62 && w.at.z.abs() < 5.62 && w.at.y > -0.01
+        for s in level { assert s.nearest(w.at.plus(UP.times(0.4))).far > 0.39 }
+    }
+}

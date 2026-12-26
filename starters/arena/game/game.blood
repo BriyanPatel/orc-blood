@@ -48,12 +48,12 @@ impl kit.Game for Play {
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(seed: u64, _level: u32) -> Self {
         let start = kit.vec3(0.0, 0.0, 4.0)
-        let eye = kit.follow(start)
+        let room = kit.room(13.0, 13.0, 2.4, 0.3)
+        let eye = kit.follow(start, room)
         eye.away = 16.3
         eye.above = 0.4
         eye.tilt = -0.86
-        eye.jump_to(start.times(0.2))
-        let room = kit.room(13.0, 13.0, 2.4, 0.3)
+        eye.jump_to(start.times(0.2), room)
         let hero = kit.walker(start)
         hero.step(kit.Vec3 {}, false, false, room)
         Play { seed, hero, before: start, eye, room }

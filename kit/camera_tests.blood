@@ -1,0 +1,58 @@
+/// The camera that follows: never in a wall, never behind one, from the first picture on.
+namespace kit
+
+/// The corners of the nearest thing it draws, in a picture twice as wide as high.
+fn free_of(c: Camera, level: [Solid]) -> bool {
+    let high = c.near * (c.lens * 0.5).tan()
+    for x in [-2.0f32, 0.0, 2.0] { for y in [-1.0f32, 0.0, 1.0] {
+        let p = c.at.plus(c.ahead.times(c.near)).plus(c.right().times(x * high)).plus(c.up.times(y * high))
+        for s in level { if s.nearest(p).far < 0.0 { return false } }
+    } }
+    for s in level { if s.nearest(c.at).far < 0.0 { return false } }
+    true
+}
+test "the camera is in no wall and behind none, however near it is" {
+    for near in [0.05f32, 0.1, 0.3, 0.41, 0.6, 2.0] {
+        for thick in [0.01f32, 0.1, 1.0] {
+            let level = [ground(), block(vec3(0.0, 1.2, near + thick * 0.5), vec3(10.0, 4.0, thick))]
+            let f = follow(Vec3 {}, level)
+            // already in the first picture, and later
+            assert free_of(f.seen(0.0), level) && f.seen(0.0).at.z < near
+            for _ in 0..30u64 { f.step(Vec3 {}, 0.0, 0.0, level) ; assert free_of(f.seen(1.0), level) && f.seen(1.0).at.z < near }
+        }
+    }
+}
+test "under a low ceiling the camera stays below it" {
+    for high in [0.85f32, 1.0, 1.2, 1.5] {
+        let level = [ground(), block(vec3(0.0, high + 0.5, 0.0), vec3(30.0, 1.0, 30.0))]
+        let f = follow(Vec3 {}, level)
+        assert free_of(f.seen(1.0), level) && f.seen(1.0).at.y < high
+        for i in 0..60u64 { f.step(vec3(0.0, 0.0, -0.1 * i.to_f32()), 0.0, 0.0, level) ; assert free_of(f.seen(1.0), level) && f.seen(1.0).at.y < high }
+    }
+}
+test "a wall beside the camera isn't cut open" {
+    for x in [0.41f32, 0.45, 0.52] {
+        let level = [ground(), block(vec3(x + 0.5, 2.0, 0.0), vec3(1.0, 6.0, 40.0))]
+        let f = follow(Vec3 {}, level)
+        // it swings to that side and back
+        for i in 0..200u64 { f.step(Vec3 {}, -0.02 * (i.to_f32() * 0.1).sin(), 0.0, level) ; assert free_of(f.seen(1.0), level) && f.seen(1.0).at.x < x }
+    }
+}
+test "whoever runs about in a maze, the camera sees them" {
+    let r = std.rand.seeded(9)
+    let level = room(16.0, 16.0, 3.0, 0.05)
+    for _ in 0..14u64 { level.push(block(vec3(r.range_f32(-7.0, 7.0), 1.5, r.range_f32(-7.0, 7.0)), vec3(r.range_f32(1.0, 5.0), 3.0, 0.05)).facing(r.range_f32(0.0, 3.0))) }
+    level.push(block(vec3(4.0, 1.5, 4.0), vec3(6.0, 1.0, 6.0)))
+    let w = walker(vec3(0.0, 0.5, 0.0))
+    for _ in 0..30u64 { w.step(Vec3 {}, false, false, level) }
+    let f = follow(w.at, level)
+    let turn: f32 = 0.0
+    for i in 0..6000u64 {
+        if i % 50 == 0 { turn = r.range_f32(-0.08, 0.08) }
+        w.step(wish(0.0, 1.0, f.yaw), i % 70 == 0, true, level)
+        f.step(w.at, turn, (i.to_f32() * 0.03).sin() * 0.01, level)
+        assert free_of(f.seen(1.0), level)
+        // nothing between it and what it aims at, nor between that and the hero
+        assert can_see(w.body().middle, f.aim, level) && can_see(f.aim, f.seen(1.0).at, level)
+    }
+}
