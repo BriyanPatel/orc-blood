@@ -1,9 +1,9 @@
 # orc
 
-The one command of ORC BLOOD. It is written in Node, without packages from outside except Playwright, which brings the browser that draws in software.
+The one command of ORC BLOOD. It is written in Node, without packages. It brings what it works with itself: Blood, clang and the linker, and Playwright with Chrome's build without a window, which draws in software.
 
 ```sh
-node cli/orc.mjs doctor --install    # once: brings Blood, clang and the linker, and the browser
+node cli/orc.mjs doctor --install    # once: 470 MB to fetch, about 700 MB on the disk
 npm link ./cli                       # once, if you like: then it is just `orc`
 orc help
 ```
@@ -17,4 +17,4 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | `web/` | The page of every game, and what plays its drawing commands. `game.js` and `play.js` run in Node too |
 | `tests/` | `npm test --prefix cli`; `tests/fresh.sh` tries everything on a bare Linux |
 
-What it brings lies in `~/.local/share/orc-blood` (or `ORC_HOME`), pinned by SHA-256 in `lib/tools.mjs`. Linux on x86-64 and Macs with Apple silicon.
+Everything it brings, and everything it keeps, lies in one folder: `~/.local/share/orc-blood`, or what `ORC_HOME` names. Each part is one file from its maker, pinned by SHA-256 in `lib/tools.mjs`. To be rid of it, delete that folder. Linux on x86-64 and Macs with Apple silicon.

@@ -34,13 +34,14 @@ export function options(argv, known) {
   const named = {}, plain = [];
   const all = { json: false, help: false, ...known };
   for (let i = 0; i < argv.length; i++) {
+    if (/^-[a-z]/i.test(argv[i])) throw stopped(`there is no ${argv[i]} here`, 'Options have two lines before their name. See: orc help');
     if (!argv[i].startsWith('--')) { plain.push(argv[i]); continue; }
     const [name, ...given] = argv[i].slice(2).split('=');
-    if (!(name in all)) throw stopped(`there is no --${name} here`, `It knows ${Object.keys(all).map((n) => `--${n}`).join(', ')}.`);
+    if (!Object.hasOwn(all, name)) throw stopped(`there is no --${name} here`, `It knows ${Object.keys(all).map((n) => `--${n}`).join(', ')}.`);
     if (!all[name]) { if (given.length) throw stopped(`--${name} takes no value`, `Write only --${name}.`); named[name] = true; continue; }
     // A value may begin with a minus, as in --from -3,2,5, but not with two.
     const value = given.length ? given.join('=') : argv[++i];
-    if (value === undefined || (!given.length && value.startsWith('--'))) throw stopped(`--${name} needs a value`, 'See: orc help');
+    if (!value || (!given.length && value.startsWith('--'))) throw stopped(`--${name} needs a value`, 'See: orc help');
     named[name] = value;
   }
   return { named, plain };

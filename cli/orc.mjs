@@ -11,26 +11,34 @@ const COMMANDS = {
   play: ['does it play as it should?', async () => { const m = await import('./lib/play.mjs'); return { run: m.play, help: m.help }; }],
   blood: ['read about the language: guide, show, map', async () => { const m = await import('./lib/blood.mjs'); return { run: m.blood, help: m.help }; }],
 };
-const [name, ...args] = process.argv.slice(2);
-const json = args.includes('--json');
-if (!name || name === 'help' || name === '--help' || name === '-h') {
-  const about = COMMANDS[args[0]];
-  if (about) console.log((await about[1]()).help);
-  else console.log(`orc COMMAND [--json]\n${Object.entries(COMMANDS).map(([n, [what]]) => `  ${n.padEnd(8)} ${what}`).join('\n')}\norc help COMMAND says more. Exit code: 0 pass, 1 fail, 2 nothing was judged.`);
-  process.exit(0);
-}
-if (!COMMANDS[name]) {
-  process.exit(print(name, { verdict: 'void', problems: [{ what: `there is no command "${name}"`, fix: `It is one of: ${Object.keys(COMMANDS).join(', ')}.` }] }, json));
-}
-const command = await COMMANDS[name][1]();
-if (args.includes('--help') || (name === 'blood' && !args.length)) { console.log(command.help); process.exit(0); }
-try {
-  const answer = await command.run(args);
-  process.exitCode = answer.plain ?? print(name, answer, json);
-} catch (e) {
-  if (e.name !== 'Stopped') {
-    // Not the game's fault and not the caller's.
-    process.exitCode = print(name, { verdict: 'void', problems: [{ what: `orc itself broke: ${e.message}`, fix: 'Please report it with these lines.' }], stack: e.stack.split('\n').slice(1, 6).map((l) => l.trim().replace(/\(?(file:\/\/)?\/.*\/cli\//, '(cli/')) }, json);
-    if (!json) console.error(e.stack);
-  } else process.exitCode = print(name, { verdict: 'void', problems: [{ what: e.message, fix: e.fix, where: e.where }] }, json);
+const words = process.argv.slice(2), json = words.includes('--json'), isHelp = (w) => w === '--help' || w === '-h' || w === 'help';
+// --json may stand anywhere, also before the command.
+const [name, ...args] = words.filter((w) => w !== '--json');
+const end = (command, answer) => { process.exitCode = print(command, answer, json); };
+const nothing = (what, fix, where) => ({ verdict: 'void', problems: [{ where, what, fix }] });
+const list = Object.entries(COMMANDS).map(([n, [what]]) => ({ command: n, what }));
+
+if (!name || isHelp(name)) {
+  if (args.length && !Object.hasOwn(COMMANDS, args[0])) end('help', nothing(`there is no command "${args[0]}"`, `It is one of: ${Object.keys(COMMANDS).join(', ')}.`, 'orc help'));
+  else {
+    const text = args.length ? (await COMMANDS[args[0]][1]()).help : `orc COMMAND [--json]\n${list.map((c) => `  ${c.command.padEnd(8)} ${c.what}`).join('\n')}\norc help COMMAND says more. Exit code: 0 pass, 1 fail, 2 nothing was judged.`;
+    console.log(json ? JSON.stringify({ command: 'help', commands: list, text }, null, 1) : text);
+  }
+} else if (!Object.hasOwn(COMMANDS, name)) end(name, nothing(`there is no command "${name}"`, `It is one of: ${Object.keys(COMMANDS).join(', ')}.`, 'orc'));
+else {
+  const command = await COMMANDS[name][1]();
+  if (args.some((w) => w === '--help' || w === '-h') || (name === 'blood' && !args.length)) console.log(json ? JSON.stringify({ command: 'help', text: command.help }, null, 1) : command.help);
+  else {
+    try {
+      const answer = await command.run(args);
+      if (answer.plain === undefined) end(name, answer); else process.exitCode = answer.plain;
+    } catch (e) {
+      if (e.name === 'Stopped') end(name, nothing(e.message, e.fix, e.where ?? `orc ${name}`));
+      else {
+        // Not the game's fault and not the caller's.
+        end(name, { ...nothing(`orc itself broke: ${e.message}`, 'Please report it with these lines.', `orc ${name}`), stack: e.stack.split('\n').slice(1, 6).map((l) => l.trim().replace(/\(?(file:\/\/)?\/.*\/cli\//, '(cli/')) });
+        if (!json) console.error(e.stack);
+      }
+    }
+  }
 }

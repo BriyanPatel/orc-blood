@@ -30,12 +30,26 @@ test('an unknown command counts for nothing: exit code 2, as text and as JSON', 
   assert.equal(j.exit, 2);
 });
 
+test('--json anywhere, -h, help for what there isn\'t, and names that every object has', () => {
+  assert.equal(JSON.parse(orc(['--json']).stdout).commands[0].command, 'doctor');
+  assert.equal(JSON.parse(orc(['--json', 'dance']).stdout).verdict, 'void');
+  for (const args of [['doctor', '-h'], ['help', 'doctor'], ['doctor', '--help']]) { const r = orc(args); assert.equal(r.status, 0); assert.match(r.stdout, /--install/); }
+  const none = orc(['help', 'nope']);
+  assert.equal(none.status, 2);
+  assert.match(none.stdout, /WRONG {2}orc help: there is no command "nope"/);
+  assert.equal(orc(['toString']).status, 2);
+  assert.throws(() => options(['--toString'], {}), /there is no --toString/);
+  assert.throws(() => options(['--at='], { at: true }), /needs a value/);
+  assert.throws(() => options(['-x'], {}), /there is no -x/);
+  assert.equal(JSON.parse(orc(['doctor', '--again', '--json']).stdout).problems[0].where, 'orc doctor');
+});
+
 test('doctor without any tools: fail, exit code 1, and each missing thing with the command that brings it', () => {
-  const home = temp(), r = orc(['doctor', '--json'], { env: { ...process.env, ORC_HOME: home, PLAYWRIGHT_BROWSERS_PATH: home } }), j = JSON.parse(r.stdout);
+  const home = temp(), r = orc(['doctor', '--json'], { env: { ...process.env, ORC_HOME: home } }), j = JSON.parse(r.stdout);
   assert.equal(r.status, 1);
   assert.equal(j.verdict, 'fail');
-  for (const name of ['blood', 'llvm', 'draws']) assert.match(j.problems.find((p) => p.where === name).fix, /orc doctor --install/);
-  assert.ok(!j.checks.some((c) => c.name === 'builds'), 'it can\'t have built anything');
+  for (const name of ['blood', 'llvm', 'playwright', 'browser']) assert.match(j.problems.find((p) => p.where === name).fix, /orc doctor --install/);
+  assert.ok(!j.checks.some((c) => ['builds', 'draws'].includes(c.name)), 'it can\'t have tried anything');
   fs.rmSync(home, { recursive: true });
 });
 
@@ -60,4 +74,26 @@ test('the line: who was killed at work holds nobody up', async () => {
   assert.equal(await run(folder, 'second', 10).over, 0);
   assert.equal(fs.readFileSync(path.join(folder, 'log'), 'utf8'), '(()');
   fs.rmSync(folder, { recursive: true });
+});
+
+test('the line: an empty file and many dead ones hold nobody up, and still one at a time', async () => {
+  const folder = temp(), line = path.join(folder, '.orc/line'), dead = spawnSync(process.execPath, ['-e', '']).pid;
+  fs.mkdirSync(line, { recursive: true });
+  for (const [f, t] of [['works', ''], ['1', ''], ['2', `${dead} 2 gone`], ['clears', `${dead} 0.5`]]) fs.writeFileSync(path.join(line, f), t);
+  const all = Array.from({ length: 5 }, (_, i) => run(folder, `job ${i}`, 30));
+  assert.deepEqual(await Promise.all(all.map((c) => c.over)), [0, 0, 0, 0, 0]);
+  assert.equal(fs.readFileSync(path.join(folder, 'log'), 'utf8'), '()()()()()');
+  assert.deepEqual(fs.readdirSync(line), []);
+  fs.rmSync(folder, { recursive: true });
+});
+
+test('the line: ended from outside it leaves, with the code everybody expects', async () => {
+  for (const [signal, code] of [['SIGTERM', 143], ['SIGINT', 130]]) {
+    const folder = temp(), c = run(folder, 'long', 60000);
+    while (!fs.existsSync(path.join(folder, 'log'))) await new Promise((r) => { setTimeout(r, 20); });
+    c.kill(signal);
+    assert.equal(await c.over, code);
+    assert.deepEqual(fs.readdirSync(path.join(folder, '.orc/line')), []);
+    fs.rmSync(folder, { recursive: true });
+  }
 });

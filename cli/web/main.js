@@ -23,7 +23,7 @@ function stop(title, text) {
 }
 
 async function open() {
-  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+  const adapter = await navigator.gpu?.requestAdapter(tool ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
   if (!adapter) throw Object.assign(new Error('This game draws with WebGPU, and this browser offers none. Use a current Chrome, Edge or Safari, and check that hardware acceleration is on in its settings.'), { kind: 'card' });
   const device = await adapter.requestDevice();
   const answer = await fetch('game.wasm');

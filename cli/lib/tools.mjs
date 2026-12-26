@@ -1,5 +1,6 @@
-// The pinned programs: Blood, and the part of LLVM that turns its output into WebAssembly. They lie in one folder for
-// all games of a computer, never in a game and never in the system.
+// The pinned programs: Blood, the part of LLVM that turns its output into WebAssembly, Playwright, and the browser it
+// drives. All of them, and what they keep, lie in one folder for all games of a computer: never in a game, never in the
+// system. Each is one file from its maker, and its SHA-256 stands here.
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -7,94 +8,168 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { inLine } from './line.mjs';
 import { stopped } from './say.mjs';
+import { unzip } from './unzip.mjs';
 
 export const BLOOD = '0.0.23';
-const LLVM = '35.0';      // wasi-sdk's number; it holds LLVM 23.1.6
-const system = `${process.platform}-${process.arch}`;
+const LLVM = '35.0', PLAYWRIGHT = '1.66.1', CHROME = '161.0.8219.4';      // LLVM: wasi-sdk's number; it holds LLVM 23.1.6
+export const systemName = `${process.platform}-${process.arch}`;
 export const HOME = path.resolve(process.env.ORC_HOME || path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'orc-blood'));
-const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'orc-blood');
 
-// To change a version, change its number and sums here and the number in every workspace.blood, and run all tests before and after.
-const blood = (host, sha) => ({ url: `https://github.com/anomalyco/blood/releases/download/v${BLOOD}/blood-${BLOOD}-${host}.tar.gz`, sha });
-const llvm = (host, sha) => ({ url: `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${LLVM.split('.')[0]}/wasi-sdk-${LLVM}-${host}.tar.gz`, sha });
-const SYSTEMS = {
-  'linux-x64': { blood: blood('linux-x86_64', '22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a'), llvm: llvm('x86_64-linux', '92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72') },
-  'darwin-arm64': { blood: blood('macos-arm64', 'f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355'), llvm: llvm('arm64-macos', '257b6c4cf1fa06006418c59e7c53a5ccf7d7020a8f18698ddef5550c17db3109') },
-};
-export const pins = SYSTEMS[system];
-export const systemName = system;
+// To change a version, change its number and sums here (for Blood also in every workspace.blood), and run all tests
+// before and after. Playwright says in its browsers.json which Chrome it was made for.
+const playwright = { url: `https://registry.npmjs.org/playwright-core/-/playwright-core-${PLAYWRIGHT}.tgz`, sha: '278b23535e0c0047aba3e773dc6733320afcc029d045664ee56b6e0d272ec743' };
+const system = ([bloodHost, bloodSha], [llvmHost, llvmSha], [chromeHost, chromeSha]) => ({
+  blood: { url: `https://github.com/anomalyco/blood/releases/download/v${BLOOD}/blood-${BLOOD}-${bloodHost}.tar.gz`, sha: bloodSha },
+  llvm: { url: `https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${LLVM.split('.')[0]}/wasi-sdk-${LLVM}-${llvmHost}.tar.gz`, sha: llvmSha },
+  playwright,
+  browser: { url: `https://storage.googleapis.com/chrome-for-testing-public/${CHROME}/${chromeHost}/chrome-headless-shell-${chromeHost}.zip`, sha: chromeSha },
+});
+export const pins = {
+  'linux-x64': system(['linux-x86_64', '22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a'], ['x86_64-linux', '92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72'], ['linux64', '5a72bbd73f9031eaca95a604d8e0c2a88286bf35109f2036928ca28c0152a430']),
+  'darwin-arm64': system(['macos-arm64', 'f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355'], ['arm64-macos', '257b6c4cf1fa06006418c59e7c53a5ccf7d7020a8f18698ddef5550c17db3109'], ['mac-arm64', 'e83e1a940a6cda44cdc72a07c85da0452997723018761cf560de28cb7d3535c7']),
+}[systemName];
 
+const all = (f) => f, inside = (f) => f.slice(f.indexOf('/') + 1) || null;
 export const PARTS = {
-  blood: { name: `Blood ${BLOOD}`, folder: `blood-${BLOOD}`, program: 'blood', strip: 0, size: '134 MB', wanted: () => true },
-  // Of wasi-sdk only clang, the linker and their libraries: 560 MB would lie there otherwise. Its clang has always the
-  // age of its linker; a newer clang of the system writes files that an older linker refuses.
-  llvm: { name: 'clang and wasm-ld for WebAssembly (LLVM 23.1.6)', folder: `llvm-${LLVM}`, program: 'bin/wasm-ld', strip: 1, size: '195 MB', wanted: (f) => /^[^/]+\/(bin\/(clang|clang-\d+|lld|wasm-ld)|lib\/lib(LLVM|clang-cpp|edit|xml2)[^/]*\.(so|dylib)[^/]*|VERSION)$/.test(f) },
+  blood: { name: `Blood ${BLOOD}`, folder: `blood-${BLOOD}`, programs: ['blood'], size: '134 MB', wanted: all },
+  // Of wasi-sdk only clang, the linker and their libraries: 560 MB would lie there otherwise.
+  llvm: { name: 'clang and wasm-ld for WebAssembly (LLVM 23.1.6)', folder: `llvm-${LLVM}`, programs: ['bin/clang', 'bin/wasm-ld'], size: '195 MB', wanted: (f) => (/^[^/]+\/(bin\/(clang|clang-\d+|lld|wasm-ld)|lib\/lib(LLVM|clang-cpp|edit|xml2)[^/]*\.(so|dylib)[^/]*|VERSION)$/.test(f) ? inside(f) : null) },
+  playwright: { name: `Playwright ${PLAYWRIGHT}`, folder: `playwright-core-${PLAYWRIGHT}`, programs: [], needs: ['index.mjs', 'cli.js', 'package.json'], size: '3 MB', wanted: inside },
+  browser: { name: `Chrome ${CHROME} without a window`, folder: `chrome-headless-shell-${CHROME}`, programs: ['chrome-headless-shell'], size: '138 MB', wanted: inside },
 };
 export const folderOf = (part) => path.join(HOME, PARTS[part].folder);
-/** Whether a part is there as it was pinned. */
-export function there(part) {
-  try { return fs.readFileSync(path.join(folderOf(part), '.sha256'), 'utf8').trim() === pins[part].sha && fs.existsSync(path.join(folderOf(part), PARTS[part].program)); } catch { return false; }
-}
+export const programOf = (part, name = PARTS[part].programs[0]) => path.join(folderOf(part), name);
 
-async function download(url, file, sha, tell) {
-  const answer = await fetch(url, { redirect: 'follow' }).catch((e) => { throw stopped(`${new URL(url).host} can't be reached: ${e.cause?.code ?? e.message}`, 'Check the connection and run the same command again.'); });
-  if (!answer.ok) throw stopped(`${url} answered ${answer.status}`, 'Try again later.');
-  const sum = crypto.createHash('sha256'), all = Number(answer.headers.get('content-length')) || 0;
-  let got = 0, told = 0;
-  await pipeline(Readable.fromWeb(answer.body), new Transform({
-    transform(bytes, _, next) {
-      sum.update(bytes);
-      got += bytes.length;
-      if (all && got / all >= told + 0.25) { told = Math.floor(got / all * 4) / 4; tell(`  ${Math.round(told * 100)}%`); }
-      next(null, bytes);
-    },
-  }), fs.createWriteStream(file));
+const STAMP = '.orc.json';
+/** What is wrong with an unpacked part: null when every file is there in its full size and the programs may run. */
+export function wrongWith(folder, { programs = [], needs = [] }, sha) {
+  let stamp;
+  try { stamp = JSON.parse(fs.readFileSync(path.join(folder, STAMP), 'utf8')); } catch { return fs.existsSync(folder) ? 'is not whole' : 'is not here'; }
+  if (stamp.sha !== sha) return 'is another version';
+  for (const f of [...programs, ...needs]) if (!Object.hasOwn(stamp.files ?? {}, f)) return `is not whole: ${f} is missing`;
+  for (const [f, size] of Object.entries(stamp.files)) {
+    const s = fs.statSync(path.join(folder, f), { throwIfNoEntry: false });
+    if (!s) return `is damaged: ${f} is gone`;
+    if (s.size !== size) return `is damaged: ${f} has ${s.size} bytes instead of ${size}`;
+  }
+  for (const f of programs) try { fs.accessSync(path.join(folder, f), fs.constants.X_OK); } catch { return `is damaged: ${f} may not be run`; }
+  return null;
+}
+export const wrong = (part) => wrongWith(folderOf(part), PARTS[part], pins[part].sha);
+
+async function download(url, file, sha, tell, patience) {
+  const host = new URL(url).host, stop = new AbortController();
+  let late;
+  // Not a limit for the whole file: a slow line may take its time, a dead one may not.
+  const moves = () => { clearTimeout(late); late = setTimeout(() => stop.abort(), patience); };
+  const sum = crypto.createHash('sha256');
+  try {
+    moves();
+    const answer = await fetch(url, { redirect: 'follow', signal: stop.signal });
+    if (!answer.ok) throw stopped(`${url} answered ${answer.status}`, 'Try again later. If it stays so, the file was taken away at its source.');
+    const size = Number(answer.headers.get('content-length')) || 0;
+    let got = 0, told = 0;
+    await pipeline(Readable.fromWeb(answer.body), new Transform({
+      transform(bytes, _, next) {
+        moves();
+        sum.update(bytes);
+        got += bytes.length;
+        if (size && got / size >= told + 0.25) { told = Math.floor(got / size * 4) / 4; tell(`  ${host}: ${Math.round(told * 100)}%`); }
+        next(null, bytes);
+      },
+    }), fs.createWriteStream(file), { signal: stop.signal });
+  } catch (e) {
+    if (e.name === 'Stopped') throw e;
+    if (stop.signal.aborted) throw stopped(`${host} sent nothing for ${patience / 1000} seconds`, 'Check the network and run the same command again.');
+    if (['ENOSPC', 'EACCES', 'EROFS', 'EDQUOT'].includes(e.code)) throw stopped(`the file from ${host} can't be written: ${e.code}`, `Make room in ${path.dirname(path.dirname(file))} and let it be written to, or name another folder in ORC_HOME.`);
+    throw stopped(`${host} can't be reached: ${e.cause?.code ?? e.code ?? e.message}`, 'Check the network and run the same command again.');
+  } finally { clearTimeout(late); }
   if (sum.digest('hex') !== sha) throw stopped(`the file from ${url} is not the one that was pinned (its SHA-256 differs)`, 'Do not use it. Run the command again; if it stays so, somebody changed the file at its source.');
 }
+const tar = (...a) => {
+  const r = spawnSync('tar', a, { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (r.error?.code === 'ENOENT') throw stopped('this computer has no tar', `Run: ${installs('tar')}`);
+  if (r.status !== 0) throw stopped(`tar can't unpack it: ${r.error?.message ?? r.stderr.trim().split('\n').at(-1)}`, 'Make room on the disk and run the same command again.');
+  return r.stdout;
+};
 
-/** Brings one part. Other runs may do the same at the same time: whoever is first wins, and nobody sees half of it. */
-export async function bring(part, tell) {
-  const p = PARTS[part], dest = folderOf(part);
-  fs.mkdirSync(HOME, { recursive: true });
-  const stage = fs.mkdtempSync(path.join(HOME, '.new-'));
+/** Fetches a part into `folder`. Only for whoever is in line for the folder above it. */
+export async function fetchPart(folder, part, { url, sha }, tell, patience = 60000) {
+  const above = path.dirname(folder);
+  fs.mkdirSync(above, { recursive: true });
+  const stage = fs.mkdtempSync(path.join(above, '.new-'));
   try {
-    tell(`fetching ${p.name}, ${p.size}`);
-    const packed = path.join(stage, 'packed.tar.gz'), out = path.join(stage, 'out');
-    await download(pins[part].url, packed, pins[part].sha, tell);
+    tell(`fetching ${part.name}, ${part.size}`);
+    const packed = path.join(stage, 'packed'), out = path.join(stage, 'out');
+    await download(url, packed, sha, tell, patience);
     fs.mkdirSync(out);
-    const tar = (...a) => {
-      const r = spawnSync('tar', a, { encoding: 'utf8', maxBuffer: 1 << 28 });
-      if (r.status !== 0) throw stopped(`tar can't unpack ${p.name}: ${r.error?.message ?? r.stderr.trim().split('\n').at(-1)}`, 'Install tar, or make room on the disk.');
-      return r.stdout;
-    };
-    const names = tar('-tzf', packed).split('\n').filter((f) => f && p.wanted(f));
-    const list = path.join(stage, 'names');
-    fs.writeFileSync(list, names.join('\n'));
-    if (p.strip) tar('-xzf', packed, '-C', out, `--strip-components=${p.strip}`, '-T', list); else tar('-xzf', packed, '-C', out);
-    if (!fs.existsSync(path.join(out, p.program))) throw stopped(`${p.name} has no ${p.program} in it`, 'The file was laid out anew. orc has to be mended.');
-    fs.writeFileSync(path.join(out, '.sha256'), `${pins[part].sha}\n`);
-    if (there(part)) return;
-    fs.rmSync(dest, { recursive: true, force: true });
-    try { fs.renameSync(out, dest); } catch (e) { if (!there(part)) throw e; }
+    if (url.endsWith('.zip')) await unzip(packed, out, part.wanted).catch((e) => { throw stopped(`${part.name} can't be unpacked: ${e.message}`, 'Make room on the disk and run the same command again.'); });
+    else {
+      const names = tar('-tzf', packed).split('\n').filter((f) => f && !f.endsWith('/') && part.wanted(f)), list = path.join(stage, 'names');
+      fs.writeFileSync(list, names.join('\n'));
+      tar('-xzf', packed, '-C', out, `--strip-components=${part.wanted === all ? 0 : 1}`, '-T', list);
+    }
+    const files = Object.fromEntries(fs.readdirSync(out, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => path.join(e.parentPath, e.name)).map((f) => [path.relative(out, f), fs.statSync(f).size]));
+    fs.writeFileSync(path.join(out, STAMP), JSON.stringify({ sha, files }));
+    const still = wrongWith(out, part, sha);
+    if (still) throw stopped(`${part.name} ${still}, fresh from its source`, 'The file is laid out anew. orc has to be mended.');
+    // The old one goes aside first: a crash between these lines leaves none, and never half a one.
+    if (fs.existsSync(folder)) fs.renameSync(folder, path.join(stage, 'old'));
+    fs.renameSync(out, folder);
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
+/** Brings what is missing or damaged, side by side; with `again` everything. Gives a problem for each that didn't work. */
+export function bringAll(tell, again = false) {
+  fs.mkdirSync(HOME, { recursive: true });
+  return inLine(HOME, 'orc doctor --install', async () => {
+    const parts = Object.keys(PARTS).filter((p) => again || wrong(p)), done = await Promise.allSettled(parts.map((p) => fetchPart(folderOf(p), PARTS[p], pins[p], tell)));
+    return done.flatMap((r, i) => (r.status === 'fulfilled' ? [] : [{ where: parts[i], what: r.reason.message, fix: r.reason.fix ?? 'Run the same command again.' }]));
+  });
+}
 
-/** What Blood runs with. HOME stays as it is: Git finds its login there. */
-export function bloodEnv({ wasm = false } = {}) {
-  const env = {
-    ...process.env,
+/** The command that installs a program with this computer's own means. */
+export function installs(name, has = (f) => fs.existsSync(f)) {
+  if (process.platform === 'darwin') return 'xcode-select --install';
+  for (const [tool, how] of [['apt-get', 'sudo apt-get install -y'], ['dnf', 'sudo dnf install'], ['pacman', 'sudo pacman -S'], ['zypper', 'sudo zypper install'], ['apk', 'sudo apk add']]) if (['/usr/bin', '/bin', '/sbin'].some((d) => has(`${d}/${tool}`))) return `${how} ${name}`;
+  return `your system's own way to install ${name}`;
+}
+
+/** Whether clang and wasm-ld go together, from what they say about themselves. Blood's release builds hand LLVM's own
+ *  format to the linker, and an older linker can't read what a newer clang wrote. */
+export function judgeLlvm({ clang, ld, targets }) {
+  const c = Number(/clang version (\d+)/.exec(clang)?.[1]), l = Number(/LLD (\d+)/.exec(ld)?.[1]);
+  if (!c) return 'clang doesn\'t say its version';
+  if (!l) return 'wasm-ld doesn\'t say its version';
+  if (l < c) return `wasm-ld is of version ${l} and older than clang, version ${c}, so it can't read what clang writes`;
+  if (!/^\s*wasm32\b/m.test(targets)) return 'this clang can\'t write WebAssembly';
+  return null;
+}
+export function llvmTogether() {
+  const says = (program, arg) => { const r = spawnSync(programOf('llvm', program), [arg], { encoding: 'utf8' }); return `${r.stdout ?? ''}${r.stderr ?? ''}${r.error?.message ?? ''}`; };
+  return judgeLlvm({ clang: says('bin/clang', '--version'), ld: says('bin/wasm-ld', '--version'), targets: says('bin/clang', '--print-targets') });
+}
+
+const MINE = ['BLOOD_JOBS', 'BLOOD_THREADS', 'BLOOD_CACHE_MAX_GB'];
+/** What Blood runs with. HOME stays as it is, because Git finds its login there. Settings for Blood that lie around in
+ *  this shell stay out: another clang or linker among them must not mix with ours. */
+export function bloodEnv({ wasm = false } = {}, from = process.env) {
+  const env = Object.fromEntries(Object.entries(from).filter(([k]) => !k.startsWith('BLOOD_') || MINE.includes(k)));
+  Object.assign(env, {
     BLOOD_HOME: path.join(HOME, 'blood-home'),
-    BLOOD_CACHE_DIR: path.join(CACHE, 'blood'),      // Blood refuses a cache inside a checkout
-    BLOOD_PKG_CACHE: path.join(CACHE, 'packages'),
-    BLOOD_CACHE_MAX_GB: process.env.BLOOD_CACHE_MAX_GB || '2',      // it never tidies up by itself
+    BLOOD_CACHE_DIR: path.join(HOME, `cache/blood-${BLOOD}`),
+    // Not inside the other one: Blood throws old things out there, and a game's fetched packages would go with them.
+    BLOOD_PKG_CACHE: path.join(HOME, `packages/blood-${BLOOD}`),
+    BLOOD_CACHE_MAX_GB: from.BLOOD_CACHE_MAX_GB || '2',      // it never tidies up without a limit
     BLOOD_TOOLCHAIN: 'local',
     BLOOD_CALLS: 'off',
-  };
+  });
   if (wasm) {
-    env.BLOOD_WASM_LD = path.join(folderOf('llvm'), 'bin/wasm-ld');
-    env.BLOOD_CC = path.join(folderOf('llvm'), 'bin/clang');
-    // Blood's SIMD builds for WebAssembly get some 16-bit shifts wrong: github.com/anomalyco/blood/issues/4424
+    env.BLOOD_WASM_LD = programOf('llvm', 'bin/wasm-ld');
+    env.BLOOD_CC = programOf('llvm', 'bin/clang');
+    // Blood's SIMD builds for WebAssembly get some 16-bit shifts wrong: github.com/anomalyco/blood/issues/4424.
+    // Only here: a build for this computer refuses the option.
     env.BLOOD_CPU = '-mno-simd128';
   }
   return env;
@@ -102,16 +177,18 @@ export function bloodEnv({ wasm = false } = {}) {
 
 /** Runs Blood in a folder: { code, out, err }. */
 export function runBlood(args, { cwd, wasm = false } = {}) {
-  for (const part of wasm ? ['blood', 'llvm'] : ['blood']) if (!pins || !there(part)) throw stopped(pins ? `${PARTS[part].name} is not here` : `orc knows no Blood for ${system}`, pins ? 'Run: orc doctor --install' : 'Use Linux on x86-64 or a Mac with Apple silicon.');
-  fs.mkdirSync(path.join(CACHE, 'blood'), { recursive: true });
+  if (!pins) throw stopped(`orc knows no Blood for ${systemName}`, 'Use Linux on x86-64 or a Mac with Apple silicon.', 'system');
+  for (const part of wasm ? ['blood', 'llvm'] : ['blood']) { const w = wrong(part); if (w) throw stopped(`${PARTS[part].name} ${w}`, 'Run: orc doctor --install', part); }
+  const env = bloodEnv({ wasm });
+  fs.mkdirSync(env.BLOOD_CACHE_DIR, { recursive: true });
   return new Promise((done, fail) => {
-    const child = spawn(path.join(folderOf('blood'), 'blood'), args, { cwd, env: bloodEnv({ wasm }), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(programOf('blood'), args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     const parts = { out: [], err: [] };
     child.stdout.on('data', (d) => parts.out.push(d));
     child.stderr.on('data', (d) => parts.err.push(d));
     const end = () => child.kill();
     process.once('exit', end);
-    child.on('error', fail);
+    child.on('error', (e) => { process.off('exit', end); fail(stopped(`Blood can't be started: ${e.code ?? e.message}`, 'Run: orc doctor --install --again', 'blood')); });
     child.on('close', (code, signal) => {
       process.off('exit', end);
       done({ code: code ?? 1, signal, out: Buffer.concat(parts.out).toString(), err: Buffer.concat(parts.err).toString() });

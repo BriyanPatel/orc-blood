@@ -1,27 +1,34 @@
 // A browser without a window that draws in software, so that a picture needs no screen and no graphics card. It is slow
 // and always gives the same picture on the same computer. For looks and errors only, never for speed.
+import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { stopped } from './say.mjs';
+import { PARTS, folderOf, pins, programOf, systemName, wrong } from './tools.mjs';
 
 export const CLI = path.join(import.meta.dirname, '..');
-export const INSTALL = `npm ci --prefix "${CLI}" && "${path.join(CLI, 'node_modules/.bin/playwright-core')}" install chromium-headless-shell`;
 const FLAGS = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--force-color-profile=srgb', '--disable-lcd-text',
   // On Linux the page itself has to be put together in the same software Vulkan. Without this the browser's graphics
   // process dies as soon as a canvas shows what WebGPU drew.
   ...(process.platform === 'linux' ? ['--use-vulkan=swiftshader', '--enable-features=Vulkan', '--use-angle=vulkan', '--disable-vulkan-surface'] : [])];
+const ANEW = 'Run: orc doctor --install --again';
 
-export async function playwright() {
-  try { return await import('playwright-core'); } catch (e) {
-    if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e;
-    throw stopped('Playwright is not here, and without it orc has no eyes', 'Run: orc doctor --install');
-  }
+/** How to get a library that the browser misses, on this computer. */
+export function bringsLibrary(library, has = (f) => fs.existsSync(f)) {
+  if (has('/usr/bin/apt-get')) return `Run: sudo "${process.execPath}" "${path.join(folderOf('playwright'), 'cli.js')}" install-deps chromium-headless-shell`;
+  if (has('/usr/bin/dnf')) return `Run: dnf provides '*/${library}', and then sudo dnf install with the package it names.`;
+  if (has('/usr/bin/pacman')) return `Run: pkgfile ${library} or pacman -F ${library}, and then sudo pacman -S with the package it names.`;
+  return `Install the package of your system that has ${library}.`;
 }
+
 export async function launch() {
-  const { chromium } = await playwright();
-  try { return await chromium.launch({ headless: true, args: FLAGS }); } catch (e) {
-    if (/Executable doesn't exist/.test(e.message)) throw stopped('Playwright has no browser yet', 'Run: orc doctor --install');
+  if (!pins) throw stopped(`orc knows no browser for ${systemName}`, 'Use Linux on x86-64 or a Mac with Apple silicon.', 'system');
+  for (const part of ['playwright', 'browser']) { const w = wrong(part); if (w) throw stopped(`${PARTS[part].name} ${w}`, 'Run: orc doctor --install', part); }
+  let chromium;
+  try { ({ chromium } = await import(pathToFileURL(path.join(folderOf('playwright'), 'index.mjs')).href)); } catch (e) { throw stopped(`Playwright can't be read: ${e.message.split('\n')[0]}`, ANEW, 'playwright'); }
+  try { return await chromium.launch({ executablePath: programOf('browser'), headless: true, args: FLAGS }); } catch (e) {
     const library = /error while loading shared libraries: (\S+?):/.exec(e.message)?.[1];
-    if (library) throw stopped(`the browser doesn't start: this computer has no ${library}`, `Run: sudo "${path.join(CLI, 'node_modules/.bin/playwright-core')}" install-deps chromium-headless-shell`);
-    throw stopped(`the browser doesn't start: ${e.message.split('\n')[0]}`, 'Run: orc doctor');
+    if (library) throw stopped(`the browser doesn't start: this computer has no ${library}`, bringsLibrary(library), 'browser');
+    throw stopped(`the browser doesn't start: ${e.message.split('\n')[0]}`, ANEW, 'browser');
   }
 }
