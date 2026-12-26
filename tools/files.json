@@ -2,5 +2,11 @@
   "THIRD-PARTY-NOTICES.md": {
     "mentions": "the notices themselves, word for word",
     "addresses": ["ian@cygnus.com"]
-  }
+  },
+  "starters/space/assets/cinder.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/giant.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/kestrel.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/lock.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/shale.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/signal.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" }
 }
