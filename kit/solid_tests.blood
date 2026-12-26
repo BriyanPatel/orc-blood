@@ -154,3 +154,69 @@ test "bounds hold every turned corner" {
         }
     }
 }
+test "a ray goes on from where it hit, away from it" {
+    for s in some_solids() {
+        for p in spots(7, 300) {
+            let n = s.nearest(p)
+            if n.far < 0.5 { continue }
+            // to bounce, or along the surface; and back into it
+            assert ray(n.at, n.normal).hits(s).is_none()
+            assert ray_to(n.at, p).hits(s).is_none() && can_see(n.at, p, [s]) && can_see(p, n.at, [s])
+            let .Some(h) = ray(n.at, n.normal.times(-1.0)).hits(s) else { assert false ; continue }
+            assert h.far < 0.001 && h.normal.dot(n.normal) > -0.01
+        }
+        assert !can_see(s.middle, s.middle, [s]) && !can_see(s.middle, s.middle.plus(UP.times(90.0)), [s])
+    }
+}
+test "a ray almost straight down meets a cylinder where it really is" {
+    let c = cylinder(Vec3 {}, 1.0, 2.0)
+    // aimed at its middle from ten thousand kilometres up, two metres to the side; and one that passes it by five metres
+    assert ray_to(vec3(2.0, 10000000.0, 0.0), Vec3 {}).hits(c) is .Some(_)
+    assert ray(vec3(0.0, 10000000.0, 0.0), vec3(0.0000005, -1.0, 0.0)).hits(c).is_none()
+    assert ray(vec3(0.5, 9.0, 0.0), UP.times(-1.0)).hits(c) is .Some(_) && ray(vec3(1.5, 9.0, 0.0), UP.times(-1.0)).hits(c).is_none()
+}
+test "a ray reckons right with huge numbers" {
+    let sun = ball(Vec3 {}, 2.0e19)
+    let .Some(h) = ray(vec3(0.0, 0.0, 1.0e20), AHEAD).hits(sun) else { assert false ; return }
+    assert (h.far / 8.0e19 - 1.0).abs() < 0.0001
+    assert ray(vec3(5.0e19, 0.0, 1.0e20), AHEAD).hits(sun).is_none()
+    for s in [block(Vec3 {}, vec3(2.0, 2.0, 2.0)), ball(Vec3 {}, 1.0), cylinder(Vec3 {}, 1.0, 2.0)] {
+        let .Some(far) = ray(vec3(0.0, 0.0, 2.0e30), AHEAD).hits(s) else { assert false ; continue }
+        assert (far.far / 2.0e30 - 1.0).abs() < 0.0001
+    }
+    assert (vec3(3.0e25, 0.0, 4.0e25).length() / 5.0e25 - 1.0).abs() < 0.0001 && near3(vec3(0.0, 2.0e30, 0.0).unit(), UP)
+}
+test "just off an edge, the nearest spot is still on the solid" {
+    let b = block(Vec3 {}, vec3(2.0, 2.0, 2.0)).nearest(vec3(1.000005, 1.000005, 0.0))
+    assert b.at.x <= 1.0 && b.at.y <= 1.0
+    let c = cylinder(Vec3 {}, 1.0, 2.0).nearest(vec3(1.000005, 1.000005, 0.0))
+    assert c.at.x <= 1.0 && c.at.y <= 1.0
+}
+test "a length below 0 is none, also for walls" {
+    for w in walls(10.0, 10.0, -2.0, 0.3) { let (lo, hi) = w.bounds() ; assert lo.y == 0.0 && hi.y == 0.0 }
+    let (lo, hi) = room(-4.0, 6.0, 2.0, 0.5)[1].bounds()
+    assert near(lo.x, 0.0) && near(hi.x, 0.5)
+}
+test "what is nowhere touches nothing" {
+    let real = [ball(Vec3 {}, 1.0), block(Vec3 {}, vec3(2.0, 2.0, 2.0)), cylinder(Vec3 {}, 1.0, 2.0)]
+    for bad in [vec3(std.f32.NAN, 0.0, 0.0), vec3(0.0, std.f32.NAN, 0.0), vec3(0.0, 0.0, std.f32.NAN), vec3(std.f32.NAN, std.f32.NAN, std.f32.NAN)] {
+        for a in real {
+            assert !a.holds(bad) && a.push_out(bad, 0.5).is_none()
+            for b in real { assert !a.touches(b.moved_to(bad)) && !b.moved_to(bad).touches(a) }
+            let z = zone(a)
+            for b in real { assert z.look(1, b.moved_to(bad)) == .Outside }
+        }
+    }
+    for size in [ball(Vec3 {}, std.f32.NAN), block(Vec3 {}, vec3(std.f32.NAN, 2.0, 2.0)), cylinder(Vec3 {}, std.f32.NAN, 2.0), cylinder(Vec3 {}, 1.0, std.f32.NAN)] {
+        for a in real { assert !a.touches(size) && !size.touches(a) }
+    }
+}
+test "a ray from nowhere hits nothing" {
+    let real = [ball(Vec3 {}, 1.0), block(Vec3 {}, vec3(2.0, 2.0, 2.0)), cylinder(Vec3 {}, 1.0, 2.0)]
+    for bad in [std.f32.NAN, std.f32.INFINITY, -std.f32.INFINITY] {
+        for r in [ray(vec3(bad, 0.0, 0.0), AHEAD), ray(vec3(0.0, bad, 5.0), AHEAD), ray(vec3(0.0, 0.0, bad), AHEAD), Ray { from: vec3(0.0, 0.0, 5.0), way: vec3(0.0, bad, -1.0) }] {
+            assert r.first(real, 100.0).is_none() && r.first_ball(0.2, real, 100.0).is_none()
+            assert r.hits_triangle(vec3(-1.0, -1.0, 0.0), vec3(1.0, -1.0, 0.0), UP).is_none()
+        }
+    }
+}

@@ -31,7 +31,11 @@ pub fn Vec3.dot(a: Vec3, b: Vec3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
 pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
     Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
 }
-pub fn Vec3.length(a: Vec3) -> f32 { a.dot(a).sqrt() }
+pub fn Vec3.length(a: Vec3) -> f32 {
+    let l = a.dot(a).sqrt()
+    // the squares of something huge don't fit, the length still does
+    if l == std.f32.INFINITY && a.is_finite() { a.times(1.0e-20).length() * 1.0e20 } else { l }
+}
 pub fn Vec3.far_from(a: Vec3, b: Vec3) -> f32 { a.minus(b).length() }
 /// The same direction, one metre long. Nothing (all 0) for something too short to have a direction.
 pub fn Vec3.unit(a: Vec3) -> Vec3 { a.unit_or(Vec3 {}) }
