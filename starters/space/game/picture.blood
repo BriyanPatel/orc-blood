@@ -1,66 +1,84 @@
 namespace game
 
-/// Four facets on top, four below. +y faces up, the long point faces -z.
-fn dart() -> kit.Mesh {
-    let m = kit.Mesh.new()
-    let rim = [kit.AHEAD, kit.RIGHT.times(-0.5), kit.vec3(0.0, 0.0, 0.35), kit.RIGHT.times(0.5)]
-    for i in 0..4u64 {
-        let (a, b) = (rim[i], rim[(i + 1) % 4])
-        m.triangle(kit.UP.times(0.5), a, b)
-        m.triangle(kit.UP.times(-0.5), b, a)
+fn race(mut p: kit.Picture, g: Play) {
+    let f = g.flight
+    let at = if f.over() { f.at } else { g.before.mix(f.at, p.between) }
+    // Time starts over on R, even though the host counts every step.
+    let tick = ((f.ticks + g.finish).to_f32() - 1.0 + p.between).max(0.0)
+    p.time = tick * kit.STEP
+    let age = (tick - (f.passed() * INTERVAL).to_f32()).max(0.0) * kit.STEP
+    let hit = f.passed() > 0 && !f.hit(f.passed() - 1)
+    let kick = if f.passed() > 0 { (1.0 - age * 3.2).max(0.0) } else { 0.0 }
+    let shake = if hit { kick * (age * 92.0).cos() * 0.094 } else { 0.0 }
+    let eye = kit.vec3(shake, 1.79 - shake, 4.65 + kick * 0.22)
+    p.camera = kit.camera(at.plus(eye), at.plus(kit.vec3(0.0, 0.0, -5.8)), 51.0 + kick * 2.0)
+    sky(mut p, g, at)
+    for k in 0..GATES {
+        let target = gate(k)
+        if target.z > at.z + 6.0 { continue }
+        let next = k == f.passed()
+        let light = if !next { 0x718DDDu32 } else if aligned(at, target) { 0x47FFDF } else { 0xFFAE27 }
+        let turn = kit.turn_about(kit.AHEAD, 0.34 * p.time + k.to_f32() * 0.6)
+        if target.z > at.z - (if g.detail > 0 { 44.0 } else { 29.0 }) {
+            p.add(kit.Thing { shape: .Model(1), at: target, turn })
+        }
+        p.add(kit.Thing { shape: .Model(2), at: target, turn, color: kit.rgb(light),
+            glow: if next { 1.24 } else { -0.87 }, casts: false })
     }
-    m
+    ship(mut p, g, at)
+    if f.passed() > 0 && age < 1.0 {
+        let color = if hit { kit.rgb(0xFF531A) } else { kit.rgb(0x53FFF1) }
+        p.burst(g.seed, "wake", at, age + 0.09, kit.Burst { color, falls: 0.0, speed: 6.5,
+            count: if g.detail == 0 { 32 } else { 72 }, bright: 6.0, size: 0.047 })
+        p.lamp(at.plus(kit.UP), color, 3.0, kick * 3.0)
+    }
 }
 
-fn ship(mut p: kit.Picture, at: kit.Vec3, speed: kit.Vec3) {
-    let bank = kit.turn_about(kit.AHEAD, speed.x * 0.075).then(kit.turn_about(kit.RIGHT, speed.y * 0.04))
-    let white = kit.rgb(0xE2F3FF)
-    let ember = kit.rgb(0xFF6536)
-    p.add(kit.Thing { shape: .Own(0), at, turn: bank, size: kit.vec3(2.0 * HALF_SPAN, 0.29, 1.35), color: white })
-    p.add(kit.Thing { shape: .Own(0), at: at.plus(bank.apply(kit.UP.times(0.12))), turn: bank,
-        size: kit.vec3(0.51, 0.43, 0.86), color: kit.rgb(0x3965A5) })
-    for side in [-1.0f32, 1.0] {
-        let pod = at.plus(bank.apply(kit.vec3(side * 0.76, 0.0, 0.12)))
-        p.add(kit.Thing { shape: .Own(0), at: pod, turn: bank, size: kit.vec3(0.39, 0.42, 1.05), color: ember })
-        let fin = at.plus(bank.apply(kit.vec3(side * 1.14, 0.09, 0.0)))
-        p.add(kit.Thing { shape: .Own(0), at: fin, turn: bank, size: kit.vec3(0.09, 0.42, 0.32), color: ember })
-        p.add(kit.Thing { shape: .Ball, at: pod.plus(bank.apply(kit.vec3(0.0, 0.0, 0.56))),
-            size: kit.vec3(0.12, 0.12, 0.71), turn: bank, color: kit.rgb(0x9EFFFF), glow: 1.0 })
-    }
-}
-
-/// A lit inner rim changes colour when holding this position will score.
-fn ring(mut p: kit.Picture, at: kit.Vec3, next: bool, lined_up: bool) {
-    let light = if !next { 0x7B7BDEu32 } else if lined_up { 0x60FFDE } else { 0xFFC653 }
-    for k in 0..16u32 {
-        let turn = kit.turn_about(kit.AHEAD, std.f32.TAU * k.to_f32() / 16.0)
-        let out = turn.apply(kit.UP)
-        p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING + 0.31)), turn,
-            size: kit.vec3(1.04, 0.41, 0.52), color: kit.rgb(0x55528A) })
-        p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING + 0.07)), turn,
-            size: kit.vec3(0.96, 0.14, 0.59), color: kit.rgb(light), glow: 1.0 })
-        if next && k % 4 == 0 {
-            p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING + 0.48)), turn,
-                size: kit.vec3(0.25, 0.56, 0.64), color: kit.rgb(light), glow: 1.0 })
+fn ship(mut p: kit.Picture, g: Play, at: kit.Vec3) {
+    let speed = g.flight.velocity
+    let bank = kit.turn_about(kit.AHEAD, speed.x * 0.073).then(kit.turn_about(kit.RIGHT, speed.y * 0.038))
+    p.add(kit.Thing { shape: .Model(0), at, turn: bank, glow: 2.0 })
+    let ice = kit.rgb(0x3DDEFF)
+    for s in [-1.0f32, 1.0] {
+        let nozzle = at.plus(bank.apply(kit.vec3(s * 0.46, 0.05, 0.75)))
+        let wake = kit.vec3(0.08 * s, -0.05, 1.0).minus(speed.times(0.055))
+        let jet = wake.times(0.49 + 0.04 * (p.time * 55.0).sin())
+        p.trail([nozzle, nozzle.plus(jet), nozzle.plus(jet.times(2.9))], 0.21, ice, 5.2)
+        p.lamp(nozzle.plus(jet), ice, 1.15, 1.9)
+        if g.detail > 0 {
+            p.stream(g.seed, if s < 0.0 { "port" } else { "starboard" }, nozzle, kit.Burst {
+                count: 21, size: 0.033, color: ice, falls: 0.0, speed: 13.0, bright: 5.0, way: wake, spread: 0.17, life: 0.24 })
         }
     }
 }
 
-fn sky(mut p: kit.Picture, seed: u64, behind: f32) {
-    p.sky = kit.rgb(0x080C2C)
-    p.horizon = kit.rgb(0x352563)
-    p.stars = 0.95
-    p.shade = 0.35
-    p.sun_color = kit.rgb(0xFFE2CA)
-    let r = kit.dice(seed, "drift")
-    // Recycle only behind the chase camera.
-    for _ in 0..110u32 {
-        let a = r.range_f32(0.0, std.f32.TAU)
-        let d = r.range_f32(8.0, 20.0)
-        let at = kit.vec3(d * a.cos(), d * a.sin(), behind - std.f32.rem_euclid(behind + r.range_f32(0.0, 63.0), 63.0))
-        let scale = r.range_f32(0.25, 2.2)
-        p.add(kit.Thing { shape: .Own(0), at, size: kit.vec3(scale, scale, scale),
-            turn: kit.turn_about(kit.AHEAD, a).then(kit.turn_about(kit.UP, r.range_f32(0.0, std.f32.TAU))),
-            color: kit.rgb(0x8375CD) })
+fn sky(mut p: kit.Picture, g: Play, at: kit.Vec3) {
+    p.sky = kit.rgb(0x03051B)
+    p.horizon = kit.rgb(0x111436)
+    p.sun = kit.vec3(0.86, 0.60, 0.22)
+    p.sun_color = kit.rgb(0xFFE7CB)
+    p.stars = 1.0
+    p.shade = 0.3
+    p.nebula = 0.91
+    p.nebula_color = kit.rgb(0x506ACD)
+    let tilt = kit.turn_about(kit.RIGHT, 0.21).then(kit.turn_about(kit.AHEAD, -0.34))
+    p.add(kit.Thing { shape: .Model(5), at: kit.vec3(-286.0, -9.0, -555.0), turn: tilt,
+        size: kit.vec3(124.0, 124.0, 124.0), glow: -0.965, casts: false })
+    let r = kit.dice(g.seed, "belt")
+    let count = if g.detail == 0 { 76u32 } else { 154u32 }
+    for k in 0..count {
+        let lane = if k % 2 == 0 { 1.0f32 } else { -1.0f32 }
+        let x = lane * r.range_f32(9.0, 37.0)
+        let y = r.range_f32(-16.0, 11.0) + 0.19 * x
+        let behind = at.z + 14.0
+        let z = behind - std.f32.rem_euclid(behind + r.range_f32(0.0, 105.0), 105.0)
+        let radius = r.range_f32(0.17, 1.19) * (x.abs() * 0.1).min(2.9)
+        let angle = r.range_f32(0.0, std.f32.TAU)
+        let turn = kit.turn_about(kit.UP, angle + p.time * 0.07).then(kit.turn_about(kit.RIGHT, angle * 3.0))
+        let far = ((at.z - z) / 100.0).clamp(0.0, 1.0)
+        p.add(kit.Thing { shape: .Model(if k % 3 == 0 { 3 } else { 4 }), at: kit.vec3(x, y, z),
+            turn, size: kit.vec3(radius, radius, radius), casts: false,
+            color: kit.rgb(0x887B96).mix(kit.rgb(0x4357A5), far) })
     }
+    p.motes(g.seed, "ice", at, kit.vec3(21.0, 13.0, 29.0), 84, kit.rgb(0x97CBFF), 1.6)
 }

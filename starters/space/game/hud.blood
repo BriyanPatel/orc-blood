@@ -1,38 +1,48 @@
 namespace game
 
 fn hud(mut w: kit.Words, f: Flight) {
-    let white = kit.rgb(0xFFFFFF)
-    let mint = kit.rgb(0x60FFDE)
-    let red = kit.rgb(0xFF796A)
-    let ink = kit.rgb(0x070D27).faded(0.92)
-    w.box(.TopLeft, 4.0, 4.0, 0.7, 4.0, 0.2, mint)
-    w.text(.TopLeft, 6.0, 4.0, 4.5, white, "SLIPSTREAM")
-    for k in 0..GATES {
-        let color = if k >= f.passed() { white.faded(0.35) } else if f.hit(k) { mint } else { red }
-        w.box(.TopLeft, 4.0 + k.to_f32() * 3.4, 10.0, 2.8, 0.75, 0.2, color)
-    }
-    w.text(.TopRight, 4.0, 4.0, 4.5, mint, "${f.score} / $GATES   GATES")
-    w.text(.TopRight, 4.0, 10.0, 4.0, white, "${f.misses()} / $MAX_MISSES   MISSES")
+    let white = kit.rgb(0xF5FAFF)
+    let ice = kit.rgb(0x65FCEA)
+    let amber = kit.rgb(0xFFCA61)
+    let red = kit.rgb(0xFF7057)
+    let ink = kit.rgb(0x071126).faded(0.82)
     if f.over() {
         let won = f.score >= NEED
-        w.box(.Middle, 0.0, -6.0, 65.0, 22.0, 2.0, ink)
-        w.text(.Middle, 0.0, -9.0, 6.0, if won { mint } else { red }, if won { "Course clear" } else { "$MAX_MISSES misses" })
-        w.text(.Middle, 0.0, -1.0, 4.0, white, "R   /   Fly again")
+        let color = if won { ice } else { red }
+        w.box(.Top, 0.0, 7.0, 82.0, 29.0, 0.7, ink)
+        w.box(.Top, 0.0, 7.0, 82.0, 0.5, 0.1, color)
+        w.text(.Top, 0.0, 10.5, 4.0, color, "S L I P S T R E A M    /    ${f.score} OF $GATES")
+        w.text(.Top, 0.0, 16.0, 8.0, white, if won { "Course clear" } else { "$MAX_MISSES misses" })
+        w.text(.Top, 0.0, 28.0, 4.0, color, "R    /    FLY AGAIN")
         return
     }
     let target = gate(f.passed())
     let d = target.minus(f.at)
     let ready = aligned(f.at, target)
     let cue = if ready { "ON COURSE" } else if d.x.abs() > d.y.abs() {
-        if d.x > 0.0 { "RIGHT" } else { "LEFT" }
+        if d.x > 0.0 { "RIGHT  ›" } else { "‹  LEFT" }
     } else if d.y > 0.0 { "UP" } else { "DOWN" }
-    let light = if ready { mint } else { kit.rgb(0xFFC653) }
-    w.text(.Top, 0.0, 4.0, 4.2, light, cue)
-    w.bar(.Top, 0.0, 9.0, 19.0, 0.8, 1.0 + d.z / SPACING, light)
-    if f.passed() > 0 && f.ticks % INTERVAL < 30 {
-        let hit = f.hit(f.passed() - 1)
-        w.text(.Top, 0.0, 13.0, 4.5, if hit { mint } else { red }, if hit { "+1" } else { "MISS" })
+    let light = if ready { ice } else { amber }
+    w.box(.TopLeft, 3.0, 3.0, 30.0, 10.5, 0.6, ink)
+    w.text(.TopLeft, 5.0, 4.5, 4.2, white, "${f.score} / $GATES   GATES")
+    for k in 0..GATES {
+        let color = if k >= f.passed() { white.faded(0.3) } else if f.hit(k) { ice } else { red }
+        w.box(.TopLeft, 5.0 + k.to_f32() * 3.3, 10.0, 2.8, 1.0, 0.2, color)
     }
-    w.box(.Bottom, 0.0, 2.0, 94.0, 8.0, 1.5, ink)
-    w.text(.Bottom, 0.0, 4.0, 4.0, white, "WASD / arrows    Clear $NEED of $GATES    R reset")
+    w.box(.TopRight, 3.0, 3.0, 30.0, 10.5, 0.6, ink)
+    w.text(.TopRight, 5.0, 4.5, 4.2, white, "${f.misses()} / $MAX_MISSES   MISSES")
+    for k in 0..MAX_MISSES {
+        w.box(.TopRight, 5.0 + k.to_f32() * 9.0, 10.0, 8.0, 1.0, 0.2, if k < f.misses() { red } else { white.faded(0.3) })
+    }
+    w.text(.Top, 0.0, 4.5, 4.5, light, cue)
+    w.bar(.Top, 0.0, 10.0, 22.0, 1.0, 1.0 + d.z / SPACING, light)
+    if f.ticks < 75 {
+        if f.ticks < 18 {
+            w.text(.Bottom, 0.0, 9.0, 5.5, white, "S L I P S T R E A M")
+        }
+        w.text(.Bottom, 0.0, 3.0, 4.0, ice, "WASD / arrows    Clear $NEED of $GATES    R reset")
+    } else if f.passed() > 0 && f.ticks % INTERVAL < 36 {
+        let hit = f.hit(f.passed() - 1)
+        w.text(.Bottom, 0.0, 5.0, 5.0, if hit { ice } else { red }, if hit { "+1   GATE" } else { "MISS" })
+    }
 }
