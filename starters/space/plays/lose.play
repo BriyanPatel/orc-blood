@@ -5,7 +5,7 @@ expect state = lost
 expect misses = 3
 wait 60
 expect state = lost
-tap restart
+hold restart 1
 expect state = playing
 expect score = 0
 expect passed = 0

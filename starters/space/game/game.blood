@@ -7,6 +7,7 @@ const DOWN: u32 = 3
 const RESTART: u32 = 4
 
 pub struct Play {
+    // Keep the course fixed for practice. The seed scatters the rocks.
     seed: u64
     flight: Flight = Flight {}
     before: kit.Vec3 = kit.Vec3 {}
@@ -27,7 +28,7 @@ impl kit.Game for Play {
 
     fn step(mut g: Self, i: kit.Input) {
         if i.pressed(RESTART) {
-            g = Play { seed: g.seed }
+            g = Play.start(g.seed, 0)
             return
         }
         g.before = g.flight.at
@@ -56,12 +57,12 @@ impl kit.Game for Play {
     }
 
     fn draw(g: Self, mut p: kit.Picture) {
-        let at = g.before.mix(g.flight.at, p.between)
+        let at = if g.flight.over() { g.flight.at } else { g.before.mix(g.flight.at, p.between) }
         p.camera = kit.camera(at.plus(kit.vec3(0.0, 1.65, 4.7)), at.plus(kit.vec3(0.0, 0.0, -6.0)), 53.0)
-        sky(mut p, g.seed, at.z)
-        for k in g.flight.passed()..GATES {
+        sky(mut p, g.seed, at.z + 8.0)
+        for k in 0..GATES {
             let target = gate(k)
-            if at.z - target.z > 48.0 { break }
+            if target.z > at.z + 6.0 { continue }
             ring(mut p, target, k == g.flight.passed(), aligned(at, target))
         }
         ship(mut p, at, g.flight.velocity)

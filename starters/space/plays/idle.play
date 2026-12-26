@@ -1,0 +1,8 @@
+# The race starts on the first step, even with no input.
+seed 7
+wait 60
+expect ship.z = -7.5
+wait 300
+expect state = lost
+expect score = 0
+expect misses = 3

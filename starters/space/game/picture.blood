@@ -16,7 +16,7 @@ fn ship(mut p: kit.Picture, at: kit.Vec3, speed: kit.Vec3) {
     let bank = kit.turn_about(kit.AHEAD, speed.x * 0.075).then(kit.turn_about(kit.RIGHT, speed.y * 0.04))
     let white = kit.rgb(0xE2F3FF)
     let ember = kit.rgb(0xFF6536)
-    p.add(kit.Thing { shape: .Own(0), at, turn: bank, size: kit.vec3(2.4, 0.29, 1.35), color: white })
+    p.add(kit.Thing { shape: .Own(0), at, turn: bank, size: kit.vec3(2.0 * HALF_SPAN, 0.29, 1.35), color: white })
     p.add(kit.Thing { shape: .Own(0), at: at.plus(bank.apply(kit.UP.times(0.12))), turn: bank,
         size: kit.vec3(0.51, 0.43, 0.86), color: kit.rgb(0x3965A5) })
     for side in [-1.0f32, 1.0] {
@@ -35,30 +35,32 @@ fn ring(mut p: kit.Picture, at: kit.Vec3, next: bool, lined_up: bool) {
     for k in 0..16u32 {
         let turn = kit.turn_about(kit.AHEAD, std.f32.TAU * k.to_f32() / 16.0)
         let out = turn.apply(kit.UP)
-        p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING + 0.24)), turn,
-            size: kit.vec3(0.71, 0.41, 0.52), color: kit.rgb(0x55528A) })
-        p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING)), turn,
-            size: kit.vec3(0.63, 0.14, 0.59), color: kit.rgb(light), glow: 1.0 })
+        p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING + 0.31)), turn,
+            size: kit.vec3(1.04, 0.41, 0.52), color: kit.rgb(0x55528A) })
+        p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING + 0.07)), turn,
+            size: kit.vec3(0.96, 0.14, 0.59), color: kit.rgb(light), glow: 1.0 })
         if next && k % 4 == 0 {
-            p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING + 0.41)), turn,
+            p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING + 0.48)), turn,
                 size: kit.vec3(0.25, 0.56, 0.64), color: kit.rgb(light), glow: 1.0 })
         }
     }
 }
 
-fn sky(mut p: kit.Picture, seed: u64, z: f32) {
+fn sky(mut p: kit.Picture, seed: u64, behind: f32) {
     p.sky = kit.rgb(0x080C2C)
     p.horizon = kit.rgb(0x352563)
     p.stars = 0.95
     p.shade = 0.35
     p.sun_color = kit.rgb(0xFFE2CA)
     let r = kit.dice(seed, "drift")
+    // Recycle only behind the chase camera.
     for _ in 0..110u32 {
         let a = r.range_f32(0.0, std.f32.TAU)
         let d = r.range_f32(8.0, 20.0)
-        let at = kit.vec3(d * a.cos(), d * a.sin(), z - std.f32.rem_euclid(z + r.range_f32(0.0, 55.0), 55.0))
+        let at = kit.vec3(d * a.cos(), d * a.sin(), behind - std.f32.rem_euclid(behind + r.range_f32(0.0, 63.0), 63.0))
         let scale = r.range_f32(0.25, 2.2)
         p.add(kit.Thing { shape: .Own(0), at, size: kit.vec3(scale, scale, scale),
-            turn: kit.turn_about(kit.AHEAD, a), color: kit.rgb(0x8375CD) })
+            turn: kit.turn_about(kit.AHEAD, a).then(kit.turn_about(kit.UP, r.range_f32(0.0, std.f32.TAU))),
+            color: kit.rgb(0x8375CD) })
     }
 }

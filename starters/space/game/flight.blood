@@ -4,7 +4,10 @@ namespace game
 const GATES: u32 = 8
 const NEED: u32 = 6
 const INTERVAL: u32 = 120
-const OPENING: f32 = 1.65
+const SPACING: f32 = 15.0
+const MAX_MISSES: u32 = GATES - NEED + 1
+const OPENING: f32 = 2.45
+const HALF_SPAN: f32 = 1.2
 
 fn gate(index: u32) -> kit.Vec3 {
     let course: [(f32, f32); 8] = [
@@ -12,7 +15,7 @@ fn gate(index: u32) -> kit.Vec3 {
         (0.0, -2.0), (-2.5, 0.5), (1.5, 0.5), (1.5, -2.0),
     ]
     let (x, y) = course[index.to_u64()]
-    kit.vec3(x, y, -15.0 * (index + 1).to_f32())
+    kit.vec3(x, y, -SPACING * (index + 1).to_f32())
 }
 
 @derive(Copy)
@@ -21,28 +24,32 @@ struct Flight {
     velocity: kit.Vec3 = kit.Vec3 {}
     ticks: u32 = 0
     score: u32 = 0
-    hit: bool = false
+    hits: u32 = 0
 }
 
 fn Flight.passed(f: Flight) -> u32 { f.ticks / INTERVAL }
 fn Flight.misses(f: Flight) -> u32 { f.passed() - f.score }
-fn Flight.over(f: Flight) -> bool { f.misses() > GATES - NEED || f.passed() == GATES }
+fn Flight.over(f: Flight) -> bool { f.misses() >= MAX_MISSES || f.passed() == GATES }
 
-/// Both the guidance light and the scoring use the ship's centre at the crossing.
+fn Flight.hit(f: Flight, k: u32) -> bool { f.hits >> k & 1 == 1 }
+
+/// Leave a wing's length inside the inner edge, even when banked.
 fn aligned(at: kit.Vec3, target: kit.Vec3) -> bool {
-    kit.ball(target, OPENING).holds(kit.vec3(at.x, at.y, target.z))
+    kit.ball(target, OPENING - HALF_SPAN).holds(kit.vec3(at.x, at.y, target.z))
 }
 
 fn Flight.fly(mut f: Flight, right: f32, up: f32) {
     if f.over() { return }
     let wish = kit.vec3(right, up, 0.0).at_most(1.0)
-    if f.ticks == 0 && wish.length() == 0.0 { return }
     f.velocity = f.velocity.towards(wish.times(6.0), 54.0 * kit.STEP)
     let next = f.at.plus(f.velocity.times(kit.STEP))
     f.ticks += 1
-    f.at = kit.vec3(next.x.clamp(-4.5, 4.5), next.y.clamp(-3.2, 3.2), -f.ticks.to_f32() * 0.125)
+    f.at = kit.vec3(next.x.clamp(-4.5, 4.5), next.y.clamp(-3.2, 3.2), -f.ticks.to_f32() * SPACING / INTERVAL.to_f32())
     if f.ticks % INTERVAL == 0 {
-        f.hit = aligned(f.at, gate(f.passed() - 1))
-        if f.hit { f.score += 1 }
+        let k = f.passed() - 1
+        if aligned(f.at, gate(k)) {
+            f.hits |= 1 << k
+            f.score += 1
+        }
     }
 }

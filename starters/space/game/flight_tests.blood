@@ -1,9 +1,16 @@
 namespace game
 
-test "the opening includes its rim, and two misses still allow a win" {
+test "the first flight draws before any gate is scored" {
+    let r = kit.run<Play>(7, 0)
+    r.step(kit.Moves {})
+    assert r.game.flight.at.z < 0.0
+    assert r.picture(1.0).things.len() > 0
+}
+
+test "the wings must fit, and two misses still allow a win" {
     let last = gate(GATES - 1)
-    assert aligned(last.plus(kit.UP.times(OPENING)), last)
-    assert !aligned(last.plus(kit.UP.times(OPENING + 0.01)), last)
+    assert aligned(last.plus(kit.UP.times(OPENING - HALF_SPAN)), last)
+    assert !aligned(last.plus(kit.UP.times(OPENING - HALF_SPAN + 0.01)), last)
     let f = Flight { at: last, ticks: GATES * INTERVAL - 1, score: NEED - 1 }
     assert !f.over()
     f.fly(0.0, 0.0)
