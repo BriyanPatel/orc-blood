@@ -1,0 +1,85 @@
+/// Corners, folds and the ground under things get less light from everywhere. It reads the depth and the normals of a pass before
+/// your light, and gives a picture of half the size: 1 where a point sees all of the sky, less where its neighbours hide some.
+///
+///     let o = lens.Occlusion.new(940, mut c)                    // 16 object numbers from 940 on are its own
+///     // whenever the size changes:
+///     o.let_go(mut c)                                           // before you free your own depth and normals
+///     o.fit(depth, normals, width, height, mut c)               // before you make a group with o.picture() in it
+///     // each picture, after the pass with depth and normals and before the one with the light:
+///     o.draw(lens.View { right, up, ahead }, mut c)
+///
+/// In your light: `occlusion = textureSampleLevel(sky_seen, smooth_sampler, pixel / size, 0.0).r`, for the light from everywhere
+/// only; the sun has its shadows. `depth` is Depth32, reversed (near / distance). `normals` is Rgba16Float with
+/// `pack_normal(n)` of `lens.NORMAL_WGSL` in its last two channels, in the axes of the world. Both are SAMPLED.
+namespace lens
+
+/// The camera: to the picture's right and upper edge and to its middle, one metre ahead.
+@derive(Copy)
+pub struct View {
+    pub right: render.Vec3
+    pub up: render.Vec3
+    pub ahead: render.Vec3
+    pub near: f32 = 0.1
+    /// Leave it at 0, and the fine grain stands still. Only for a painter that averages many pictures: their number, for another grain in
+    /// each.
+    pub number: u32 = 0
+    /// How far around a point something hides sky from it, metres. About a person's size.
+    pub reach: f32 = 1.6
+    /// How far the picture is shifted, in clip space, for whoever averages many.
+    pub jitter: [f32; 2] = [0.0, 0.0]
+}
+
+@derive(Copy)
+pub struct Occlusion { first: u32, width: u32 = 0, height: u32 = 0 }
+
+priv const VIEW_BYTES: u64 = 80
+
+pub fn Occlusion.new(first: u32, mut c: render.Commands) -> Occlusion {
+    c.buffer(first, VIEW_BYTES, render.UNIFORM)
+    c.layout(first + 1, [.Uniform])
+    c.group(first + 2, first + 1, [(.Uniform, first)])
+    c.layout(first + 3, [.DepthTexture, .Texture])
+    for (i, code) in [(0u32, OCCLUSION_WGSL), (1u32, OCCLUSION_BLUR_WGSL)] {
+        c.shader(first + 4 + i, code)
+        c.pipeline(first + 6 + i, render.Pipeline { shader: first + 4 + i, layouts: [first + 1, first + 3], targets: [.R8] })
+    }
+    Occlusion { first }
+}
+/// The finished picture, R8, once it has been fitted.
+pub fn Occlusion.picture(o: Occlusion) -> u32 { o.first + 9 }
+
+/// Frees what depends on the size.
+pub fn Occlusion.let_go(mut o: Occlusion, mut c: render.Commands) {
+    if o.width == 0 { return }
+    for i in [10u32, 11, 8, 9] { c.free(o.first + i) }
+    o.width = 0
+}
+/// For your depth and normals of this size.
+pub fn Occlusion.fit(mut o: Occlusion, depth: u32, normals: u32, width: u32, height: u32, mut c: render.Commands) {
+    o.let_go(mut c)
+    if width == 0 || height == 0 { return }
+    let (w, h) = (std.num.max(width / 2, 1), std.num.max(height / 2, 1))
+    for i in 8..10u32 { c.texture(o.first + i, w, h, 1, 1, .R8, render.TARGET | render.SAMPLED) }
+    c.group(o.first + 10, o.first + 3, [(.DepthTexture, depth), (.Texture, normals)])
+    c.group(o.first + 11, o.first + 3, [(.DepthTexture, depth), (.Texture, o.first + 8)])
+    o.width = width
+    o.height = height
+}
+pub fn Occlusion.draw(o: Occlusion, v: View, mut c: render.Commands) {
+    if o.width == 0 { return }
+    let b = std.bytes.Bytes.with_capacity(VIEW_BYTES)
+    render.push4(mut b, v.right, 0.0)
+    render.push4(mut b, v.up, 0.0)
+    render.push4(mut b, v.ahead, 0.0)
+    render.push4(mut b, render.vec3(v.jitter[0], v.jitter[1], (v.number % 4096).to_f32()), 0.0)
+    render.push4(mut b, render.vec3(o.width.to_f32(), o.height.to_f32(), v.near), v.reach)
+    c.write_buffer(o.first, 0, b.view_of())
+    for i in 0..2u32 {
+        c.pass(3, [render.ColorTarget { texture: o.first + 8 + i, clear: .Some([1.0, 0.0, 0.0, 1.0]) }], .None)
+        c.use_pipeline(o.first + 6 + i)
+        c.use_group(0, o.first + 2)
+        c.use_group(1, o.first + 10 + i)
+        c.draw(3, 1, 0, 0)
+        c.end_pass()
+    }
+}

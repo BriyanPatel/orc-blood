@@ -1,0 +1,39 @@
+namespace lens
+
+/// The codes of all commands in a stream, and the object each begins with.
+priv fn codes(b: [u8]) -> Vec<(u32, u32)> {
+    let r = std.bytes.Reader.new(b)
+    let out: Vec<(u32, u32)> = []
+    while r.u32_le() is .Some(code) {
+        let words = r.u32_le() ?? 0
+        let first: u32 = if words > 0 { r.u32_le() ?? 0 } else { 0 }
+        for _ in 1..words { let _ = r.u32_le() }
+        out.push((code, first))
+    }
+    out
+}
+
+test "nothing is made twice or freed twice, whatever size comes" {
+    let c = render.Commands.new()
+    let o = Occlusion.new(940, mut c)
+    let there: Vec<u32> = []
+    o.draw(View { right: render.vec3(1.0, 0.0, 0.0), up: render.vec3(0.0, 1.0, 0.0), ahead: render.vec3(0.0, 0.0, -1.0), number: 1 }, mut c)
+    for (w, h) in [(1280u32, 720u32), (1u32, 1u32), (0u32, 5u32), (640u32, 360u32), (640u32, 361u32)] {
+        o.fit(7, 8, w, h, mut c)
+        o.draw(View { right: render.vec3(1.0, 0.0, 0.0), up: render.vec3(0.0, 1.0, 0.0), ahead: render.vec3(0.0, 0.0, -1.0), number: 1 }, mut c)
+    }
+    o.let_go(mut c)
+    o.let_go(mut c)
+    for (code, id) in codes(c.bytes()) {
+        if code == 2 {
+            let at = there.view_of().find_index { x => x == id }
+            assert at.is_some()
+            if at is .Some(i) { let _ = there.remove(i) catch { _ => 0 } }
+        } else if code == 1 || code == 4 || (code >= 7 && code <= 11) {
+            assert id >= 940 && id < 956 && there.view_of().find_index({ x => x == id }).is_none()
+            there.push(id)
+        }
+    }
+    // what doesn't depend on the size stays
+    assert there.len() == 8
+}
