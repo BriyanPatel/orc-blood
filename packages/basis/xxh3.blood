@@ -124,7 +124,7 @@ pub fn xxh3(d: [u8]) -> u64 {
     if n <= 16 { xxh3_short(d) } else if n <= 240 { xxh3_mid(d) } else { xxh3_long(d) }
 }
 
-/// Sixteen lower-case hex digits, as the fixtures write hashes.
+/// Sixteen lower-case hex digits.
 pub fn hex16(v: u64) -> str {
     let digits: str = "0123456789abcdef"
     let out = std.bytes.Bytes.with_capacity(16)

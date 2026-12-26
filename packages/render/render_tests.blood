@@ -1,0 +1,57 @@
+namespace render
+
+priv fn close(a: f32, b: f32) -> bool { (a - b).abs() < 0.0001 }
+priv fn at(p: Vec3, x: f32, y: f32, z: f32) -> bool { close(p.x, x) && close(p.y, y) && close(p.z, z) }
+priv fn camera(yaw: f32, pitch: f32) -> Camera { Camera { at: vec3(5.0, 2.0, -3.0), yaw, pitch, fov: 1.5707964, aspect: 2.0 } }
+/// Where a point beside the camera comes to lie: right and up from -1 to 1, and its depth.
+priv fn seen_at(c: Camera, p: Vec3) -> Vec3 {
+    let m = c.view_proj()
+    let v: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for i in 0..4u64 { v[i] = m[i] * p.x + m[4 + i] * p.y + m[8 + i] * p.z + m[12 + i] }
+    vec3(v[0] / v[3], v[1] / v[3], v[2] / v[3])
+}
+priv fn words(b: [u8]) -> Vec<u32> {
+    let r = std.bytes.Reader.new(b)
+    let out: Vec<u32> = []
+    while r.remaining() >= 4 { out.push(r.u32_le() ?? 0) }
+    out
+}
+
+test "north is -z, a positive turn goes left, a positive tilt up" {
+    assert at(camera(0.0, 0.0).forward(), 0.0, 0.0, -1.0) && at(camera(0.0, 0.0).right(), 1.0, 0.0, 0.0)
+    assert at(camera(1.5707964, 0.0).forward(), -1.0, 0.0, 0.0) && at(camera(1.5707964, 0.0).right(), 0.0, 0.0, -1.0)
+    assert camera(0.0, 0.5).forward().y > 0.4
+}
+
+test "what is right and up is seen right and up, and depth goes from 1 near to 0 far" {
+    let c = camera(0.0, 0.0)
+    assert at(seen_at(c, vec3(0.0, 0.0, -10.0)), 0.0, 0.0, 0.01)
+    // a quarter circle up and down, twice as wide as high: at 10 m the edges are 10 m up and 20 m to the side
+    let edge = seen_at(c, vec3(20.0, 10.0, -10.0))
+    assert close(edge.x, 1.0) && close(edge.y, 1.0)
+    assert close(seen_at(c, vec3(0.0, 0.0, -NEAR_M)).z, 1.0) && seen_at(c, vec3(0.0, 0.0, -50000.0)).z < 0.00001
+}
+
+test "a box behind the camera or beside the picture isn't drawn" {
+    let c = camera(0.0, 0.0)
+    assert c.sees(vec3(-1.0, -1.0, -11.0), vec3(1.0, 1.0, -9.0)) && c.sees(vec3(19.0, -1.0, -11.0), vec3(23.0, 1.0, -9.0))
+    assert !c.sees(vec3(-1.0, -1.0, 9.0), vec3(1.0, 1.0, 11.0)) && !c.sees(vec3(40.0, -1.0, -11.0), vec3(42.0, 1.0, -9.0))
+}
+
+test "every command says how many words follow, and bytes are filled up to four" {
+    let c = Commands.new()
+    c.buffer(7, 5, VERTEX)
+    c.write_buffer(7, 0, [1, 2, 3, 4, 5])
+    c.shader(8, "abc")
+    c.end_pass()
+    let w = words(c.bytes())
+    assert c.bytes().len() % 4 == 0
+    // walks from command to command: op, count, that many words
+    let i = 0u64
+    let ops: Vec<u32> = []
+    while i < w.len() { ops.push(w[i]) ; i += 2 + w[i + 1].to_u64() }
+    assert i == w.len() && ops == [OP_BUFFER, OP_WRITE_BUFFER, OP_SHADER, OP_END_PASS]
+    assert w[2] == 7 && w[3] == 8 && w[4] == VERTEX
+    c.clear()
+    assert c.bytes().len() == 0
+}

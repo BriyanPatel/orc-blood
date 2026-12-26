@@ -167,7 +167,7 @@ pub fn atan(x0: f32) -> f32 {
 }
 
 // 64-bit sine after FreeBSD msun (s_sin.c / k_sin.c / k_cos.c, Sun Microsystems notice in
-// THIRD-PARTY-NOTICES.md), so GDScript f64 hashes (`sin(x * 12.9898 + z * 78.233)`) give identical
+// THIRD-PARTY-NOTICES.md), so that hashes such as `sin(x * 12.9898 + z * 78.233)` give identical
 // bits on native and WebAssembly.
 priv const F64_INV_PIO2: f64 = std.f64.from_bits(0x3fe45f306dc9c883u64)
 priv const F64_PIO2_1: f64 = std.f64.from_bits(0x3ff921fb54400000u64)
@@ -232,7 +232,7 @@ pub fn sin_f64(x: f64) -> f64 {
     if neg { -res } else { res }
 }
 
-/// Godot's `Math::fposmod(x, y)`: positive remainder in [0, y) for y > 0.
+/// The positive remainder in [0, y) for y > 0.
 pub fn fposmod(x: f64, y: f64) -> f64 {
     let v: f64 = x - (x / y).floor() * y
     if v >= y { 0.0 } else if v < 0.0 { v + y } else { v }

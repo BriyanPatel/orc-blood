@@ -1,7 +1,7 @@
 namespace basis
 
 /// A game with 18 materials.
-priv const KNOWN: u8 = 18
+priv const KNOWN: u16 = 18
 
 priv fn dig(seq: u64, x: i32, y: i32, z: i32, r: u32) -> SeqOp {
     SeqOp { seq, op: .Dig(Dig { center: WorldPos.mm(x, y, z), radius_mm: r, mask: ALL_SOLID }) }
@@ -57,7 +57,7 @@ test "limits are enforced" {
     assert !valid(dig(1, 0, 0, 0, MAX_DIG_RADIUS_MM + 1))
     assert !valid(dig(1, 0, 300000, 0, 1000))
     assert !valid(SeqOp { seq: 1, op: .Fill(Fill { center: WorldPos.from_m(0, 0, 0), radius_mm: 1000, material: AIR }) })
-    let bad: [u8; 4] = [AIR, KNOWN, 200, 255]
+    let bad: [u8; 4] = [AIR, 18, 200, 255]
     for m in bad {
         assert !valid(SeqOp { seq: 1, op: .Fill(Fill { center: WorldPos.from_m(0, 10, 0), radius_mm: 1000, material: m }) })
         if samples()[2].op is .Flatten(f) { assert !valid(SeqOp { seq: 1, op: .Flatten(Flatten { material: m, ..f }) }) }
@@ -85,4 +85,15 @@ test "a mask holds what it was made of" {
     let m = MaterialMask.of([1, 17])
     assert m.contains(1) && m.contains(17) && !m.contains(7)
     assert !ALL_SOLID.contains(0) && ALL_SOLID.contains(7) && ALL_SOLID.contains(255)
+}
+
+priv fn fill(m: u8) -> Vec<SeqOp> { [SeqOp { seq: 1, op: .Fill(Fill { center: WorldPos.from_m(0, 0, 0), radius_mm: 1000, material: m }) }] }
+
+test "a game says how many materials it knows, from none to all 255" {
+    assert decode_ops(encode_ops(fill(17)), KNOWN)? == fill(17) && (try decode_ops(encode_ops(fill(18)), KNOWN)).is_err()
+    assert decode_ops(encode_ops(fill(255)), 256)? == fill(255) && (try fill(255)[0].op.validate(256)).is_ok() && (try fill(255)[0].op.validate(255)).is_err()
+    let flat = samples()[2].op
+    assert (try flat.validate(2)).is_ok() && (try flat.validate(1)).is_err()
+    // digging and picking up name no material
+    for i in [0u64, 3] { let o = [samples()[i]] ; assert decode_ops(encode_ops(o), 0)? == o }
 }

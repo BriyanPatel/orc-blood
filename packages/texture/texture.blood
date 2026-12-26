@@ -9,7 +9,7 @@
 /// the top, tightly packed, alpha not multiplied in.
 namespace texture
 
-/// The first word of a job and of its result. 1 and 2 are the ground's.
+/// The first word of a job and of its result. Other packages have other numbers.
 pub const JOB_TEXTURE: u32 = 3
 pub const HEAD: u64 = 256
 /// The largest side; the smallest every WebGPU device must take.

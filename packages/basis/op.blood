@@ -88,13 +88,13 @@ priv fn check_radius(r: u32) fails { OpError } {
 
 /// A material is a plain number here, so an op built in memory could hold any; only solid ones that the game knows
 /// may reach a chunk.
-priv fn check_material(id: u8, known: u8) fails { OpError } {
-    if id == AIR || id >= known { fail .OutOfBounds { what: "material" } }
+priv fn check_material(id: u8, known: u16) fails { OpError } {
+    if id == AIR || id.to_u16() >= known { fail .OutOfBounds { what: "material" } }
 }
 
 /// Refuses ops outside the limits above. `known`: how many materials the game has, air among them. The host checks
 /// reach, rate and protection.
-pub fn EditOp.validate(op: EditOp, known: u8) fails { OpError } {
+pub fn EditOp.validate(op: EditOp, known: u16) fails { OpError } {
     match op {
         .Dig(d) => {
             check_radius(d.radius_mm)?
@@ -300,7 +300,7 @@ priv fn get_harvest(mut r: std.bytes.Reader) -> Option<EditOp> {
 }
 
 /// Reads a stream written by `encode_ops`, for a game with so many materials. Does not validate limits or sort.
-pub fn decode_ops(bytes: [u8], known: u8) -> Vec<SeqOp> fails { OpError } {
+pub fn decode_ops(bytes: [u8], known: u16) -> Vec<SeqOp> fails { OpError } {
     let r = std.bytes.Reader.new(bytes)
     let out: Vec<SeqOp> = []
     while r.remaining() > 0 {
@@ -310,8 +310,8 @@ pub fn decode_ops(bytes: [u8], known: u8) -> Vec<SeqOp> fails { OpError } {
         if tag == 0 || tag > 4 { fail .UnknownTag { offset: offset + 8, tag } }
         let got = if tag == 1 { get_dig(mut r) } else if tag == 2 { get_fill(mut r) } else if tag == 3 { get_flatten(mut r) } else { get_harvest(mut r) }
         let .Some(op) = got else { fail .Truncated { offset } }
-        let material = match op { .Fill(f) => f.material, .Flatten(f) => f.material, _ => AIR }
-        if material >= known { fail .UnknownMaterial { offset: r.pos() - 1, id: material } }
+        let material: Option<u8> = match op { .Fill(f) => .Some(f.material), .Flatten(f) => .Some(f.material), _ => .None }
+        if material is .Some(id) { if id.to_u16() >= known { fail .UnknownMaterial { offset: r.pos() - 1, id } } }
         out.push(SeqOp { seq, op })
     }
     out
