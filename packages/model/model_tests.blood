@@ -148,3 +148,84 @@ test "a job carries how its file is to be read" {
     assert got.bake_fps == 23.976 && !got.drop_still_tracks && got.thin_keys && got.moves_only == o.moves_only && got.loops == o.loops
     for cut in 0..b.len() { assert get_options(mut std.bytes.Reader.new(b.view_of()[0..cut])).is_none() }
 }
+
+/// The arm with a skin of one joint, a triangle that can swell, a picture on it, and a clip that swells it.
+priv fn dressed() -> Model {
+    let m = arm()
+    let verts: Vec<f32> = []
+    for (x, y) in [(0.0f32, 0.0f32), (1.0f32, 0.0f32), (0.0f32, 1.0f32)] { for v in [x, y, 0.0, 0.0, 0.0, 1.0, x, y] { verts.push(v) } }
+    let skin: Vec<u8> = []
+    for _ in 0..3 { for b in [0u8, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0] { skin.push(b) } }
+    m.materials = [Material { name: "skin", base_color: [1.0, 1.0, 1.0, 1.0], base_texture: .Some(TextureUse { texture: 0, uv_set: 0 }), metallic: 0.0, roughness: 1.0, metal_rough_texture: .None, normal_texture: .None, normal_scale: 1.0, occlusion_texture: .None, occlusion_strength: 1.0, emissive: [0.0, 0.0, 0.0], emissive_texture: .None, specular: 1.0, alpha: .Opaque, double_sided: false, extras: "" }]
+    m.textures = [Texture { image: 0, mag: .Linear, min: .Linear, mip: .Linear, wrap_u: .Repeat, wrap_v: .Clamp }]
+    m.images = [Image { name: "picture", kind: .Png, width: 4, height: 2, srgb: true, bytes: [1, 2, 3] }]
+    m.meshes = [Mesh { name: "one", verts, skin, indices: [0, 1, 2], tangents: [], uv1: [], colors: [], morphs: [Morph { name: "swell", weight: 0.25, positions: Vec.filled(9, 0.5f32), normals: Vec.filled(9, 0.0f32) }], primitives: [Primitive { first_index: 0, index_count: 3, first_vertex: 0, vertex_count: 3, material: .Some(0), bounds: Box3 {} }] }]
+    m.skins = [Skin { joints: [2], inverse_bind: [Affine { m: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0] }], reach: [Box3 {}] }]
+    m.nodes[2].mesh = .Some(0)
+    m.nodes[2].skin = .Some(0)
+    m.morph_count = 1
+    m.clips.push(Clip { name: "swell", length: 1.0, loops: false, times: [0.0, 1.0], values: [0.0, 1.0], tracks: [Track { node: 2, path: .Morph { index: 0 }, step: false, first_key: 0, keys: 2, first_value: 0 }], bounds: Box3 {} })
+    m
+}
+priv fn comes_back(m: Model) -> bool {
+    let b = std.bytes.Bytes.new()
+    pack(m, mut b)
+    unpack(mut std.bytes.Reader.new(b.view_of())).is_some()
+}
+
+test "a whole model comes back from its bytes, and cut short never" {
+    let m = dressed()
+    assert m.is_whole() && comes_back(m) && comes_back(arm())
+    let b = std.bytes.Bytes.new()
+    pack(m, mut b)
+    let .Some(got) = unpack(mut std.bytes.Reader.new(b.view_of())) else { assert false; return }
+    assert got.rest_pose().morphs == [0.25] && got.meshes[0].indices == [0, 1, 2]
+    for cut in 0..b.len() { assert unpack(mut std.bytes.Reader.new(b.view_of()[0..cut])).is_none() }
+}
+
+test "a model with a number that points at nothing is refused" {
+    let bad: Vec<(str, Model)> = []
+    let m = dressed(); m.morph_count = 4294967295; bad.push(("more morphs than there are", m.clone()))
+    m = dressed(); m.nodes[1].parent = .Some(1); bad.push(("its own parent", m.clone()))
+    m = dressed(); m.nodes[2].mesh = .Some(1); bad.push(("mesh", m.clone()))
+    m = dressed(); m.nodes[2].skin = .Some(1); bad.push(("skin", m.clone()))
+    m = dressed(); m.nodes[2].first_morph = 1; bad.push(("first morph", m.clone()))
+    m = dressed(); m.skins[0].joints[0] = 3; bad.push(("joint", m.clone()))
+    m = dressed(); m.skins[0].reach = []; bad.push(("reach", m.clone()))
+    m = dressed(); m.skins[0].inverse_bind = []; bad.push(("bind", m.clone()))
+    m = dressed(); m.meshes[0].skin[1] = 1; bad.push(("a vertex's joint", m.clone()))
+    m = dressed(); m.meshes[0].skin.push(0); bad.push(("skin's length", m.clone()))
+    m = dressed(); m.meshes[0].verts.push(0.0); bad.push(("half a vertex", m.clone()))
+    m = dressed(); m.meshes[0].indices[2] = 3; bad.push(("corner", m.clone()))
+    m = dressed(); m.meshes[0].indices.push(0); bad.push(("half a triangle", m.clone()))
+    m = dressed(); m.meshes[0].uv1 = [0.0]; bad.push(("uv", m.clone()))
+    m = dressed(); m.meshes[0].morphs[0].normals = []; bad.push(("morph's normals", m.clone()))
+    m = dressed(); m.meshes[0].primitives[0].index_count = 4; bad.push(("part's triangles", m.clone()))
+    m = dressed(); m.meshes[0].primitives[0].first_vertex = 4294967295; bad.push(("part's vertices", m.clone()))
+    m = dressed(); m.meshes[0].primitives[0].material = .Some(1); bad.push(("material", m.clone()))
+    m = dressed(); m.materials[0].base_texture = .Some(TextureUse { texture: 1, uv_set: 0 }); bad.push(("texture", m.clone()))
+    m = dressed(); m.materials[0].base_texture = .Some(TextureUse { texture: 0, uv_set: 2 }); bad.push(("uv set", m.clone()))
+    m = dressed(); m.textures[0].image = 1; bad.push(("image", m.clone()))
+    m = dressed(); m.images[0].width = 100000; bad.push(("image's size", m.clone()))
+    m = dressed(); m.clips[0].tracks[0].node = 3; bad.push(("track's node", m.clone()))
+    m = dressed(); m.clips[0].tracks[0].keys = 0; bad.push(("no key", m.clone()))
+    m = dressed(); m.clips[0].tracks[0].keys = 3; bad.push(("keys", m.clone()))
+    m = dressed(); m.clips[0].tracks[0].first_value = 1; bad.push(("values", m.clone()))
+    m = dressed(); m.clips[2].tracks[0].path = .Morph { index: 1 }; bad.push(("track's morph", m.clone()))
+    m = dressed(); m.clips[2].tracks[0].node = 0; bad.push(("a morph without a mesh", m.clone()))
+    m = dressed(); m.clips[0].length = std.f64.from_bits(0x7ff8000000000000); bad.push(("a length that is no number", m.clone()))
+    for (what, b) in bad { if b.is_whole() || comes_back(b) { assert what == "" } }
+}
+
+test "a broken answer or job is told apart, and never taken for another" {
+    let few = std.bytes.Bytes.new()
+    for w in [JOB_MODEL, 3, 1, 4294967295, 0, 0, 0, 0, 0, 0, 0] { few.push_u32_le(w) }
+    let .Some(r) = unpack_result(few.view_of()) else { assert false; return }
+    assert r.ticket == 3 && r.model.is_none() && r.why == "the model came back broken"
+    let other = std.bytes.Bytes.new()
+    for w in [JOB_MODEL + 256, 3, 0, 0] { other.push_u32_le(w) }
+    assert unpack_result(other.view_of()).is_none()
+    let cut = job(5, LoadOptions { loops: ["walk"] }, [])
+    let .Some(j) = unpack_result(run_job(cut[0..cut.len() - 1])) else { assert false; return }
+    assert j.ticket == 5 && j.model.is_none() && j.why == "the job to read a model came broken"
+}

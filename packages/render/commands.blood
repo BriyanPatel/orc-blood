@@ -2,7 +2,7 @@
 ///
 /// A host plays the stream back in order and knows nothing about the game. There are two:
 /// one for the desktop (wgpu-native, C) and one for the browser's WebGPU (JavaScript). To add a
-/// command, add it here, to both hosts, and to `Op`.
+/// command, add it here and to both hosts.
 ///
 /// Each command is little-endian u32 words: `op, words, args...`, where `words` counts the args.
 /// Byte payloads are padded to four bytes. Objects are numbers this side chooses, below 2^20; 0 is the

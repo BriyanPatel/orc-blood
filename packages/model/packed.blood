@@ -20,12 +20,16 @@ pub fn run_job(job: [u8]) -> Vec<u8> {
     let r = std.bytes.Reader.new(job)
     let _ = r.u32_le()
     let ticket = r.u32_le() ?? 0
-    let options = get_options(mut r)
     let b = std.bytes.Bytes.with_capacity(job.len() + 65536)
     b.push_u32_le(JOB_MODEL)
     b.push_u32_le(ticket)
+    let .Some(options) = get_options(mut r) else {
+        b.push_u32_le(0)
+        put_str(mut b, "the job to read a model came broken")
+        return std.bytes.Bytes.into_vec(move b)
+    }
     let file = r.take(r.remaining()) ?? job[0..0]
-    match try load(file, options ?? LoadOptions {}) {
+    match try load(file, options) {
         .Ok(m) => { b.push_u32_le(1) ; pack(m, mut b) }
         .Err(e) => { b.push_u32_le(0) ; put_str(mut b, e.message()) }
     }
@@ -37,9 +41,8 @@ pub struct Result { pub ticket: u32, pub model: Option<Model>, pub why: str }
 
 /// `.None` when these bytes are the result of another kind of job.
 pub fn unpack_result(bytes: [u8]) -> Option<Result> {
-    if bytes.len() < 8 || bytes[0].to_u32() != JOB_MODEL { return .None }
     let r = std.bytes.Reader.new(bytes)
-    let _ = r.u32_le()
+    if bytes.len() < 8 || (r.u32_le() ?? 0) != JOB_MODEL { return .None }
     let ticket = r.u32_le() ?? 0
     if (r.u32_le() ?? 0) != 1 { return .Some(Result { ticket, model: .None, why: get_str(mut r) ?? "the model could not be read" }) }
     let m = unpack(mut r)
@@ -198,6 +201,7 @@ pub fn pack(m: Model, mut b: std.bytes.Bytes) {
     }
 }
 
+/// `.None` when the bytes are cut short, or make a model that doesn't hold together.
 pub fn unpack(mut r: std.bytes.Reader) -> Option<Model> {
     let m = Model { morph_count: get_n(mut r)?, nodes: [], meshes: [], skins: [], clips: [], materials: [], textures: [], images: [] }
     for _ in 0..get_count(mut r, 60)? {
@@ -259,7 +263,7 @@ pub fn unpack(mut r: std.bytes.Reader) -> Option<Model> {
     for _ in 0..get_count(mut r, 24)? {
         m.images.push(Image { name: get_str(mut r)?, kind: if get_flag(mut r)? { .Jpeg } else { .Png }, width: get_n(mut r)?, height: get_n(mut r)?, srgb: get_flag(mut r)?, bytes: get_bytes(mut r)? })
     }
-    if r.remaining() > 0 { .None } else { .Some(move m) }
+    if r.remaining() > 0 || !m.is_whole() { .None } else { .Some(move m) }
 }
 priv fn filter(linear: bool) -> Filter { if linear { .Linear } else { .Nearest } }
 priv fn wrap(n: u64) -> Wrap { if n == 0 { .Repeat } else if n == 1 { .Clamp } else { .Mirror } }
