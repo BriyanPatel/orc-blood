@@ -5,28 +5,29 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
-const guard = path.join(import.meta.dirname, 'guard.mjs'), base = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-test-'));
-const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt';
+const guard = path.join(import.meta.dirname, 'guard.mjs'), hooks = path.join(import.meta.dirname, '../.githooks'), base = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-test-'));
+const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x';
 let bad = 0, many = 0;
 // Put together here, so that the guard doesn't find them in this very file.
 const at = (a, b) => `${a}@${b}`, folder = ['', 'Users', 'somebody', 'x'].join('/'), key = `gh${'p'}_${'a'.repeat(36)}`;
 
-function repo(files, { mail = ME, message = 'one', then } = {}) {
-  const dir = fs.mkdtempSync(path.join(base, 'r')), env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'a', GIT_COMMITTER_NAME: 'a', GIT_AUTHOR_EMAIL: mail, GIT_COMMITTER_EMAIL: mail, ORC_BLOOD_PRIVATE_WORDS: WORDS };
+function repo(files, { mail = ME, name = 'a', message = 'one', then } = {}) {
+  const dir = fs.mkdtempSync(path.join(base, 'r')), env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: name, GIT_COMMITTER_NAME: name, GIT_AUTHOR_EMAIL: mail, GIT_COMMITTER_EMAIL: mail, ORC_BLOOD_PRIVATE_WORDS: WORDS };
   for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
-  const git = (...a) => execFileSync('git', a, { cwd: dir, env, stdio: 'pipe' });
+  const git = (...a) => execFileSync('git', a, { cwd: dir, env, stdio: 'pipe' }).toString().trim();
   const put = (fs_) => { for (const [n, c] of Object.entries(fs_)) { fs.mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); if (c === null) fs.rmSync(path.join(dir, n)); else fs.writeFileSync(path.join(dir, n), c); } git('add', '-A'); };
   git('init', '-q', '-b', 'main'); put(files);
   const run = (...a) => spawnSync('node', [guard, ...a], { cwd: dir, env, encoding: 'utf8' });
   const staged = run('--staged', '--need-words');
   git('commit', '-q', '-m', message);
   if (then) { put(then); git('commit', '-q', '-m', 'two'); }
-  return { dir, env, run, staged, all: run('--need-words') };
+  return { dir, env, run, git, staged, all: run('--need-words') };
 }
 function want(name, r, code, text) {
   many += 1;
-  const said = r.stdout + r.stderr, ok = r.status === code && (!text || said.includes(text)) && !/castle|zorgblatt/i.test(said.replace(/name of .*/g, ''));
+  const said = r.stdout + r.stderr, ok = r.status === code && (!text || said.includes(text)) && !/castle|zorgblatt|z\u00f6rgbl|Q7x/i.test(said.normalize('NFC'));      // it never says the word
   if (!ok) { bad += 1; console.log(`FAIL ${name}: exit ${r.status}, wanted ${code}${text ? ` with "${text}"` : ''}\n${said}`); } else console.log(`ok   ${name}`);
 }
 const both = (name, files, code, text, o) => { const r = repo(files, o); want(`${name}, before the commit`, r.staged, code, text); want(`${name}, in the history`, r.all, code, text); };
@@ -46,16 +47,94 @@ try {
   both('an address of one\'s own', { 'a.md': 'x' }, 1, 'hidden one', { mail: at('jo', 'home.example-company.com') });
   want('a word that a later commit took out', repo({ 'a.md': 'zorgblatt' }, { then: { 'a.md': 'fine' } }).all, 1, 'line 2 of the list');
   want('a file that a later commit took out', repo({ 'a.md': 'x', 'b.md': 'zorgblatt' }, { then: { 'b.md': null } }).all, 1, 'line 2 of the list');
-  want('a private word in an old message', repo({ 'a.md': 'x' }, { message: 'for the Secret-Castle' }).all, 1, 'message');
+  want('a private word in an old message', repo({ 'a.md': 'x' }, { message: 'for the Secret-Castle' }).all, 1, 'line 1 of the list');
   const r = repo({ 'a.md': 'x' });
   fs.writeFileSync(path.join(r.dir, 'm'), 'about zorgblatt\n# comment'); want('a private word in the next message', r.run('--message', 'm'), 1, 'message');
-  fs.writeFileSync(path.join(r.dir, 'm'), 'fine\n# zorgblatt'); want('one in Git\'s comment only', r.run('--message', 'm'), 0);
   fs.mkdirSync(path.join(r.dir, 'out')); want('an empty built folder', r.run('--built', 'out'), 2);
   fs.writeFileSync(path.join(r.dir, 'out/game.wasm'), Buffer.concat([Buffer.from([0, 255]), Buffer.from('zorgblatt')])); want('a private word in a built game', r.run('--built', 'out'), 1, 'line 2 of the list');
   fs.writeFileSync(path.join(r.dir, 'out/game.wasm'), Buffer.from([0, 255, 3])); want('a clean built game', r.run('--built', 'out'), 0);
   const none = { ...r.env, ORC_BLOOD_PRIVATE_WORDS: '', HOME: r.dir };
   want('no list, but it is needed', spawnSync('node', [guard, '--need-words'], { cwd: r.dir, env: none, encoding: 'utf8' }), 2, 'no list');
   want('no list says so', spawnSync('node', [guard], { cwd: r.dir, env: none, encoding: 'utf8' }), 0, 'not checked');
+
+  // What the first review got past it (26 December 2026), in its order.
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), swap = (s) => Buffer.from(s, 'utf16le').swap16();
+  const chunk = (kind, data) => { const h = Buffer.alloc(8); h.writeUInt32BE(data.length); h.write(kind, 4); return Buffer.concat([h, data, Buffer.alloc(4)]); };
+  const listed = (name, entry = {}) => ({ 'tools/files.json': JSON.stringify({ [name]: { from: 'made here', licence: 'MIT OR Apache-2.0', ...entry } }) });
+  const built = (name, files, code, text) => { const d = fs.mkdtempSync(path.join(base, 'b')); for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(d, n), c); want(`${name}, in a built game`, r.run('--built', d), code, text); return d; };
+
+  // 1: letters beyond English
+  both('a word with other letters', { 'a.md': 'Z\u00d6RGBL\u00c4TT' }, 1, 'line 3 of the list');
+  both('one whose letters are put together', { 'a.md': 'zo\u0308rgbla\u0308tt' }, 1, 'line 3 of the list');
+  both('one in an old encoding', { 'a.md': Buffer.from('z\u00f6rgbl\u00e4tt', 'latin1') }, 1, 'line 3 of the list');
+  built('a word with other letters', { 'a.wasm': Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from('z\u00f6rgbl\u00e4tt')]) }, 1, 'line 3 of the list');
+  { const q = repo({ 'a.md': 'x' }), id = q.git('hash-object', '-w', 'a.md'); q.git('config', 'core.precomposeunicode', 'false'); q.git('update-index', '--add', '--cacheinfo', `100644,${id},zo\u0308rgbla\u0308tt.md`); want('a file\'s name whose letters are put together', q.run('--staged'), 1, 'line 3 of the list'); }
+
+  // 2: branches, tags, notes, merged tags, and the way out
+  { const q = repo({ 'a.md': 'x' }); q.git('tag', '-a', 'v1', '-m', 'for the secret castle'); want('a tag\'s words', q.run(), 1, 'tag '); }
+  { const q = repo({ 'a.md': 'x' }); q.env.GIT_COMMITTER_EMAIL = at('jo', 'home.example-company.com'); q.git('tag', '-a', 'v1', '-m', 'fine'); want('a tagger\'s address', q.run(), 1, 'hidden one'); }
+  { const q = repo({ 'a.md': 'x' }); q.git('tag', '-a', 'v1', '-m', 'fine'); want('a good tag', q.run(), 0, '1 signed'); }
+  { const q = repo({ 'a.md': 'x' }); q.git('branch', 'zorgblatt-things'); want('a branch\'s name', q.run(), 1, 'line 2 of the list'); }
+  { const q = repo({ 'a.md': 'x' }); q.git('switch', '-qc', 'other'); fs.writeFileSync(path.join(q.dir, 'b.md'), 'zorgblatt'); q.git('add', 'b.md'); q.git('commit', '-qm', 'b'); q.git('switch', '-q', 'main'); want('a file on another branch', q.run(), 1, 'line 2 of the list'); }
+  { const q = repo({ 'a.md': 'x' }); q.git('notes', 'add', '-m', 'fine'); want('Git notes', q.run(), 1, 'Git notes'); }
+  { const q = repo({ 'a.md': 'x' }), raw = q.git('cat-file', 'commit', 'HEAD').split('\n'), i = raw.findIndex((l) => l.startsWith('committer')) + 1;
+    raw.splice(i, 0, `mergetag object ${q.git('rev-parse', 'HEAD')}`, ' type commit', ' tag t', ` tagger a <${ME}> 1 +0000`, ' ', ' about zorgblatt');
+    fs.writeFileSync(path.join(q.dir, 'c'), `${raw.join('\n')}\n`); q.git('update-ref', 'refs/heads/main', q.git('hash-object', '-t', 'commit', '-w', 'c')); want('a merged tag\'s words inside a commit', q.run(), 1, 'line 2 of the list'); }
+  { // the hooks themselves, with a repo to push to
+    const q = repo({ 'a.md': 'x', 'tools/guard.mjs': fs.readFileSync(guard), 'tools/files.json': '{}' }), far = fs.mkdtempSync(path.join(base, 'far')), go = (...a) => spawnSync('git', a, { cwd: q.dir, env: q.env, encoding: 'utf8' });
+    q.git('init', '-q', '--bare', far); q.git('remote', 'add', 'far', far); q.git('config', 'core.hooksPath', hooks);
+    want('pushing what is clean', go('push', '-q', 'far', 'main'), 0);
+    const clean = q.git('rev-parse', 'HEAD');
+    q.git('switch', '-qc', 'side'); fs.writeFileSync(path.join(q.dir, 'b.md'), 'zorgblatt'); q.git('add', 'b.md'); want('committing with the hook', go('commit', '-qm', 'b'), 1, 'line 2 of the list');
+    q.git('-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'b'); const leak = q.git('rev-parse', 'HEAD'); q.git('switch', '-q', 'main'); fs.writeFileSync(path.join(q.dir, 'c.md'), 'c'); q.git('add', 'c.md'); q.git('commit', '-qm', 'c');
+    want('merging it', go('merge', '-q', '--no-edit', 'side'), 1, 'line 2 of the list'); go('merge', '--abort');
+    q.git('cherry-pick', leak); want('pushing after a cherry-pick, which no hook sees', go('push', '-q', 'far', 'main'), 1, 'line 2 of the list');
+    q.git('reset', '-q', '--hard', clean); q.git('branch', '-qD', 'side');
+    want('pushing a commit that no branch has', go('push', '-q', 'far', `${leak}:refs/heads/x`), 1, 'line 2 of the list');
+    want('pushing under a private name', go('push', '-q', 'far', 'main:refs/heads/zorgblatt'), 1, 'the name it gets there');
+    want('nothing of that arrived', { status: 0, stdout: q.git('--git-dir', far, 'for-each-ref', '--format=%(refname) %(objectname)') === `refs/heads/main ${clean}` ? 'only the clean one' : 'something else', stderr: '' }, 0, 'only the clean one');
+  }
+
+  // 3: two bytes a letter, and packed files
+  const all4 = [['with UTF-16', Buffer.from('zorgblatt', 'utf16le')], ['with UTF-16 the other way', swap('zorgblatt')], ['with UTF-16 at an odd place', Buffer.concat([Buffer.from([7]), Buffer.from('zorgblatt', 'utf16le')])], ['packed with gzip', zlib.gzipSync('zorgblatt')], ['packed twice', zlib.gzipSync(zlib.gzipSync('zorgblatt'))]];
+  for (const [n, c] of all4) { both(`a file ${n}`, { 'a.bin': c, ...listed('a.bin') }, 1, 'line 2 of the list'); built(`a file ${n}`, { 'a.bin': c }, 1, 'line 2 of the list'); }
+  built('a file packed with Brotli', { 'a.wasm.br': zlib.brotliCompressSync(Buffer.from('zorgblatt')) }, 1, 'line 2 of the list');
+  built('packed words in a picture', { 'a.png': Buffer.concat([PNG, chunk('zTXt', Buffer.concat([Buffer.from('k\0\0'), zlib.deflateSync('zorgblatt')]))]) }, 1, 'line 2 of the list');
+  built('packed words of the other kind', { 'a.png': Buffer.concat([PNG, chunk('iTXt', Buffer.concat([Buffer.from('k\0\x01\0en\0k\0'), zlib.deflateSync('zorgblatt')]))]) }, 1, 'line 2 of the list');
+  built('a zip', { 'a.zip': Buffer.from([0x50, 0x4b, 3, 4, 0, 0]) }, 1, 'an archive');
+  built('a gzip file that is broken', { 'a.gz': Buffer.from([0x1f, 0x8b, 1, 2]) }, 1, 'can\'t be opened');
+  { const noise = Buffer.alloc(3 << 20); let x = 1; for (let i = 0; i < noise.length; i++) { x = (Math.imul(x, 1103515245) + 12345) >>> 0; noise[i] = x >>> 16; } built('three megabytes of noise', { 'a.bin': noise }, 0); }
+
+  // 4: lines that begin with #
+  fs.writeFileSync(path.join(r.dir, 'm'), 'fine\n# zorgblatt'); want('a line with # in a message', r.run('--message', 'm'), 1, 'line 2 of the list');
+
+  // 5: names, and private words in a hidden address
+  both('a private word as somebody\'s name', { 'a.md': 'x' }, 1, 'line 2 of the list', { name: 'Zorgblatt' });
+  both('one in a hidden address', { 'a.md': 'x' }, 1, 'line 2 of the list', { mail: at('1+zorgblatt', 'users.noreply.github.com') });
+
+  // 6: licences
+  const pic = { 'a.png': Buffer.from([1, 0, 2]) };
+  both('a picture with an empty licence', { ...pic, ...listed('a.png', { from: ' ', licence: ' ' }) }, 1, 'tools/files.json');
+  both('a picture we may not take', { ...pic, ...listed('a.png', { licence: 'GPL-3.0' }) }, 1, 'isn\'t on our list');
+  both('a picture by others without a notice', { ...pic, ...listed('a.png', { from: 'somebody', licence: 'MIT' }) }, 1, 'THIRD-PARTY-NOTICES.md');
+  both('one with its notice', { ...pic, ...listed('a.png', { from: 'somebody', licence: 'MIT' }), 'THIRD-PARTY-NOTICES.md': '`a.png`: MIT' }, 0);
+  both('a program with a foreign licence', { 'a.c': '/* All rights ' + 'reserved. */' }, 1, 'a licence we can\'t take');
+  both('a text that only talks about one', { 'a.md': 'No G' + 'PL-3.0 here.', ...listed('a.md', { mentions: 'says what we don\'t take' }) }, 0);
+  { const q = repo({ ...pic, ...listed('a.png') }); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), '{}'); q.git('add', '-A'); want('a picture that loses its line', q.run('--staged'), 1, 'a.png: not a kind'); }
+
+  // 7 and 8: links, and another repo inside
+  { const q = repo({ 'a.md': 'x' }); fs.symlinkSync('/etc/hosts', path.join(q.dir, 'l.md')); q.git('add', 'l.md'); want('a link, before the commit', q.run('--staged'), 1, 'l.md: a link'); q.git('commit', '-qm', 'l'); want('a link, in the history', q.run(), 1, 'l.md: a link'); }
+  { const d = built('a clean page', { 'a.html': 'x' }, 0); fs.symlinkSync(r.dir, path.join(d, 'there')); fs.symlinkSync('/nowhere', path.join(d, 'gone')); want('links in a built game', r.run('--built', d), 1, 'there: a link'); }
+  { const q = repo({ 'a.md': 'x' }); q.git('update-index', '--add', '--cacheinfo', `160000,${q.git('rev-parse', 'HEAD')},sub`); want('another repo inside, before the commit', q.run('--staged'), 1, 'another repo'); q.git('commit', '-qm', 's'); want('another repo inside, in the history', q.run(), 1, 'another repo'); }
+
+  // 9: ways to write it
+  const A = 'a'.repeat(36), lines = [['a folder in small letters', ['', 'users', 'alice', 'x'].join('/'), 'a folder of'], ['a Windows folder', 'c:' + '\\users\\alice', 'a folder of'], ['an address with an ending', at('alice', 'company-x.com') + '.json', 'a mail address'], ['one like a picture', at('bob', 'company-x.com') + '.png', 'a mail address'],
+    ...[`TOKEN_gh${'p'}_${A}`, `key_s${'k'}-${A}`, `AS${'IA'}${'A'.repeat(16)}`, `np${'m'}_${A}`, `glp${'at'}-${A}`].map((k) => [`a key like ${k.slice(0, 9)}`, k, 'an access key']), ['a private key block', '-----BEGIN PGP PRIVATE' + ' KEY BLOCK-----', 'a private key'], ['a phrase with a dot', 'secret.castle', 'line 1 of the list'], ['a phrase with a slash', 'secret/castle', 'line 1 of the list'], ['a short word', 'on Q7x.', 'line 4 of the list']];
+  lines.forEach(([n, text, says], i) => { fs.writeFileSync(path.join(r.dir, 'm'), text); want(`${n} (${i + 1})`, r.run('--message', 'm'), 1, says); });
+  fs.writeFileSync(path.join(r.dir, 'm'), `aQ7xb, q7x, example.com/users/list, ${at('', '2x.png')}, picture${at('', '2x.png')}, react${at('', '18.3.1')}`); want('what only looks like it', r.run('--message', 'm'), 0);
+
+  // 10: a private name is never said
+  both('a file with a private name and more in it', { 'zorgblatt.md': `mail ${at('alice', 'company-x.com')}` }, 1, '[...].md:1: a mail address');
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);
 process.exit(bad ? 1 : 0);
