@@ -1,0 +1,50 @@
+namespace kit
+
+/// Closer than a tenth of a millimetre.
+fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.0001 }
+fn near3(a: Vec3, b: Vec3) -> bool { near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z) }
+
+test "right, ahead and up belong together" {
+    assert RIGHT.cross(AHEAD) == UP
+    assert near3(way_of(0.0, 0.0), AHEAD)
+    assert near3(way_of(std.f32.HALF_PI, 0.0), RIGHT.times(-1.0))
+    assert near3(way_of(1.0, std.f32.HALF_PI), UP)
+}
+test "turned and way_of agree, and yaw_of undoes them" {
+    for i in -6..=6i32 {
+        let yaw = i.to_f32() * 0.5
+        assert near3(AHEAD.turned(yaw), way_of(yaw, 0.0))
+        assert near(turn_between(yaw, yaw_of(way_of(yaw, 0.3))), 0.0)
+        assert near3(turn_about(UP, yaw).apply(vec3(1.0, 2.0, 3.0)), vec3(1.0, 2.0, 3.0).turned(yaw))
+    }
+    assert yaw_of(UP) == 0.0
+}
+test "nothing has no direction, and doesn't become NaN" {
+    assert Vec3 {}.unit() == Vec3 {}
+    assert Vec3 {}.unit_or(UP) == UP
+    assert Vec3 {}.at_most(0.0) == Vec3 {}
+}
+test "towards never goes past" {
+    let (a, b) = (vec3(0.0, 0.0, 0.0), vec3(3.0, 0.0, 4.0))
+    assert near(a.towards(b, 1.0).length(), 1.0)
+    assert near3(a.towards(b, 9.0), b)
+    assert near3(b.towards(b, 1.0), b)
+}
+test "turning takes the short way round" {
+    assert near(turn_between(3.0, -3.0), std.f32.TAU - 6.0)
+    assert near(turn_between(-3.0, 3.0), 6.0 - std.f32.TAU)
+    assert near(turn_towards(3.0, -3.0, 0.1), 3.1)
+    assert near(turn_towards(0.0, 0.05, 0.1), 0.05)
+}
+test "turns after each other" {
+    let left = turn_about(UP, std.f32.HALF_PI)
+    let over = turn_about(RIGHT, std.f32.HALF_PI)
+    // first to the left (-x), which tipping over about x leaves alone
+    assert near3(left.then(over).apply(AHEAD), RIGHT.times(-1.0))
+    // first up, which turning left leaves alone
+    assert near3(over.then(left).apply(AHEAD), UP)
+    assert near3(over.then(over.back()).apply(vec3(1.0, 2.0, 3.0)), vec3(1.0, 2.0, 3.0))
+    let many = Turn {}
+    for _ in 0..1000u64 { many = many.then(turn_about(UP, 0.01)).tidy() }
+    assert near(many.apply(AHEAD).length(), 1.0)
+}

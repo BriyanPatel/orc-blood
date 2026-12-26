@@ -1,0 +1,156 @@
+namespace kit
+
+/// Every form, turned and not, away from the world's middle.
+fn some_solids() -> Vec<Solid> {
+    [
+        ball(vec3(1.0, 2.0, -3.0), 1.5),
+        block(vec3(-2.0, 1.0, 4.0), vec3(2.0, 1.0, 6.0)),
+        block(vec3(5.0, 0.0, 0.0), vec3(3.0, 0.5, 1.0)).facing(0.7),
+        cylinder(vec3(0.0, -1.0, 2.0), 2.0, 0.6),
+        cylinder(vec3(0.0, 3.0, 0.0), 0.3, 5.0).facing(2.0),
+    ]
+}
+/// The same spots every time.
+fn spots(seed: u64, count: u64) -> Vec<Vec3> {
+    let r = std.rand.seeded(seed)
+    let out: Vec<Vec3> = []
+    for _ in 0..count { out.push(vec3(r.range_f32(-8.0, 8.0), r.range_f32(-5.0, 7.0), r.range_f32(-8.0, 8.0))) }
+    out
+}
+
+test "the nearest spot lies on the surface, and the way out leads there" {
+    for s in some_solids() {
+        for p in spots(1, 300) {
+            let n = s.nearest(p)
+            assert near(n.normal.length(), 1.0)
+            assert s.nearest(n.at).far.abs() < 0.001
+            assert p.minus(n.normal.times(n.far)).far_from(n.at) < 0.001
+        }
+    }
+}
+test "inside, on the edge and outside, by hand" {
+    let b = block(vec3(0.0, 0.0, 0.0), vec3(2.0, 4.0, 6.0))
+    assert near(b.nearest(vec3(0.5, 0.0, 0.0)).far, -0.5)
+    assert b.nearest(vec3(0.5, 0.0, 0.0)).normal == RIGHT
+    assert near(b.nearest(vec3(0.0, 5.0, 0.0)).far, 3.0)
+    assert near(b.nearest(vec3(4.0, 6.0, 0.0)).far, 5.0)      // the corner: 3 and 4 away
+    let c = cylinder(vec3(0.0, 0.0, 0.0), 1.0, 2.0)
+    assert near(c.nearest(vec3(0.0, 0.0, 0.0)).far, -1.0)
+    assert near(c.nearest(vec3(0.0, 0.9, 0.0)).far, -0.1)
+    assert near(c.nearest(vec3(4.0, 5.0, 0.0)).far, 5.0)
+    assert ball(vec3(0.0, 0.0, 0.0), 1.0).nearest(vec3(0.0, 0.0, 0.0)).normal == UP
+}
+test "pushed out, a ball just touches" {
+    let pushed = 0u64
+    for s in some_solids() {
+        for p in spots(2, 2000) {
+            if s.push_out(p, 0.5) is .Some(push) {
+                pushed += 1
+                let there = p.plus(push.way.times(push.deep))
+                assert (s.nearest(there).far - 0.5).abs() < 0.001
+            } else {
+                assert s.nearest(p).far >= 0.5
+            }
+        }
+    }
+    assert pushed > 20
+}
+test "a ray stops where the solid begins" {
+    let hits = 0u64
+    let from = spots(3, 500)
+    let to = spots(4, 500)
+    for s in some_solids() {
+        for i in 0..500u64 {
+            let r = ray_to(from[i], to[i])
+            if s.holds(from[i]) {
+                let .Some(h) = r.hits(s) else { assert false ; continue }
+                assert h.far == 0.0
+                continue
+            }
+            // walked slowly along, to compare
+            let walked: Option<f32> = .None
+            for k in 0..3000u64 {
+                let far = k.to_f32() * 0.01
+                if s.holds(r.point(far)) { walked = .Some(far) ; break }
+            }
+            match (r.hits(s), walked) {
+                (.Some(h), .Some(w)) => {
+                    hits += 1
+                    assert (h.far - w).abs() < 0.0111
+                    assert s.nearest(h.at).far.abs() < 0.001
+                    assert h.normal.dot(r.way) < 0.01
+                }
+                // a glancing ray may slip through between two steps of the slow walk
+                (.Some(h), .None) => assert s.nearest(r.point(h.far + 0.005)).far > -0.01
+                (.None, .Some(_)) => assert false
+                (.None, .None) => {}
+            }
+        }
+    }
+    assert hits > 60
+}
+test "the first of many, no further than asked" {
+    let level = [block(vec3(0.0, 0.0, -10.0), vec3(1.0, 1.0, 1.0)), ball(vec3(0.0, 0.0, -5.0), 1.0), ball(vec3(0.0, 0.0, 5.0), 1.0)]
+    let r = ray(Vec3 {}, AHEAD.times(7.0))
+    let .Some(h) = r.first(level, 100.0) else { assert false ; return }
+    assert h.which == 1 && near(h.far, 4.0) && near3(h.normal, vec3(0.0, 0.0, 1.0))
+    assert r.first(level, 3.9).is_none()
+    assert !can_see(Vec3 {}, vec3(0.0, 0.0, -20.0), level)
+    assert can_see(Vec3 {}, vec3(0.0, 0.0, -3.0), level)
+    assert ray(Vec3 {}, Vec3 {}).first(level, 100.0).is_none()
+}
+test "touching is the same both ways, and as the ball says" {
+    let all = some_solids()
+    for a in all {
+        assert a.touches(a)
+        for b in all { assert a.touches(b) == b.touches(a) }
+        for p in spots(5, 200) { assert a.touches(ball(p, 0.4)) == (a.nearest(p).far <= 0.4) }
+    }
+}
+test "blocks and cylinders, turned" {
+    let a = block(Vec3 {}, vec3(2.0, 2.0, 2.0))
+    // corner to side: a block turned by an eighth reaches 1.414 far
+    let turned = block(vec3(2.4, 0.0, 0.0), vec3(2.0, 2.0, 2.0))
+    assert !a.touches(turned)
+    assert a.touches(turned.facing(std.f32.PI / 4.0))
+    assert !a.touches(turned.moved_to(vec3(2.45, 0.0, 0.0)).facing(std.f32.PI / 4.0))
+    // corner past corner: their boxes overlap, they don't
+    let corner = block(vec3(2.0, 0.0, 2.0), vec3(2.0, 2.0, 2.0)).facing(std.f32.PI / 4.0)
+    assert !a.touches(corner)
+    assert a.touches(cylinder(vec3(1.6, 0.0, 1.6), 0.9, 1.0))
+    assert !a.touches(cylinder(vec3(1.7, 0.0, 1.7), 0.9, 1.0))
+    assert !a.touches(cylinder(vec3(0.0, 2.1, 0.0), 0.9, 2.0))
+}
+test "on the surface, the normal is that side's" {
+    let b = block(vec3(10.0, 0.0, 0.0), vec3(2.0, 2.0, 2.0))
+    for x in [11.0f32, 11.000001, 10.999999] {
+        assert b.nearest(vec3(x, 0.3, 0.2)).normal == RIGHT
+        assert cylinder(vec3(10.0, 0.0, 0.0), 1.0, 2.0).nearest(vec3(x, 0.3, 0.0)).normal == RIGHT
+    }
+    let .Some(h) = ray(vec3(20.0, 0.7, 0.3), RIGHT.times(-1.0)).hits(b) else { assert false ; return }
+    assert h.normal == RIGHT && near(h.far, 9.0)
+    // turned by a quarter, its front is where its right side was
+    let .Some(q) = ray(vec3(10.0, 0.0, 9.0), AHEAD).hits(b.facing(std.f32.HALF_PI)) else { assert false ; return }
+    assert near3(q.normal, vec3(0.0, 0.0, 1.0))
+    let .Some(top) = ray(vec3(10.2, 9.0, 0.1), UP.times(-1.0)).hits(cylinder(vec3(10.0, 0.0, 0.0), 1.0, 2.0)) else { assert false ; return }
+    assert top.normal == UP && near(top.far, 8.0)
+}
+test "a triangle has a front" {
+    let (a, b, c) = (vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0))
+    // against the clock seen from +z, so its front looks there
+    let front = ray(vec3(0.2, 0.2, 3.0), AHEAD)
+    let .Some(h) = front.hits_triangle(a, b, c) else { assert false ; return }
+    assert near(h.far, 3.0) && near3(h.normal, vec3(0.0, 0.0, 1.0))
+    assert front.hits_triangle(a, c, b).is_none()
+    assert ray(vec3(0.2, 0.2, -3.0), AHEAD.times(-1.0)).hits_triangle(a, b, c).is_none()
+    assert ray(vec3(0.6, 0.6, 3.0), AHEAD).hits_triangle(a, b, c).is_none()
+    assert ray(vec3(0.2, 0.2, -1.0), AHEAD).hits_triangle(a, b, c).is_none()
+}
+test "bounds hold every turned corner" {
+    for s in some_solids() {
+        let (lo, hi) = s.bounds()
+        for p in spots(6, 300) {
+            if s.holds(p) { assert p.x >= lo.x - 0.001 && p.x <= hi.x + 0.001 && p.y >= lo.y - 0.001 && p.y <= hi.y + 0.001 && p.z >= lo.z - 0.001 && p.z <= hi.z + 0.001 }
+        }
+    }
+}

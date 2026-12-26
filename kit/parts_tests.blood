@@ -1,0 +1,133 @@
+namespace kit
+
+test "colours are read as they are written" {
+    assert rgb(0xFF8001) == Color { r: 255, g: 128, b: 1, a: 255 }
+    assert rgb(0xFF8001).hex() == "FF8001FF" && rgb(0x000000).faded(0.5).hex() == "00000080"
+    assert near(rgb(0xFFFFFF).light().x, 1.0) && rgb(0x000000).light() == Vec3 {}
+    // the middle grey of the sRGB curve
+    assert (rgb(0x808080).light().x - 0.2158).abs() < 0.003
+    assert rgb(0x000000).mix(rgb(0xFFFFFF), 0.5).r == 128
+}
+test "words come out as the page reads them" {
+    let w = Words.new()
+    w.text(.TopLeft, 3.0, 2.5, 5.0, rgb(0xFFFFFF), "Lamps 3\nof 5: 50% \"ok\"")
+    w.box(.BottomRight, 1.0, 1.0, 20.0, 4.0, 1.0, rgb(0x102030).faded(0.5))
+    assert w.lines() == "text tl 3.000 2.500 5.000 FFFFFFFF Lamps 3 of 5: 50% \"ok\"\nbox br 1.000 1.000 20.000 4.000 1.000 10203080\n"
+    w.clear()
+    assert w.lines().is_empty()
+}
+fn read(word: str) -> f32 { (std.num.parse_f64(word) ?? -999.0).to_f32() }
+test "a bar keeps its left end at every corner" {
+    for c in [Corner.TopLeft, .Top, .TopRight, .Middle, .BottomRight] {
+        let whole = placed(c, 3.0, 3.0, 30.0, 2.0, 1600.0, 900.0)
+        let w = Words.new()
+        w.bar(c, 3.0, 3.0, 30.0, 2.0, 0.25, rgb(0xFF0000))
+        let lines = w.lines().lines()
+        let part = lines[1].split(" ")
+        let red = placed(c, read(part[2]), read(part[3]), read(part[4]), read(part[5]), 1600.0, 900.0)
+        assert (red[0] - whole[0]).abs() < 0.1 && (red[2] - whole[2] * 0.25).abs() < 0.1 && red[1] == whole[1]
+    }
+    let empty = Words.new()
+    empty.bar(.TopLeft, 0.0, 0.0, 10.0, 1.0, 0.0, rgb(0xFF0000))
+    assert empty.lines().lines().len() == 1
+}
+test "boxes stay in their corner on every screen" {
+    for (w, h) in [(1280.0f32, 720.0f32), (400.0, 900.0), (3840.0, 2160.0)] {
+        let unit = w.min(h) / 100.0
+        let a = placed(.TopLeft, 2.0, 3.0, 10.0, 5.0, w, h)
+        assert near(a[0], 2.0 * unit) && near(a[1], 3.0 * unit)
+        let b = placed(.BottomRight, 2.0, 3.0, 10.0, 5.0, w, h)
+        assert (w - b[0] - b[2] - 2.0 * unit).abs() < 0.01 && (h - b[1] - b[3] - 3.0 * unit).abs() < 0.01
+        let m = placed(.Middle, 0.0, 0.0, 10.0, 5.0, w, h)
+        assert (m[0] + m[2] * 0.5 - w * 0.5).abs() < 0.01 && (m[1] + m[3] * 0.5 - h * 0.5).abs() < 0.01
+    }
+}
+test "dice with a name come out the same, and names don't disturb each other" {
+    let (a, b, c) = (dice(7, "stones"), dice(7, "stones"), dice(7, "trees"))
+    let same = 0u64
+    for _ in 0..100u64 {
+        let x = a.next()
+        assert x == b.next()
+        if x == c.next() { same += 1 }
+    }
+    assert same == 0
+    let (d, e) = (dice(8, "stones"), dice(7, "stones"))
+    assert d.next() != e.next()
+}
+
+priv const GO: u32 = 0
+priv const JUMP: u32 = 1
+/// The smallest game: go far enough and win.
+struct Tiny { hero: Walker, level: Vec<Solid>, jumps: u64 }
+impl Game for Tiny {
+    fn about() -> About { about("Tiny \"one\"").action("go", ["KeyW", "ArrowUp"]).action("jump", ["Space"]).mouse(.Look) }
+    fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn start(seed: u64, level: u32) -> Self { Tiny { hero: walker(Vec3 {}), level: [block(vec3(0.0, -0.5, 0.0), vec3(40.0, 1.0, 40.0))], jumps: 0 } }
+    fn step(mut g: Self, i: Input) {
+        g.hero.step(wish(0.0, i.axis(9, GO), 0.0), i.pressed(JUMP), i.holds(JUMP), g.level)
+        if g.hero.steer.jumped { g.jumps += 1 }
+    }
+    fn draw(g: Self, mut p: Picture) {
+        for s in g.level { p.solid(s, rgb(0x808080)) }
+        p.solid(g.hero.body(), rgb(0xFF0000))
+        p.camera = camera(vec3(0.0, 5.0, 5.0), g.hero.at, 50.0)
+    }
+    fn state(g: Self) -> State { if g.hero.at.z < -10.0 { .Won } else { .Playing } }
+    fn numbers(g: Self, mut n: Numbers) {
+        n.place("hero", g.hero.at)
+        n.count("jumps", g.jumps.to_i64())
+        n.flag("on_ground", g.hero.on_ground())
+        n.number("infinite", if g.jumps > 2 { 1.0 / 0.0f32 } else { -0.25 })
+    }
+    fn auto(g: Self) -> Option<Moves> { .Some(Moves { held: holding([GO]) }) }
+}
+test "a game tells its actions" {
+    assert Tiny.about().json() == r#"{"name":"Tiny \"one\"","mouse":"look","actions":[{"name":"go","keys":["KeyW","ArrowUp"]},{"name":"jump","keys":["Space"]}]}"#
+}
+fn play_tiny() -> (u64, str) {
+    let r = run<Tiny>(1, 1)
+    while r.game.state() == .Playing && r.steps < 1000 { r.step(r.game.auto() ?? Moves {}) }
+    (r.steps, r.numbers())
+}
+test "a game runs, plays itself and wins, twice the same" {
+    let (a, b) = (play_tiny(), play_tiny())
+    assert a.0 == b.0 && a.0 > 90 && a.0 < 130 && a.1 == b.1
+    assert a.1.starts_with("state won\nhero.x 0\nhero.y ")
+    assert a.1.ends_with("jumps 0\non_ground true\ninfinite -0.25\n")
+}
+test "a held key is pressed once, and an infinite number is told once with its step" {
+    let r = run<Tiny>(1, 1)
+    let jump = Moves { held: holding([JUMP]) }
+    for _ in 0..200u64 { r.step(jump) }
+    assert r.game.jumps == 1
+    let _ = r.numbers()
+    assert r.problem().is_empty()
+    for i in 0..400u64 { r.step(if i % 100 < 50 { Moves {} } else { jump }) }
+    let _ = r.numbers()
+    r.step(jump)
+    let text = r.numbers()
+    assert text.contains("infinite 0\n")
+    assert r.problem().contains("\"infinite\"") && r.problem().contains("(step 600)")
+}
+test "pressed, held and let go" {
+    let i = Input { now: Moves { held: 0b011 }, before: 0b110 }
+    assert i.pressed(0) && !i.pressed(1) && i.holds(1) && i.let_go(2) && !i.let_go(0) && !i.holds(23)
+    assert i.axis(0, 2) == -1.0 && i.axis(0, 1) == 0.0
+}
+test "names that tools can't read are refused" {
+    let r = Numbers.new()
+    r.number("ship speed", 1.0)
+    assert r.wrong.contains("ship speed")
+    let s = Numbers.new()
+    s.word("phase", "two words")
+    assert s.wrong.contains("phase")
+}
+test "a free camera changes the picture and nothing else" {
+    let r = run<Tiny>(1, 1)
+    let before = r.numbers()
+    let there = camera(vec3(1.0, 2.0, 3.0), Vec3 {}, 40.0)
+    r.look_from(.Some(there))
+    assert r.picture(1.0).camera == there && r.picture(1.0).things.len() == 2
+    r.look_from(.None)
+    assert r.picture(1.0).camera != there && r.numbers() == before
+}

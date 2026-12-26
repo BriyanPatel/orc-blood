@@ -1,0 +1,62 @@
+namespace kit
+
+fn place(m: Mesh, i: u32) -> Vec3 { let c = m.corners[i.to_u64()] ; vec3(c[0], c[1], c[2]) }
+fn normal(m: Mesh, i: u32) -> Vec3 { let c = m.corners[i.to_u64()] ; vec3(c[3], c[4], c[5]) }
+/// Corners at the same spot count as one, whatever their normals are.
+fn spot(v: Vec3) -> (i32, i32, i32) { ((v.x * 10000.0).round().to_i32(), (v.y * 10000.0).round().to_i32(), (v.z * 10000.0).round().to_i32()) }
+
+/// Every triangle looks out, normals agree with it, and the shape is closed: each edge is used once each way.
+/// Gives what it holds, cubic metres.
+fn closed(m: Mesh) -> f32 {
+    let edges = Set.new<((i32, i32, i32), (i32, i32, i32))>()
+    let holds: f32 = 0.0
+    for t in 0..m.triangles() {
+        let (i, j, k) = (m.indices[t * 3], m.indices[t * 3 + 1], m.indices[t * 3 + 2])
+        let (a, b, c) = (place(m, i), place(m, j), place(m, k))
+        let out = b.minus(a).cross(c.minus(a))
+        assert out.length() > 0.00001
+        assert out.dot(a.plus(b).plus(c)) > 0.0
+        for n in [i, j, k] {
+            assert near(normal(m, n).length(), 1.0)
+            assert normal(m, n).dot(out) > 0.0
+        }
+        for (p, q) in [(a, b), (b, c), (c, a)] { assert edges.insert((spot(p), spot(q))) }
+        holds += a.dot(b.cross(c)) / 6.0
+    }
+    for t in 0..m.triangles() {
+        for e in 0..3u64 {
+            let (p, q) = (place(m, m.indices[t * 3 + e]), place(m, m.indices[t * 3 + (e + 1) % 3]))
+            assert edges.contains((spot(q), spot(p)))
+        }
+    }
+    holds
+}
+
+test "the box is a closed cube of one metre" {
+    let m = box_mesh()
+    assert m.triangles() == 12 && near(closed(m), 1.0)
+}
+test "ball and cylinder are closed at any roundness, and as big as they should be" {
+    for sides in [0u32, 3, 4, 5, 12, 24, 48] {
+        assert closed(ball_mesh(sides)) > 0.0 && closed(cylinder_mesh(sides)) > 0.0
+    }
+    // a ball of one metre across holds 0.5236, a cylinder 0.7854
+    assert (closed(ball_mesh(48)) - 0.5236).abs() < 0.005
+    assert (closed(cylinder_mesh(48)) - 0.7854).abs() < 0.005
+}
+test "all corners lie within half a metre of the middle" {
+    for m in [box_mesh(), ball_mesh(24), cylinder_mesh(24), plane_mesh()] {
+        for c in m.corners { for k in 0..3u64 { assert c[k].abs() <= 0.500001 } }
+        for i in m.indices { assert i.to_u64() < m.corners.len() }
+    }
+}
+test "the plane is seen from above" {
+    let m = plane_mesh()
+    assert m.triangles() == 2
+    for i in m.indices { assert normal(m, i) == UP }
+}
+test "a triangle without area is left out" {
+    let m = Mesh.new()
+    m.triangle(Vec3 {}, UP, UP.times(2.0))
+    assert m.triangles() == 0 && m.corners.len() == 0
+}

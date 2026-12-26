@@ -1,0 +1,246 @@
+namespace kit
+
+fn floor() -> Solid { block(vec3(0.0, -0.5, 0.0), vec3(40.0, 1.0, 40.0)) }
+/// Stands still for so many steps.
+fn rest(mut w: Walker, level: [Solid], steps: u64) { for _ in 0..steps { w.step(Vec3 {}, false, false, level) } }
+
+test "going diagonally isn't faster, and ahead follows the camera" {
+    assert near(wish(1.0, 1.0, 0.0).length(), 1.0)
+    assert near3(wish(0.0, 1.0, 0.0), AHEAD)
+    assert near3(wish(0.0, 1.0, std.f32.HALF_PI), RIGHT.times(-1.0))
+    assert near3(wish(0.5, 0.0, 0.0), RIGHT.times(0.5))
+}
+test "lands, stands still and stays exactly there" {
+    let level = [floor()]
+    let w = walker(vec3(0.0, 2.0, 0.0))
+    rest(mut w, level, 120)
+    assert w.on_ground() && w.stands_on == .Some(0)
+    let at = w.at
+    assert at.y.abs() < 0.001
+    rest(mut w, level, 600)
+    assert w.at.far_from(at) < 0.001
+}
+test "runs as fast as it says and stops again" {
+    let level = [floor()]
+    let w = walker(vec3(0.0, 0.0, 0.0))
+    for _ in 0..60u64 { w.step(AHEAD, false, false, level) }
+    let from = w.at
+    for _ in 0..60u64 { w.step(AHEAD, false, false, level) }
+    assert (w.at.far_from(from) - w.steer.speed).abs() < 0.02
+    rest(mut w, level, 20)
+    assert w.steer.velocity.level().length() < 0.001
+}
+/// How high a jump goes whose key is held for so many steps.
+fn jump_height(held: u64) -> f32 {
+    let level = [floor()]
+    let w = walker(Vec3 {})
+    rest(mut w, level, 5)
+    let top: f32 = 0.0
+    for i in 0..90u64 {
+        w.step(Vec3 {}, i == 0, i < held, level)
+        top = top.max(w.at.y)
+    }
+    top
+}
+test "a jump reaches as high as it says, a short tap less" {
+    assert (jump_height(90) - Steer {}.jump_high).abs() < 0.02
+    let hop = jump_height(2)
+    assert hop > 0.2 && hop < 0.8
+}
+/// Runs off the edge at z = -20 and presses jump so many steps after the ground is gone.
+fn jumps_after(late: u64) -> bool {
+    let level = [floor()]
+    let w = walker(vec3(0.0, 0.0, -18.0))
+    rest(mut w, level, 5)
+    let gone = 0u64
+    for _ in 0..200u64 {
+        if !w.on_ground() { gone += 1 }
+        w.step(AHEAD, gone == late, true, level)
+        if w.steer.jumped { return true }
+    }
+    false
+}
+test "a jump just after the edge still counts, a late one doesn't" {
+    assert jumps_after(1) && jumps_after(3) && jumps_after(6)
+    assert !jumps_after(8) && !jumps_after(20)
+}
+/// Falls, and presses jump so many steps before the landing. Whether it jumps, holding the key.
+fn jumps_before(early: u64) -> bool {
+    let level = [floor()]
+    let lands = 0u64
+    let w = walker(vec3(0.0, 1.5, 0.0))
+    while !w.on_ground() { w.step(Vec3 {}, false, false, level) ; lands += 1 }
+    let v = walker(vec3(0.0, 1.5, 0.0))
+    for i in 0..lands + 3 {
+        v.step(Vec3 {}, i + early == lands, true, level)
+        if v.steer.jumped { return true }
+    }
+    false
+}
+test "a jump pressed just before landing is kept, a much too early one isn't" {
+    assert jumps_before(1) && jumps_before(4) && jumps_before(7)
+    assert !jumps_before(12)
+}
+test "one press is one jump" {
+    let level = [floor()]
+    let w = walker(Vec3 {})
+    rest(mut w, level, 5)
+    let jumps = 0u64
+    for i in 0..300u64 {
+        w.step(Vec3 {}, i == 0, true, level)
+        if w.steer.jumped { jumps += 1 }
+    }
+    assert jumps == 1
+    // and hammering the key gives none in the air
+    let high: f32 = 0.0
+    for i in 0..40u64 {
+        w.step(Vec3 {}, i % 2 == 0, true, level)
+        high = high.max(w.at.y)
+    }
+    assert high < Steer {}.jump_high + 0.05
+}
+test "walls stop, and one slides along them" {
+    let level = [floor(), block(vec3(0.0, 2.0, -5.0), vec3(40.0, 4.0, 1.0))]
+    let w = walker(Vec3 {})
+    let way = vec3(1.0, 0.0, -1.0).unit()
+    for _ in 0..180u64 { w.step(way, false, false, level) }
+    assert w.bumped
+    assert (w.at.z + 4.1).abs() < 0.02       // the wall's side at -4.5, less the radius
+    assert w.at.x > 6.0
+    assert w.at.y.abs() < 0.01
+}
+test "too fast for a thin wall, and still not through it" {
+    let wall = [block(vec3(0.0, 0.0, -5.0), vec3(10.0, 10.0, 0.1))]
+    let s = slide(Vec3 {}, 0.4, vec3(0.0, 0.0, -9.0), vec3(0.0, 0.0, -540.0), wall)
+    assert (s.middle.z + 4.55).abs() < 0.001 && s.bumped && s.velocity.z == 0.0
+}
+test "running over a gap and up a small step doesn't throw anybody up" {
+    let level = [block(vec3(0.0, -0.5, 5.0), vec3(8.0, 1.0, 10.0)), block(vec3(0.0, -0.5, -5.4), vec3(8.0, 1.0, 10.0)), block(vec3(0.0, 0.0, -6.0), vec3(8.0, 0.3, 4.0))]
+    let w = walker(vec3(0.0, 0.0, 4.0))
+    rest(mut w, level, 5)
+    let (top, off) = (0.0f32, 0u64)
+    for _ in 0..150u64 {
+        w.step(AHEAD, false, false, level)
+        top = top.max(w.at.y)
+        assert w.steer.velocity.y <= 0.0
+        if !w.on_ground() { off += 1 }
+    }
+    // over the gap of 0.4 m, up the step of 0.15 m and down again
+    assert w.at.z < -8.5 && top > 0.14 && top < 0.16 && off < 20
+}
+test "a low ceiling ends a jump" {
+    let level = [floor(), block(vec3(0.0, 1.7, 0.0), vec3(10.0, 1.0, 10.0))]
+    let w = walker(Vec3 {})
+    rest(mut w, level, 5)
+    let top: f32 = 0.0
+    for i in 0..60u64 { w.step(Vec3 {}, i == 0, true, level) ; top = top.max(w.at.y) }
+    assert (top - 0.4).abs() < 0.02 && w.on_ground()
+}
+test "goes along on a lift and on a turning wheel" {
+    let w = walker(vec3(2.0, 0.0, 0.0))
+    let wheel = cylinder(vec3(0.0, -0.5, 0.0), 4.0, 1.0)
+    rest(mut w, [wheel], 5)
+    // a quarter turn to the left in two seconds, while it rises by three metres
+    for i in 1..=120u64 {
+        let k = i.to_f32() / 120.0
+        w.step(Vec3 {}, false, false, [wheel.moved_to(vec3(0.0, -0.5 + 3.0 * k, 0.0)).facing(std.f32.HALF_PI * k)])
+        assert w.on_ground()
+    }
+    assert w.at.far_from(vec3(0.0, 3.0, -2.0)) < 0.02
+}
+test "goes down with a lift" {
+    let w = walker(Vec3 {})
+    let lift = block(vec3(0.0, -0.5, 0.0), vec3(4.0, 1.0, 4.0))
+    rest(mut w, [lift], 5)
+    for i in 1..=120u64 {
+        w.step(Vec3 {}, false, false, [lift.moved_to(vec3(0.0, -0.5 - 0.1 * i.to_f32(), 0.0))])
+        assert w.on_ground()
+    }
+    assert w.at.far_from(vec3(0.0, -12.0, 0.0)) < 0.02
+}
+fn a_long_run() -> Vec3 {
+    let level = [floor(), block(vec3(1.0, 0.5, -3.0), vec3(1.0, 1.0, 1.0)).facing(0.3)]
+    let w = walker(vec3(0.0, 1.0, 0.0))
+    for i in 0..500u64 { w.step(wish(0.3, 1.0, i.to_f32() * 0.01), i % 50 == 0, i % 50 < 20, level) }
+    w.at
+}
+test "the same steps give the same bits" { assert a_long_run() == a_long_run() }
+
+test "a zone tells of each visit once" {
+    let z = zone(block(vec3(0.0, 1.0, -5.0), vec3(4.0, 2.0, 2.0)))
+    let (entered, left) = (0u64, 0u64)
+    for i in 0..200u64 {
+        // there and back
+        let k = if i < 100 { i } else { 200 - i }
+        match z.look(7, ball(vec3(0.0, 0.5, -0.1 * k.to_f32()), 0.4)) {
+            .Entered => entered += 1
+            .Left => left += 1
+            .Inside => assert z.has(7)
+            .Outside => assert !z.has(7)
+        }
+    }
+    assert entered == 2 && left == 2
+}
+test "a zone keeps its visitors apart" {
+    let z = zone(ball(Vec3 {}, 1.0))
+    let here = ball(Vec3 {}, 0.1)
+    assert z.look(1, here) == .Entered && z.look(2, here) == .Entered && z.look(1, here) == .Inside
+    assert z.count() == 2
+    z.forget(1)
+    assert z.count() == 1 && z.look(1, here) == .Entered
+    assert z.look(2, ball(vec3(9.0, 0.0, 0.0), 0.1)) == .Left && z.look(2, ball(vec3(9.0, 0.0, 0.0), 0.1)) == .Outside
+}
+
+test "the camera looks where it says" {
+    let c = camera(vec3(0.0, 0.0, 5.0), Vec3 {}, 90.0)
+    assert near3(c.ahead, AHEAD) && near3(c.up, UP) && near3(c.right(), RIGHT)
+    let .Some(m) = c.shows(Vec3 {}, 2.0) else { assert false ; return }
+    assert near(m.0, 0.0) && near(m.1, 0.0)
+    // 90 degrees up and down: five metres away the edge is five metres high, and ten to the side
+    let .Some(e) = c.shows(vec3(10.0, 5.0, 0.0), 2.0) else { assert false ; return }
+    assert near(e.0, 1.0) && near(e.1, 1.0)
+    assert c.shows(vec3(0.0, 0.0, 6.0), 2.0).is_none()
+}
+fn row(m: [f32; 16], i: u64, r: Vec3) -> f32 { m[i] * r.x + m[4 + i] * r.y + m[8 + i] * r.z + m[12 + i] }
+test "the matrix, shows and ray_through agree" {
+    let c = camera(vec3(3.0, 4.0, 5.0), vec3(-1.0, 0.0, 2.0), 50.0)
+    let m = c.matrix(1.6)
+    for p in [vec3(0.0, 0.0, 2.0), vec3(-2.0, 1.0, 1.0), vec3(-1.0, 0.0, 3.0)] {
+        let r = p.minus(c.at)
+        let .Some(s) = c.shows(p, 1.6) else { assert false ; return }
+        assert near(row(m, 0, r) / row(m, 3, r), s.0) && near(row(m, 1, r) / row(m, 3, r), s.1)
+        assert near(row(m, 2, r) / row(m, 3, r), c.near / r.dot(c.ahead))
+        let back = c.ray_through(s.0, s.1, 1.6)
+        assert back.point(r.length()).far_from(p) < 0.001
+    }
+}
+test "straight down is a camera too" {
+    let c = camera(vec3(0.0, 9.0, 0.0), Vec3 {}, 50.0)
+    assert near3(c.ahead, UP.times(-1.0)) && near(c.up.length(), 1.0) && near(c.up.dot(c.ahead), 0.0)
+}
+test "the camera follows, turns with the mouse and stays out of walls" {
+    let f = follow(Vec3 {})
+    assert near(f.seen(1.0).at.far_from(vec3(0.0, f.above, 0.0)), f.away)
+    for i in 0..300u64 { f.step(vec3(0.0, 0.0, -0.1 * i.to_f32()), 0.0, 0.0, []) }
+    // a little behind while it runs, never far
+    assert f.seen(1.0).at.far_from(vec3(0.0, f.above, -29.9)) < f.away + 1.0
+    // the mouse to the right turns to the right, and up looks up
+    let g = follow(Vec3 {})
+    g.step(Vec3 {}, 0.5, 0.2, [])
+    assert g.seen(1.0).ahead.x > 0.3 && g.tilt > -0.2
+    for _ in 0..200u64 { g.step(Vec3 {}, 0.0, 0.1, []) }
+    assert g.tilt == g.highest
+    // a wall two metres behind
+    let wall = [block(vec3(0.0, 2.0, 2.5), vec3(20.0, 10.0, 1.0))]
+    let h = follow(Vec3 {})
+    h.step(Vec3 {}, 0.0, 0.0, wall)
+    assert h.seen(1.0).at.z < 2.0 - 0.2
+    for _ in 0..200u64 { h.step(Vec3 {}, 0.0, 0.0, []) }
+    assert (h.seen(1.0).at.far_from(vec3(0.0, h.above, 0.0)) - h.away).abs() < 0.01
+}
+test "halfway between two steps the camera is halfway" {
+    let f = follow(Vec3 {})
+    f.step(vec3(0.0, 0.0, -1.0), 0.2, 0.0, [])
+    let (a, b, m) = (f.seen(0.0), f.seen(1.0), f.seen(0.5))
+    assert near3(m.at, a.at.mix(b.at, 0.5)) && near(m.ahead.length(), 1.0) && near(m.up.dot(m.ahead), 0.0)
+}
