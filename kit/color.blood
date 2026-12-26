@@ -15,11 +15,11 @@ pub fn Color.mix(a: Color, b: Color, k: f32) -> Color {
     Color { r: part(a.r, b.r, k), g: part(a.g, b.g, k), b: part(a.b, b.b, k), a: part(a.a, b.a, k) }
 }
 priv fn part(x: u8, y: u8, k: f32) -> u8 { (x.to_f32() + (y.to_f32() - x.to_f32()) * k.clamp(0.0, 1.0) + 0.5).to_u8() }
-/// Red, green and blue as light, 0 to 1: what shading reckons with. Within 0.003 of the sRGB curve.
+/// Red, green and blue as light, 0 to 1: what shading reckons with. The formula of the sRGB standard (IEC 61966-2-1).
 pub fn Color.light(c: Color) -> Vec3 { vec3(as_light(c.r), as_light(c.g), as_light(c.b)) }
 priv fn as_light(v: u8) -> f32 {
     let x = v.to_f32() / 255.0
-    x * (x * (x * 0.305306011 + 0.682171111) + 0.012522878)
+    if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).pow(2.4) }
 }
 /// `RRGGBBAA`.
 pub fn Color.hex(c: Color) -> str {

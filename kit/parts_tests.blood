@@ -5,7 +5,9 @@ test "colours are read as they are written" {
     assert rgb(0xFF8001).hex() == "FF8001FF" && rgb(0x000000).faded(0.5).hex() == "00000080"
     assert near(rgb(0xFFFFFF).light().x, 1.0) && rgb(0x000000).light() == Vec3 {}
     // the middle grey of the sRGB curve
-    assert (rgb(0x808080).light().x - 0.2158).abs() < 0.003
+    assert near(rgb(0x808080).light().x, 0.2158605)
+    // both pieces of the standard's curve
+    assert near(rgb(0x0A0000).light().x, 10.0 / 255.0 / 12.92) && near(rgb(0x00BC00).light().y, 0.5028865) && near(rgb(0x000020).light().z, 0.0144438)
     assert rgb(0x000000).mix(rgb(0xFFFFFF), 0.5).r == 128
 }
 test "words come out as the page reads them" {
