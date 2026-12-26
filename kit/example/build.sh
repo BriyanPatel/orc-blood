@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
 # Puts the example together as the folder of a game (cli/CONTRACT.md) in build/example, and builds it for the browser.
-# BLOOD names the pinned compiler; without it, tools/blood.
+# The compiler and the linker are those of `orc doctor --install`; BLOOD names another compiler or a script around it,
+# which then has to know its own linker.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-blood="$(realpath "${BLOOD:-tools/blood}")"
+tools="${ORC_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/orc-blood}"
+if [ -z "${BLOOD:-}" ]; then
+  BLOOD="$tools/blood-0.0.23/blood"
+  llvm=("$tools"/llvm-*/bin)
+  [ -x "$BLOOD" ] && [ -x "${llvm[0]}/wasm-ld" ] || { echo "build: there is no Blood 0.0.23 with its linker in $tools. Run: node cli/orc.mjs doctor --install" >&2; exit 1; }
+  export BLOOD_WASM_LD="${llvm[0]}/wasm-ld" BLOOD_CC="${llvm[0]}/clang" BLOOD_TOOLCHAIN=local BLOOD_CALLS=off
+  export BLOOD_HOME="$tools/blood-home" BLOOD_CACHE_DIR="$tools/cache/blood-0.0.23" BLOOD_PKG_CACHE="$tools/packages/blood-0.0.23"
+  mkdir -p "$BLOOD_CACHE_DIR"
+fi
+blood="$(realpath "$BLOOD")"
 node kit/plain/make-shader.mjs --check
 to=build/example
 rm -rf "$to"
