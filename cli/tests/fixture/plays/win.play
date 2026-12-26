@@ -1,0 +1,8 @@
+# Right until it is over, then once more from the start.
+hold right 0.5s
+expect state = playing
+expect x > 1.8
+until state = won within 5s hold right
+tap restart
+expect state = playing
+expect x = 0

@@ -1,0 +1,7 @@
+namespace game
+
+test "the square wins on the right" {
+    let g = Game.new()
+    for _ in 0..48u32 { g.step(1) }
+    assert g.over == 1
+}

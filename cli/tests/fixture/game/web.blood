@@ -1,0 +1,92 @@
+/// What the page and `orc` call: CONTRACT.md.
+namespace game
+
+@inline
+priv fn copy_out(mut out: [u8], data: [u8]) -> u32 {
+    if data.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, data) }
+    data.len().to_u32()
+}
+
+@export("orc_abi")
+pub fn c_abi() -> u32 { 1 }
+@export("orc_about")
+pub fn c_about(mut out: [u8]) -> u32 { copy_out(mut out, ABOUT) }
+@export("orc_new")
+pub fn c_new(_seed: u64, _level: u32) -> u64 { std.hot.box_new(Game.new()) }
+@export("orc_free")
+pub fn c_free(h: u64) { let _ = std.hot.box_take<Game>(h) }
+@export("orc_step")
+pub fn c_step(h: u64, held: u32, _look_x: f32, _look_y: f32, _point_x: f32, _point_y: f32, _wheel: f32) {
+    let g = std.hot.box_take<Game>(h)
+    g.step(held)
+    std.hot.box_put(h, move g)
+}
+@export("orc_draw")
+pub fn c_draw(h: u64, width: u32, height: u32, between: f32) {
+    let g = std.hot.box_take<Game>(h)
+    g.draw(width, height, between)
+    std.hot.box_put(h, move g)
+}
+@export("orc_commands")
+pub fn c_commands(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let n = copy_out(mut out, g.out.view_of())
+    std.hot.box_put(h, move g)
+    n
+}
+@export("orc_clear")
+pub fn c_clear(h: u64) {
+    let g = std.hot.box_take<Game>(h)
+    g.out.clear()
+    std.hot.box_put(h, move g)
+}
+@export("orc_numbers")
+pub fn c_numbers(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let text = g.numbers()
+    std.hot.box_put(h, move g)
+    copy_out(mut out, text)
+}
+@export("orc_camera")
+pub fn c_camera(h: u64, mut out: [f32]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let v: [f32; 11] = [g.eye(), 0.0, 5.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.1]
+    std.hot.box_put(h, move g)
+    for i in 0..std.num.min(out.len(), 11u64) { out[i] = v[i] }
+    11
+}
+@export("orc_free_camera")
+pub fn c_free_camera(h: u64, x: f32, _y: f32, _z: f32, _to_x: f32, _to_y: f32, _to_z: f32, lens: f32) {
+    let g = std.hot.box_take<Game>(h)
+    g.look(x, lens)
+    std.hot.box_put(h, move g)
+}
+@export("orc_problem")
+pub fn c_problem(_h: u64, mut _out: [u8]) -> u32 { 0 }
+@export("orc_words")
+pub fn c_words(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let text = "box tl 3 3 40 9 1 000000aa\ntext tl 5 5 5 ffffffff place ${g.x}\ntext b 0 4 6 ffcc00ff <b>not bold</b>\n"
+    std.hot.box_put(h, move g)
+    copy_out(mut out, text)
+}
+@export("orc_want")
+pub fn c_want(h: u64, i: u32, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let path = if i.to_u64() < g.wants.len() { g.wants[i.to_u64()].clone() } else { "" }
+    std.hot.box_put(h, move g)
+    copy_out(mut out, path)
+}
+@export("orc_file")
+pub fn c_file(h: u64, _i: u32, ok: u32, bytes: [u8]) {
+    let g = std.hot.box_take<Game>(h)
+    if ok != 0 && bytes.len() > 0 { g.got += 1 }
+    std.hot.box_put(h, move g)
+}
+/// Goes right until it has won.
+@export("orc_auto")
+pub fn c_auto(_h: u64, mut out: [f32]) -> u32 {
+    for i in 0..std.num.min(out.len(), 6u64) { out[i] = 0.0 }
+    if out.len() > 0 { out[0] = 1.0 }
+    6
+}

@@ -1,0 +1,108 @@
+namespace game
+
+pub const ABOUT: str = r#"{"name": "Test square", "mouse": "none", "actions": [{"name": "right", "keys": ["ArrowRight", "KeyD"]}, {"name": "left", "keys": ["ArrowLeft", "KeyA"]}, {"name": "restart", "keys": ["KeyR"]}, {"name": "crash", "keys": []}, {"name": "ask", "keys": []}, {"name": "smudge", "keys": []}, {"name": "peek", "keys": []}]}"#
+
+const RIGHT: u32 = 1
+const LEFT: u32 = 2
+const RESTART: u32 = 4
+/// Reads past the end of a list.
+const CRASH: u32 = 8
+/// Asks for a file that isn't there.
+const ASK: u32 = 16
+/// Makes a shader with a mistake in it.
+const SMUDGE: u32 = 32
+/// From now on drawing moves the square.
+const PEEK: u32 = 64
+
+const SHADER: str = r#"
+struct Place { at: vec4f }
+@group(0) @binding(0) var<uniform> place: Place;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let corner = vec2f(f32((0x2cu >> i) & 1u), f32((0x32u >> i) & 1u)) - 0.5;
+  return vec4f((corner.x * 0.8 + place.at.x) * place.at.y, corner.y * 0.8, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4f { return vec4f(0.9, 0.3, 0.1, 1.0); }
+"#
+
+pub struct Game {
+    pub x: f32 = 0.0
+    pub before: f32 = 0.0
+    pub steps: u32 = 0
+    pub over: u32 = 0
+    pub wants: Vec<str>
+    pub got: u32 = 0
+    pub out: std.bytes.Bytes
+    made: bool = false
+    smudge: bool = false
+    peeks: bool = false
+    free: Option<f32> = .None
+}
+
+pub fn Game.new() -> Game { Game { wants: ["colours.txt"], out: std.bytes.Bytes.new() } }
+
+pub fn Game.step(mut g: Game, held: u32) {
+    g.steps += 1
+    g.before = g.x
+    if held & RESTART != 0 { g.x = 0.0; g.over = 0 }
+    if held & CRASH != 0 { g.over = g.wants[7].len().to_u32() }
+    if held & ASK != 0 && g.wants.len() == 1 { g.wants.push("not/there.png") }
+    if held & SMUDGE != 0 { g.smudge = true }
+    if held & PEEK != 0 { g.peeks = true }
+    if g.over != 0 { return }
+    if held & RIGHT != 0 { g.x += 0.0625 }
+    if held & LEFT != 0 { g.x -= 0.0625 }
+    if g.x >= 3.0 { g.over = 1 }
+    if g.x <= -3.0 { g.over = 2 }
+}
+
+pub fn Game.look(mut g: Game, x: f32, lens: f32) { g.free = if lens > 0.0 { .Some(x) } else { .None } }
+pub fn Game.eye(g: Game) -> f32 { g.free ?? 0.0 }
+
+pub fn Game.numbers(g: Game) -> str {
+    let state = if g.over == 1 { "won" } else if g.over == 2 { "lost" } else { "playing" }
+    "state $state\nx ${g.x}\nsteps ${g.steps}\nfiles ${g.got}\n"
+}
+
+priv fn Game.put(mut g: Game, op: u32, args: [u32]) {
+    g.out.push_u32_le(op)
+    g.out.push_u32_le(args.len().to_u32())
+    for a in args { g.out.push_u32_le(a) }
+}
+priv fn Game.put_bytes(mut g: Game, op: u32, args: [u32], data: [u8]) {
+    let padded = (data.len() + 3) / 4
+    g.out.push_u32_le(op)
+    g.out.push_u32_le((args.len() + 1 + padded).to_u32())
+    for a in args { g.out.push_u32_le(a) }
+    g.out.push_u32_le(data.len().to_u32())
+    g.out.push_bytes(data)
+    for _ in data.len()..padded * 4 { g.out.push_byte(0) }
+}
+
+/// The codes are those of render/commands.blood.
+pub fn Game.draw(mut g: Game, width: u32, height: u32, between: f32) {
+    if g.peeks { g.x += 0.25 }
+    if !g.made {
+        g.made = true
+        g.put(1, [1, 16, 0x40])
+        g.put_bytes(8, [2], SHADER)
+        g.put(9, [3, 0])
+        g.put(10, [4, 3, 0, 1])
+        g.put(11, [5, 2, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 3, 0])
+    }
+    if g.smudge {
+        g.smudge = false
+        g.put_bytes(8, [9], "@fragment fn fs() -> @location(0) vec4f {\n  return colour_of_nothing;\n}")
+    }
+    let at = std.bytes.Bytes.new()
+    at.push_u32_le((g.before + (g.x - g.before) * between - g.eye()).to_bits())
+    at.push_u32_le((height.to_f32() / width.to_f32() * 0.5).to_bits())
+    at.push_u32_le(0)
+    at.push_u32_le(0)
+    g.put_bytes(3, [1, 0], at.view_of())
+    let (r, b, a) = (0.05f32, 0.2f32, 1.0f32)
+    g.put(12, [1, 0, 0, 0, 0, 1, r.to_bits(), r.to_bits(), b.to_bits(), a.to_bits(), 0])
+    g.put(13, [5])
+    g.put(14, [0, 4])
+    g.put(17, [6, 1, 0, 0])
+    g.put(19, [])
+}

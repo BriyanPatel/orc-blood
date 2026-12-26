@@ -14,6 +14,7 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 |---|---|
 | `CONTRACT.md` | What a game exports so that this command and the page can run it |
 | `orc.mjs`, `lib/` | The commands |
+| `web/` | The page of every game, and what plays its drawing commands. `game.js` and `play.js` run in Node too |
 | `tests/` | `npm test --prefix cli`; `tests/fresh.sh` tries everything on a bare Linux |
 
 What it brings lies in `~/.local/share/orc-blood` (or `ORC_HOME`), pinned by SHA-256 in `lib/tools.mjs`. Linux on x86-64 and Macs with Apple silicon.

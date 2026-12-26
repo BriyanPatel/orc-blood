@@ -1,0 +1,101 @@
+// A game's folder: where it is, what lies in it, and its module.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { Game, lacks } from '../web/game.js';
+import { stopped } from './say.mjs';
+import { folderOf, runBlood } from './tools.mjs';
+
+/** The game that the current folder belongs to, or the one in `from`. */
+export function findGame(from = '.') {
+  const start = path.resolve(from);
+  if (!fs.existsSync(start)) throw stopped(`there is no folder ${from}`, 'Name a game\'s folder, or run orc inside one.');
+  for (let at = start; ; at = path.dirname(at)) {
+    if (fs.existsSync(path.join(at, 'game/package.blood')) && fs.existsSync(path.join(at, 'workspace.blood'))) return at;
+    if (at === path.dirname(at)) throw stopped('here is no game: no folder with workspace.blood and game/package.blood', 'Go into the game\'s folder, or begin one with: orc new NAME');
+  }
+}
+/** A path as people read it: from the game's folder. */
+export const short = (game, file) => path.relative(game, path.resolve(game, file)).split(path.sep).join('/');
+export const built = (game) => path.join(game, '.orc/game.wasm');
+
+/** All files below a folder, sorted, as paths from it with / between them. */
+export function filesIn(folder) {
+  if (!fs.existsSync(folder)) return [];
+  return fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+    .map((e) => path.relative(folder, path.join(e.parentPath, e.name)).split(path.sep).join('/')).filter((f) => !f.split('/').some((p) => p.startsWith('.'))).sort();
+}
+
+/** What Blood's own guide says to do for each of its error codes: a table in the pinned release. */
+let fixes = null;
+function fixFor(code) {
+  if (!fixes) {
+    fixes = new Map();
+    try {
+      for (const l of fs.readFileSync(path.join(folderOf('blood'), 'share/skill/references/errors.md'), 'utf8').split('\n')) {
+        const m = /^\| `(\w+)` \| (.*) \| (.*) \|$/.exec(l);
+        if (m) fixes.set(m[1], m[3]);
+      }
+    } catch { /* then without */ }
+  }
+  return fixes.get(code);
+}
+
+/** Blood's messages in our form. They come as text: `[stage] rejected code: what (file) at file:line:column`, then the
+ *  line of the program and sometimes help. */
+export function fromBlood(game, r) {
+  let list = null, said = '';
+  for (const text of [r.out, ...r.out.split('\n')]) try { const j = JSON.parse(text); said = j.message ?? j.error ?? ''; list = j.diagnostics; if (list || said) break; } catch { /* not this one */ }
+  const problems = (list ?? []).map(String).map((d) => {
+    const [head, ...more] = d.split('\n'), m = /^(?:\[\w+\] )?(?:rejected )?([a-z][a-z0-9_]*): (.*)$/.exec(head);
+    const at = / at ([^\s:]+):(\d+):\d+/.exec(head) ?? /--> ([^\s:]+):(\d+)/.exec(d);
+    const what = (m?.[2] ?? head).replace(/ at [^\s:]+:\d+:\d+.*$/, '').replace(/ \([\w.:/]+\)$/, '');
+    const help = more.filter((l) => /^\s*=?\s*(help|hint|fix|note)\b/i.test(l)).map((l) => l.trim().replace(/^=\s*/, ''));
+    const fix = [...help, fixFor(m?.[1])].filter(Boolean).join('. ');
+    const near = more.map((l) => /^\s*\d+\s*\|\s?(.*)$/.exec(l)?.[1]?.trim()).find(Boolean);
+    return { ...(at && { where: `${short(game, at[1])}:${at[2]}` }), what: `${what}${near ? `, in: ${near}` : ''}`, ...(m && { code: m[1] }), fix: fix ? fix[0].toUpperCase() + fix.slice(1) : 'Read the message; `orc blood guide traps` explains the common ones.' };
+  });
+  if (!problems.length && r.code !== 0) problems.push({ what: `Blood stopped: ${(said || r.err || r.out).trim().split('\n').slice(-6).join('\n').slice(0, 1200)}`, fix: 'Read its message. If it speaks of a missing tool, run: orc doctor' });
+  return problems;
+}
+
+/** Builds the browser's module. { module, bytes, problems }; `module` is missing when it didn't work. */
+export async function build(game) {
+  const file = built(game), next = `${file}.new`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.rmSync(next, { force: true });
+  const r = await runBlood(['--json', '--all-errors', 'build', 'game', '--release', '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '-o', next], { cwd: game, wasm: true });
+  if (r.code !== 0 || !fs.existsSync(next)) return { problems: fromBlood(game, { ...r, code: r.code || 1 }) };
+  fs.renameSync(next, file);
+  const bytes = fs.readFileSync(file), module = new WebAssembly.Module(bytes);
+  const wrong = lacks(module).map((w) => ({ ...w, where: 'game/web.blood' }));
+  return wrong.length ? { problems: wrong, bytes } : { module, bytes, problems: [] };
+}
+
+/** Reads what the game asks for from assets/. Capitals count here, also on a Mac, because they do on the web. */
+export function reader(game) {
+  const names = new Set(filesIn(path.join(game, 'assets')));
+  const missing = [];
+  return {
+    missing,
+    names,
+    read(name) {
+      if (names.has(name)) return new Uint8Array(fs.readFileSync(path.join(game, 'assets', name)));
+      if (!missing.includes(name)) missing.push(name);
+      return null;
+    },
+    problems() {
+      return missing.map((name) => {
+        const near = [...names].find((n) => n.toLowerCase() === name.toLowerCase()) ?? [...names].find((n) => path.posix.basename(n) === path.posix.basename(name));
+        return { where: `assets/${name}`, what: 'the game asks for this file, and it is not there', fix: near ? `There is assets/${near}. Give both the same name.` : 'Put the file there, or take its name out of the game.' };
+      });
+    },
+  };
+}
+
+/** An error of a game in our form. */
+export const asProblem = (e, where) => ({ what: e.message, fix: e.fix ?? 'Look at what the game does there.', ...(where && { where }) });
+export const isGameError = (e) => e?.name === 'GameError';
+
+export const newGame = (module, play) => new Game(module, { seed: play.seed, level: play.level });
+export const sum = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');

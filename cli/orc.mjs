@@ -5,6 +5,7 @@ import { print } from './lib/say.mjs';
 
 const COMMANDS = {
   doctor: ['is this computer ready?', async () => { const m = await import('./lib/doctor.mjs'); return { run: m.doctor, help: m.help }; }],
+  play: ['does it play as it should?', async () => { const m = await import('./lib/play.mjs'); return { run: m.play, help: m.help }; }],
 };
 const [name, ...args] = process.argv.slice(2);
 const json = args.includes('--json');
@@ -18,9 +19,10 @@ if (!COMMANDS[name]) {
   process.exit(print(name, { verdict: 'void', problems: [{ what: `there is no command "${name}"`, fix: `It is one of: ${Object.keys(COMMANDS).join(', ')}.` }] }, json));
 }
 const command = await COMMANDS[name][1]();
-if (args.includes('--help')) { console.log(command.help); process.exit(0); }
+if (args.includes('--help') || (name === 'blood' && !args.length)) { console.log(command.help); process.exit(0); }
 try {
-  process.exitCode = print(name, await command.run(args), json);
+  const answer = await command.run(args);
+  process.exitCode = answer.plain ?? print(name, answer, json);
 } catch (e) {
   if (e.name !== 'Stopped') {
     // Not the game's fault and not the caller's.

@@ -1,0 +1,77 @@
+// orc play with the test game. Needs what `orc doctor --install` brings, but no browser.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { after, test } from 'node:test';
+import { game, says } from './kit.mjs';
+
+const g = game(({ write }) => {
+  write('plays/wrong.play', 'hold right 30\nexpect x = 7\nexpect state = playing\n');
+  write('plays/quiet.play', 'wait 10\n');
+  write('plays/crash.play', 'wait 5\n\ntap crash\nexpect x = 0\n');
+  write('plays/peek.play', 'hold peek 1\nwait 30\nexpect x = 0\n');
+  write('plays/ask.play', 'tap ask\nexpect x = 0\n');
+  write('plays/typo.play', 'hold rihgt 30\nexpect x = 0\n');
+  write('plays/unread.play', 'hold right\nexpect x = 0\n');
+});
+after(g.end);
+
+test('a play that comes true passes, is kept, and tells its numbers', async () => {
+  const { code, json } = await g.orc('play', 'plays/win.play', '--json', '--watch', 'x,files', '--every', '10');
+  assert.equal(code, 0);
+  assert.equal(json.verdict, 'pass');
+  const [p] = json.plays;
+  assert.equal(p.steps, 50);
+  assert.equal(p.expected.length, 5);
+  assert.deepEqual(p.watched.map((w) => w.x), [0, 0.625, 1.25, 1.875, 2.5, 0]);
+  assert.equal(p.numbers.files, 1, 'the game got its file');
+  assert.deepEqual(Object.keys(JSON.parse(g.read('plays/kept.json'))), ['plays/win.play']);
+});
+
+test('several at once: each mistake with its line, what it is and what to do', async () => {
+  const { code, json } = await g.orc('play', 'wrong', 'crash', 'peek', 'ask', 'typo', 'unread', '--json');
+  assert.equal(code, 1);
+  assert.deepEqual(json.plays.map((p) => p.verdict), Array(6).fill('fail'));
+  assert.ok(says(json, /wrong\.play:2$/, /x = 7: it is 1\.875 after 30 steps/));
+  assert.ok(says(json, /crash\.play:3$/, /orc_step: an index past the end of a list \(step 5, with crash held\)/));
+  assert.ok(says(json, /peek\.play:\d$/, /isn't the same every time.* x is 0 in one run/));
+  assert.ok(says(json, /assets\/not\/there\.png/, /not there/));
+  assert.ok(says(json, /typo\.play:1$/, /no action called rihgt/).fix.includes('right, left'));
+  assert.ok(says(json, /unread\.play:1$/, /no time/));
+  assert.ok(json.problems.every((p) => p.fix));
+  assert.deepEqual(Object.keys(JSON.parse(g.read('plays/kept.json'))), ['plays/win.play'], 'only what passed is kept');
+});
+
+test('a play that expects nothing doesn\'t count: exit code 2', async () => {
+  const { code, text } = await g.orc('play', 'quiet');
+  assert.equal(code, 2);
+  assert.match(text, /DOESN'T COUNT/);
+});
+
+test('--auto wins, and what it writes down wins again', async () => {
+  const { code, json } = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+  assert.equal(code, 0);
+  assert.equal(json.numbers.state, 'won');
+  assert.equal(json.steps, 48);
+  assert.match(g.read('plays/auto.play').toString(), /hold right 48\nexpect state = won\n$/);
+  assert.equal((await g.orc('play', 'auto')).code, 0);
+  assert.equal((await g.orc('play', '--auto', '--for', '10')).code, 1, 'too short to win');
+});
+
+test('a step that never ends is stopped', async () => {
+  const h = game(({ swap, write }) => {
+    swap('game/game.blood', 'if held & CRASH != 0 { g.over = g.wants[7].len().to_u32() }', 'if held & CRASH != 0 { while g.steps > 0 { g.got = g.got ^ g.steps } }');
+    write('plays/hang.play', 'wait 3\ntap crash\nexpect x = 0\n');
+  });
+  try {
+    const { code, json } = await h.orc('play', 'hang', '--json');
+    assert.equal(code, 1);
+    assert.ok(says(json, /hang/, /did not end within 15 seconds/), JSON.stringify(json.problems));
+  } finally { h.end(); }
+});
+
+test('two at once in one folder wait for each other and both pass', async () => {
+  const both = await Promise.all([g.orc('play', 'win'), g.orc('play', 'win')]);
+  assert.deepEqual(both.map((b) => b.code), [0, 0]);
+  assert.ok(both.some((b) => /waiting: orc play works in this folder/.test(b.said)));
+  assert.ok(!fs.readdirSync(g.file('.orc/line')).length);
+});

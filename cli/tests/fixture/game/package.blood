@@ -1,0 +1,7 @@
+/// The smallest game that keeps to CONTRACT.md, for the tests of `orc`. A square goes left and right: at 3 it has won,
+/// at -3 it has lost. Some actions do on purpose what a game must not do.
+Package {
+    name: "game"
+    caps: []
+    ffi: Ffi { symbols: ["orc_*"] }
+}
