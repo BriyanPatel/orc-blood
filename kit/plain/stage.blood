@@ -1,0 +1,93 @@
+/// A game with its painter, behind a number: what the functions in a game's `web.blood` call. The contract with the
+/// page and the tools is cli/CONTRACT.md.
+namespace plain
+
+struct Stage<G> {
+    run: kit.Run<G>
+    painter: Painter
+    level: u32
+    own: Vec<kit.Mesh>
+}
+
+fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
+    let l = std.num.min(level, 2)
+    Stage { run: kit.run<G>(seed, l), painter: Painter.new(), level: l, own: G.meshes(l) }
+}
+fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f32) {
+    let p = s.run.picture(between)
+    s.painter.paint(p, s.level, s.own, width, height)
+}
+/// eye, ahead, up, lens, near.
+fn eleven(c: kit.Camera) -> [f32; 11] { [c.at.x, c.at.y, c.at.z, c.ahead.x, c.ahead.y, c.ahead.z, c.up.x, c.up.y, c.up.z, c.lens, c.near] }
+
+/// Copies if there is room, and says how much it is.
+fn give(mut out: [u8], bytes: [u8]) -> u32 {
+    if bytes.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, bytes) }
+    bytes.len().to_u32()
+}
+fn give_floats(mut out: [f32], floats: [f32]) -> u32 {
+    if floats.len() <= out.len() { for i in 0..floats.len() { out[i] = floats[i] } }
+    floats.len().to_u32()
+}
+
+pub fn about<G: kit.Game>(mut out: [u8]) -> u32 { give(mut out, std.bytes.of_str(G.about().json())) }
+pub fn new_game<G: kit.Game + std.Storable>(seed: u64, level: u32) -> u64 { std.hot.box_new(open<G>(seed, level)) }
+pub fn free<G: kit.Game + std.Storable>(h: u64) { std.hot.box_drop<Stage<G>>(h) }
+pub fn step<G: kit.Game + std.Storable>(h: u64, now: kit.Moves) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.run.step(now)
+    std.hot.box_put(h, move s)
+}
+pub fn draw<G: kit.Game + std.Storable>(h: u64, width: u32, height: u32, between: f32) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.draw(width, height, between)
+    std.hot.box_put(h, move s)
+}
+pub fn commands<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let n = give(mut out, s.painter.out.view_of())
+    std.hot.box_put(h, move s)
+    n
+}
+pub fn clear<G: kit.Game + std.Storable>(h: u64) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.painter.out.clear()
+    std.hot.box_put(h, move s)
+}
+pub fn numbers<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let text = s.run.numbers()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
+pub fn problem<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let text = s.run.problem().to_owned()
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(text))
+}
+pub fn camera<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let c = s.run.picture(1.0).camera
+    std.hot.box_put(h, move s)
+    give_floats(mut out, eleven(c))
+}
+pub fn words<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let p = s.run.picture(1.0)
+    std.hot.box_put(h, move s)
+    give(mut out, std.bytes.of_str(p.words.lines()))
+}
+pub fn auto<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
+    let s = std.hot.box_take<Stage<G>>(h)
+    let next = s.run.game.auto()
+    std.hot.box_put(h, move s)
+    let .Some(m) = next else { return 0 }
+    give_floats(mut out, [m.held.to_f32(), m.look_x, m.look_y, m.point_x, m.point_y, m.wheel])
+}
+/// `lens` in radians, as orc_camera gives it; 0 goes back to the game's own camera.
+pub fn free_camera<G: kit.Game + std.Storable>(h: u64, from: kit.Vec3, to: kit.Vec3, lens: f32) {
+    let s = std.hot.box_take<Stage<G>>(h)
+    s.run.look_from(if lens > 0.0 { .Some(kit.camera(from, to, lens / kit.degrees(1.0))) } else { .None })
+    std.hot.box_put(h, move s)
+}

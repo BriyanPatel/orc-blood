@@ -1,0 +1,184 @@
+/// Paints a `kit.Picture` as commands for the graphics card, and runs a game behind the functions of `web.blood`.
+namespace plain
+
+// The codes of the command stream (cli/CONTRACT.md: "with the codes of render/commands.blood"): each command is its
+// code, how many words follow, and those words, all u32, little-endian.
+priv const BUFFER: u32 = 1
+priv const FREE: u32 = 2
+priv const WRITE_BUFFER: u32 = 3
+priv const TEXTURE: u32 = 4
+priv const SHADER: u32 = 8
+priv const LAYOUT: u32 = 9
+priv const GROUP: u32 = 10
+priv const PIPELINE: u32 = 11
+priv const PASS: u32 = 12
+priv const USE_PIPELINE: u32 = 13
+priv const USE_GROUP: u32 = 14
+priv const VERTICES: u32 = 15
+priv const INDICES: u32 = 16
+priv const DRAW: u32 = 17
+priv const DRAW_INDEXED: u32 = 18
+priv const END_PASS: u32 = 19
+
+// Uses of a buffer and a texture, WebGPU's own bits.
+priv const FOR_VERTICES: u32 = 0x20
+priv const FOR_INDICES: u32 = 0x10
+priv const FOR_UNIFORMS: u32 = 0x40
+priv const FOR_TARGETS: u32 = 0x10
+priv const DEPTH32: u32 = 4
+
+// Our objects by number. 0 is the screen. Mesh n has its corners at MESHES + 2n and its indices one after.
+priv const THING_SHADER: u32 = 1
+priv const FRAME_LAYOUT: u32 = 2
+priv const FRAME_GROUP: u32 = 3
+priv const FRAME: u32 = 4
+priv const THING_PIPELINE: u32 = 5
+priv const SKY_PIPELINE: u32 = 6
+priv const DEPTH: u32 = 7
+priv const THINGS: u32 = 8
+priv const SKY_SHADER: u32 = 9
+priv const MESHES: u32 = 16
+
+priv const FRAME_FLOATS: u64 = 48
+priv const THING_BYTES: u32 = 64
+/// box, ball, cylinder, plane; the game's own come after them.
+priv const BUILT_IN: u32 = 4
+
+struct Painter {
+    out: std.bytes.Bytes
+    ready: bool = false
+    /// Indices in each mesh.
+    counts: Vec<u32>
+    wide: u32 = 0
+    high: u32 = 0
+    /// How many things the buffer has room for.
+    room: u32 = 0
+}
+fn Painter.new() -> Painter { Painter { out: std.bytes.Bytes.new(), counts: [] } }
+
+priv fn Painter.put(mut p: Painter, code: u32, words: [u32]) {
+    p.out.push_u32_le(code)
+    p.out.push_u32_le(words.len().to_u32())
+    for w in words { p.out.push_u32_le(w) }
+}
+/// A command that ends with bytes, which their length goes before.
+priv fn Painter.put_bytes(mut p: Painter, code: u32, words: [u32], bytes: [u8]) {
+    let filled = (bytes.len() + 3) / 4
+    p.out.push_u32_le(code)
+    p.out.push_u32_le((words.len() + 1 + filled).to_u32())
+    for w in words { p.out.push_u32_le(w) }
+    p.out.push_u32_le(bytes.len().to_u32())
+    p.out.push_bytes(bytes)
+    for _ in bytes.len()..filled * 4 { p.out.push_byte(0) }
+}
+priv fn Painter.buffer(mut p: Painter, id: u32, bytes: [u8], use: u32) {
+    p.put(BUFFER, [id, std.num.max((bytes.len() + 3) / 4 * 4, 4).to_u32(), use])
+    if !bytes.is_empty() { p.put_bytes(WRITE_BUFFER, [id, 0], bytes) }
+}
+
+/// What stays the same from picture to picture.
+priv fn Painter.prepare(mut p: Painter, level: u32, own: [kit.Mesh]) {
+    let sides = if level == 0 { 12u32 } else if level == 1 { 24 } else { 40 }
+    p.put_bytes(SHADER, [THING_SHADER], std.bytes.of_str(THING_WGSL))
+    p.put_bytes(SHADER, [SKY_SHADER], std.bytes.of_str(SKY_WGSL))
+    p.put(LAYOUT, [FRAME_LAYOUT, 0])
+    p.put(BUFFER, [FRAME, (FRAME_FLOATS * 4).to_u32(), FOR_UNIFORMS])
+    p.put(GROUP, [FRAME_GROUP, FRAME_LAYOUT, 0, FRAME])
+    // id, shader, depth on, compare, depth written, bias, hide backs, clockwise, blend, has colours; then how many
+    // layouts, targets and vertex slots, and these
+    p.put(PIPELINE, [THING_PIPELINE, THING_SHADER, 1, 2, 1, 0, 1, 0, 0, 1, 1, 1, 2, FRAME_LAYOUT, 0,
+        24, 0, 2, 0, 0, 1, 1, 12, 1,
+        THING_BYTES, 1, 4, 2, 0, 2, 3, 16, 2, 4, 32, 2, 5, 48, 2])
+    p.put(PIPELINE, [SKY_PIPELINE, SKY_SHADER, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, FRAME_LAYOUT, 0])
+    p.mesh(kit.box_mesh())
+    p.mesh(kit.ball_mesh(sides))
+    p.mesh(kit.cylinder_mesh(sides))
+    p.mesh(kit.plane_mesh())
+    for m in own { p.mesh(m) }
+    p.ready = true
+}
+priv fn Painter.mesh(mut p: Painter, m: kit.Mesh) {
+    let id = MESHES + p.counts.len().to_u32() * 2
+    let (corners, indices) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    for c in m.corners { for v in c { corners.push_u32_le(v.to_bits()) } }
+    for i in m.indices { indices.push_u32_le(i) }
+    p.buffer(id, corners.view_of(), FOR_VERTICES)
+    p.buffer(id + 1, indices.view_of(), FOR_INDICES)
+    p.counts.push(m.indices.len().to_u32())
+}
+
+fn mesh_of(s: kit.Shape) -> u32 { match s { .Box => 0, .Ball => 1, .Cylinder => 2, .Plane => 3, .Own(n) => BUILT_IN + std.num.min(n, 1000000) } }
+
+/// Commands for one picture. It adds to what wasn't cleared yet.
+fn Painter.paint(mut p: Painter, picture: kit.Picture, level: u32, own: [kit.Mesh], width: u32, height: u32) {
+    if width == 0 || height == 0 { return }
+    if !p.ready { p.prepare(level, own) }
+    if width != p.wide || height != p.high {
+        if p.wide > 0 { p.put(FREE, [DEPTH]) }
+        p.put(TEXTURE, [DEPTH, width, height, 1, 1, DEPTH32, FOR_TARGETS])
+        p.wide = width
+        p.high = height
+    }
+    let many = picture.things.len().to_u32()
+    if many > p.room {
+        if p.room > 0 { p.put(FREE, [THINGS]) }
+        p.room = std.num.max(many + many / 2, 64)
+        p.put(BUFFER, [THINGS, p.room * THING_BYTES, FOR_VERTICES])
+    }
+    p.put_bytes(WRITE_BUFFER, [FRAME, 0], frame_bytes(picture, width.to_f32() / height.to_f32()).view_of())
+    // things of one shape stand together, so each shape is one draw
+    let bytes = std.bytes.Bytes.new()
+    let draws: Vec<(u32, u32, u32)> = []
+    let first: u32 = 0
+    for m in 0..p.counts.len().to_u32() {
+        let count: u32 = 0
+        for t in picture.things {
+            if mesh_of(t.shape) != m { continue }
+            thing_bytes(mut bytes, t, picture.camera.at)
+            count += 1
+        }
+        if count > 0 && p.counts[m.to_u64()] > 0 { draws.push((m, count, first)) }
+        first += count
+    }
+    if !bytes.is_empty() { p.put_bytes(WRITE_BUFFER, [THINGS, 0], bytes.view_of()) }
+
+    // one target, no timer; the screen, layer, size, cleared to black; then depth, cleared to 0, which is far away
+    p.put(PASS, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0x3F800000, 1, DEPTH, 0, 1, 0])
+    p.put(USE_GROUP, [0, FRAME_GROUP])
+    p.put(USE_PIPELINE, [SKY_PIPELINE])
+    p.put(DRAW, [3, 1, 0, 0])
+    if !draws.is_empty() {
+        p.put(USE_PIPELINE, [THING_PIPELINE])
+        p.put(VERTICES, [1, THINGS, 0])
+    }
+    for (m, count, from) in draws {
+        p.put(VERTICES, [0, MESHES + m * 2, 0])
+        p.put(INDICES, [MESHES + m * 2 + 1, 0])
+        p.put(DRAW_INDEXED, [p.counts[m.to_u64()], count, 0, 0, from])
+    }
+    p.put(END_PASS, [])
+}
+
+/// The struct `Frame` of thing.wgsl and sky.wgsl.
+fn frame_bytes(p: kit.Picture, aspect: f32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    let c = p.camera
+    for v in c.matrix(aspect) { b.push_u32_le(v.to_bits()) }
+    let high = (c.lens * 0.5).tan()
+    let haze = if p.haze > 0.0 { 3.0 / p.haze } else { 0.0 }
+    for v in [
+        c.right().times(high * aspect), c.up.times(high), c.ahead,
+        p.sun.unit_or(kit.UP), p.sun_color.light(), p.sky.light(), p.horizon.light(),
+        kit.vec3(p.stars.clamp(0.0, 1.0), haze, p.shade.clamp(0.0, 1.0)),
+    ] { for x in [v.x, v.y, v.z, 0.0] { b.push_u32_le(x.to_bits()) } }
+    b
+}
+/// Three rows that take a corner to its place seen from the camera, then the colour as light and the glow.
+fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) {
+    // nothing is quite flat, or its normals would have no length
+    let (sx, sy, sz) = (t.size.x.abs().max(0.0001), t.size.y.abs().max(0.0001), t.size.z.abs().max(0.0001))
+    let (x, y, z) = (t.turn.apply(kit.vec3(sx, 0.0, 0.0)), t.turn.apply(kit.vec3(0.0, sy, 0.0)), t.turn.apply(kit.vec3(0.0, 0.0, sz)))
+    let at = t.at.minus(eye)
+    let color = t.color.light()
+    for v in [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, color.x, color.y, color.z, t.glow.clamp(0.0, 1.0)] { b.push_u32_le(v.to_bits()) }
+}

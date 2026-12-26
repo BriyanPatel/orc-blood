@@ -1,0 +1,102 @@
+namespace plain
+
+priv struct Command { code: u32, words: Vec<u32> }
+fn word(bytes: [u8], i: u64) -> u32 { bytes[i * 4].to_u32() | bytes[i * 4 + 1].to_u32() << 8 | bytes[i * 4 + 2].to_u32() << 16 | bytes[i * 4 + 3].to_u32() << 24 }
+fn float(bytes: [u8], i: u64) -> f32 { std.f32.from_bits(word(bytes, i)) }
+/// The stream read back, as the page does it.
+fn read(bytes: [u8]) -> Vec<Command> {
+    let out: Vec<Command> = []
+    let at: u64 = 0
+    while at < bytes.len() / 4 {
+        let n = word(bytes, at + 1).to_u64()
+        out.push(Command { code: word(bytes, at), words: [word(bytes, at + 2 + k) for k in 0..n] })
+        at += 2 + n
+    }
+    assert at * 4 == bytes.len()
+    out
+}
+fn codes(c: Vec<Command>) -> Vec<u32> { [x.code for x in c] }
+fn a_picture() -> kit.Picture {
+    let p = kit.Picture.new()
+    p.box(kit.Vec3 {}, kit.vec3(1.0, 2.0, 3.0), kit.rgb(0xFF0000))
+    p.ball(kit.vec3(5.0, 0.0, 0.0), 1.0, kit.rgb(0x00FF00))
+    p.box(kit.vec3(1.0, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x0000FF))
+    p
+}
+
+test "the first picture makes everything, the next one only draws" {
+    let p = Painter.new()
+    p.paint(a_picture(), 1, [], 640, 360)
+    let first = read(p.out.view_of())
+    for made in [SHADER, LAYOUT, GROUP, PIPELINE, TEXTURE, BUFFER, PASS, DRAW_INDEXED, END_PASS] { assert codes(first).contains(made) }
+    p.out.clear()
+    p.paint(a_picture(), 1, [], 640, 360)
+    let next = codes(read(p.out.view_of()))
+    assert next == [WRITE_BUFFER, WRITE_BUFFER, PASS, USE_GROUP, USE_PIPELINE, DRAW, USE_PIPELINE, VERTICES, VERTICES, INDICES, DRAW_INDEXED, VERTICES, INDICES, DRAW_INDEXED, END_PASS]
+}
+test "boxes stand together, however they were named" {
+    let p = Painter.new()
+    p.paint(a_picture(), 0, [], 640, 360)
+    let draws = [c.words.clone() for c in read(p.out.view_of()) if c.code == DRAW_INDEXED]
+    assert draws.len() == 2
+    // indices, how many, first index, first corner, first thing
+    assert draws[0] == [36, 2, 0, 0, 0]
+    assert draws[1][1] == 1 && draws[1][4] == 2
+}
+test "a new size makes a new depth picture, more things a bigger buffer, and both give the old ones back" {
+    let p = Painter.new()
+    p.paint(a_picture(), 0, [], 640, 360)
+    p.out.clear()
+    p.paint(a_picture(), 0, [], 800, 600)
+    let resized = read(p.out.view_of())
+    assert resized[0].code == FREE && resized[0].words == [DEPTH]
+    assert resized[1].code == TEXTURE && resized[1].words[1] == 800 && resized[1].words[2] == 600
+    p.out.clear()
+    let many = kit.Picture.new()
+    for i in 0..500u64 { many.ball(kit.vec3(i.to_f32(), 0.0, 0.0), 0.5, kit.rgb(0xFFFFFF)) }
+    p.paint(many, 0, [], 800, 600)
+    let grown = read(p.out.view_of())
+    assert grown[0].code == FREE && grown[0].words == [THINGS]
+    assert grown[1].code == BUFFER && grown[1].words[1] >= 500 * THING_BYTES
+}
+test "an empty picture, no size and an unknown shape do no harm" {
+    let p = Painter.new()
+    p.paint(kit.Picture.new(), 0, [], 0, 360)
+    assert p.out.is_empty()
+    p.paint(kit.Picture.new(), 0, [], 640, 360)
+    p.out.clear()
+    let q = kit.Picture.new()
+    q.add(kit.Thing { shape: .Own(3), at: kit.Vec3 {} })
+    p.paint(q, 0, [], 640, 360)
+    assert !codes(read(p.out.view_of())).contains(DRAW_INDEXED)
+}
+test "own shapes come after the built-in ones" {
+    let m = kit.Mesh.new()
+    m.triangle(kit.Vec3 {}, kit.RIGHT, kit.UP)
+    let q = kit.Picture.new()
+    q.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {} })
+    let p = Painter.new()
+    p.paint(q, 0, [m], 640, 360)
+    let draws = [c.words.clone() for c in read(p.out.view_of()) if c.code == DRAW_INDEXED]
+    assert draws.len() == 1 && draws[0][0] == 3
+}
+fn row(b: [u8], r: u64, c: kit.Vec3) -> f32 { float(b, r) * c.x + float(b, r + 1) * c.y + float(b, r + 2) * c.z + float(b, r + 3) }
+test "what the card gets for a thing takes its corners to the right place" {
+    let turn = kit.turn_about(kit.UP, 0.5).then(kit.turn_about(kit.RIGHT, 0.3))
+    let t = kit.Thing { shape: .Box, at: kit.vec3(3.0, 4.0, 5.0), size: kit.vec3(1.0, 2.0, 3.0), turn, glow: 0.5 }
+    let eye = kit.vec3(1.0, 1.0, 1.0)
+    let b = std.bytes.Bytes.new()
+    thing_bytes(mut b, t, eye)
+    assert b.len() == THING_BYTES.to_u64()
+    let bytes = b.view_of()
+    let corner = kit.vec3(0.5, -0.5, 0.5)
+    let there = turn.apply(corner.stretched(t.size)).plus(t.at).minus(eye)
+    assert kit.vec3(row(bytes, 0, corner), row(bytes, 4, corner), row(bytes, 8, corner)).far_from(there) < 0.0001
+    assert float(bytes, 15) == 0.5
+}
+test "answers that don't fit aren't cut" {
+    let small: [u8; 2] = [7, 7]
+    assert give(mut small, [1, 2, 3]) == 3 && small[0] == 7
+    let right: [u8; 3] = [0, 0, 0]
+    assert give(mut right, [1, 2, 3]) == 3 && right[2] == 3
+}
