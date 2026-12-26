@@ -39,9 +39,9 @@ async function builds() {
 async function draws() {
   const browser = await launch();
   // WebGPU is there only for pages from this computer or with https.
-  const server = http.createServer((_, a) => a.setHeader('content-type', 'text/html').end('<!doctype html>')).listen(0, '127.0.0.1');
+  const server = http.createServer((_, a) => a.setHeader('content-type', 'text/html').end('<!doctype html>'));
   try {
-    await new Promise((r) => { server.once('listening', r); if (server.listening) r(); });
+    await new Promise((r, no) => { server.once('error', (e) => no(stopped(`a page can't be served on this computer: ${e.code}`, 'Look whether 127.0.0.1 may be used here.', 'the page'))); server.listen(0, '127.0.0.1', r); });
     const page = await browser.newPage({ viewport: { width: 64, height: 64 } });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     // On a canvas, and read from a picture of the page: that is the whole way of orc see.
@@ -66,7 +66,7 @@ async function draws() {
     }, png);
     if (String(got) !== '255,0,0,255') throw stopped(`the browser drew red, and the picture shows ${got}`, REPORT, 'browser');
     return `drew a picture without a graphics card (Chrome ${browser.version()})`;
-  } finally { server.close(); await browser.close(); }
+  } finally { server.close(); server.closeAllConnections(); await browser.close(); }
 }
 
 export async function doctor(argv) {

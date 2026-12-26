@@ -23,7 +23,7 @@ const claim = (file, text) => {
  *  place anew; so only who holds `clears` looks again and removes. */
 const clear = (file) => {
   const broom = path.join(path.dirname(file), 'clears'), me = `${process.pid} ${Math.random()}`;
-  if (!claim(broom, me)) { if (!alive(read(broom))) fs.rmSync(broom, { force: true }); return; }
+  if (!claim(broom, me)) { const who = read(broom); if (who !== null && !alive(who)) fs.rmSync(broom, { force: true }); return; }
   try { const text = read(file); if (text !== null && !alive(text)) fs.rmSync(file, { force: true }); } finally { fs.rmSync(broom, { force: true }); }
 };
 
