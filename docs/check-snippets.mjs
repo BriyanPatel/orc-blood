@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Compiles every Blood code block in docs/blood.md with Blood 0.0.23.
-// `blood` / `blood ok` blocks must pass `blood check`; `blood fail` blocks must fail it.
-// Set BLOOD=/path/to/blood if Blood 0.0.23 is not on PATH or in tools/blood.
+// `blood` / `blood ok` blocks must pass `blood check`.
+// `blood fail <expected>` blocks must fail `blood check` with a diagnostic containing `<expected>`.
+// Set BLOOD=/path/to/blood if Blood 0.0.23 is not on PATH or in ORC_HOME.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -111,12 +112,19 @@ const checks = [];
 for (const s of allFences) {
   if (s.info === 'sh' || s.info === 'bash' || s.info === 'text') continue;
   if (s.info === 'blood' || s.info === 'blood ok') {
-    checks.push({ ...s, expectPass: true });
-  } else if (s.info === 'blood fail') {
-    checks.push({ ...s, expectPass: false });
+    checks.push({ ...s, expectPass: true, expectDiag: null });
+  } else if (s.info === 'blood fail' || s.info.startsWith('blood fail ')) {
+    const expectDiag = s.info.slice('blood fail'.length).trim();
+    if (!expectDiag) {
+      console.error(
+        `Line ${s.line}: "blood fail" must include expected diagnostic text (e.g. "blood fail old_syntax").`
+      );
+      process.exit(1);
+    }
+    checks.push({ ...s, expectPass: false, expectDiag });
   } else {
     console.error(
-      `Line ${s.line}: unrecognized fence "${s.info || '(bare)'}". Tag every fence as blood ok, blood fail, or sh.`
+      `Line ${s.line}: unrecognized fence "${s.info || '(bare)'}". Tag every fence as blood ok, blood fail <expected>, or sh.`
     );
     process.exit(2);
   }
@@ -183,10 +191,17 @@ try {
       }
     } else {
       failCount++;
-      if (compilerRejected) {
-        const firstDiag = String(parsed.diagnostics[0]).split('\n')[0];
+      const firstDiag = compilerRejected ? String(parsed.diagnostics[0]).split('\n')[0] : '';
+      if (compilerRejected && firstDiag.includes(s.expectDiag)) {
         console.log(`ok   line ${String(s.line).padStart(3)}  [fail]  ${s.heading}`);
         if (verbose) console.log(`     -> ${firstDiag}`);
+      } else if (compilerRejected) {
+        failures++;
+        console.error(
+          `FAIL line ${String(s.line).padStart(3)}  [wrong diagnostic]  ${s.heading}`
+        );
+        console.error(`     expected: ${s.expectDiag}`);
+        console.error(`     actual:   ${firstDiag}`);
       } else {
         failures++;
         console.error(

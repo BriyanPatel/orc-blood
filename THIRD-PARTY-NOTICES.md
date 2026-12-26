@@ -8,6 +8,7 @@ Parts of ORC BLOOD are taken over from works by others and written anew in Blood
 | FreeBSD msun, 64-bit sine and arccosine (Sun Microsystems) | `packages/basis/trig.blood` (`sin_f64`), `packages/model/math.blood` | Sun's permissive notice |
 | Godot 4.7.2: clip import, sampling, mixing, cross-fades and key thinning | `packages/model/clips.blood`, `packages/model/pose.blood`, `packages/model/player.blood`, `packages/model/math.blood` | MIT |
 | xxhash-rust 0.8.21 (XXH3 by Yann Collet) | `packages/basis/xxh3.blood`, `packages/basis/xxh3_secret.blood` | BSL-1.0 |
+| Blood 0.0.23 (`blood guide effects`, earlier example in git history) | `docs/blood.md` | MIT |
 
 Not in this repo, but inside every game: Blood's standard library and its package `image` (MIT, Anomaly; the notices come with the compiler). The compiler fetches `image`, and `package.lock` pins it.
 
@@ -205,4 +206,30 @@ SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
 FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+```
+
+## Blood
+
+```text
+MIT License
+
+Copyright (c) 2026 Anomaly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```

@@ -2,18 +2,20 @@
 
 This is an **ORC BLOOD** game written in **Blood 0.0.23** (browser WebGPU, single-player 3D).
 
+Start in `game/game.blood` with `impl kit.Game for Play`, read `engine/kit/README.md`, and leave `game/web.blood` untouched.
+
 ## Commands
 
 Run everything through `orc` — never invoke `blood` directly in parallel (two Blood runs in one folder cancel each other, `blood` is not on `PATH`, and `orc` sets the wasm32 workarounds).
 
 ```sh
-orc doctor                               # check Blood 0.0.23, clang, wasm-ld, browser
+orc doctor [--install]                   # check or install Blood 0.0.23, clang, wasm-ld, browser
 orc check [--quick] [--json]             # full check, or --quick (types and rules in 1-2 s)
-orc see [play] [--strip 12] [--json]     # shot, strip, or film -> .orc/see/{picture.png,strip.png,film.webm}
+orc see [play] [--strip 12] [--json]     # shot, strip, or --film -> .orc/see/
 orc see --from 0,20,30 --to 0,0,0        # free camera shot (never changes game numbers)
-orc play plays/<name>.play [--watch a,b] # run a written play, check expect lines, watch numbers
-orc play --auto [--json]                 # drive the game via orc_auto
-orc blood guide [std|language|traps]     # read Blood's built-in guide
+orc play win [--watch score,ship.x]      # run plays/win.play, check expects, watch numbers
+orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
+orc blood guide list                     # list Blood's built-in guide topics (std, language, traps, ...)
 orc blood map --sig 'kit.*'              # list signatures in a package or module
 orc blood show NAME                      # inspect a symbol's docs, signature, or callers
 ```
@@ -25,24 +27,22 @@ orc blood show NAME                      # inspect a symbol's docs, signature, o
 ## Folder layout
 
 - `workspace.blood` — pinned Blood version and workspace members.
-- `game/` — your game code (`package.blood`, `game.blood`, and `web.blood` for `@export`s).
-- `engine/` — vendored engine packages and `engine/docs/` copied by `orc new`. **Do not edit `engine/`.**
-- `assets/` — files loaded through `orc_want` / `orc_file`.
+- `game/` — your game code (`package.blood`, `game.blood`, and `web.blood` — leave `web.blood` as generated).
+- `engine/` — vendored engine packages (`engine/kit/README.md`) and `engine/docs/` copied by `orc new`. **Do not edit `engine/`.**
+- `assets/` — files loaded by the game.
 - `plays/` — deterministic `.play` scripts.
 
 ## Non-obvious rules
 
-1. **Blood is not Rust or TypeScript.** Read `engine/docs/blood.md` and use `orc blood guide|map|show` before guessing syntax:
-   - No `use`/`import`, no `::` (use `.`), no `let mut` (`let` is mutable), no `as` casts (use `.to_f32()`, `.to_u64()`), no `usize`, no `/* */` comments, no `if let` (use `is` or `let ... else`), no `dyn`.
-   - Repeat `mut` and `move` at free-function call sites (`step(mut g, move x)`). Dot receiver `mut` is automatic.
-   - Methods are `Type.name(x: Type, ...)`; `self` is reserved.
-   - Enum values require `.Variant` or `Enum.Variant` (never bare `Some(x)` / `None`).
-   - Derive `Copy`, never derive or implement `Clone` (`.clone()` is built in).
-   - Return type goes before `needs { ... }` and `fails { ... }`.
-2. **Never read a clock.** `orc_step` runs at fixed `1/60` s. Seed all randomness from `orc_new(seed, level)`. `orc_draw` must not mutate game state.
-3. **Keep `@export`s in `game/web.blood`.** Blood drops `@export` functions from dependency packages.
-4. **Report state and trouble cleanly.** In `orc_numbers`, put `state` first (`playing`, `won`, `lost`, `menu`). Never emit `NaN` or infinity in numbers; report fatal errors through `orc_problem`. Make restart a normal game action so plays can test win, loss, and restart.
-5. **Never position HUD in pixels.** In `orc_words`, anchor boxes and text to corners/edges (`tl..br`) in hundredths of `min(width, height)`.
-6. **Diagnose black frames first.** Run `orc see --json` to read shader/GPU errors, missing files, camera pose, and draw count before guessing.
-7. **Check conventions before placing meshes or lights.** Read `engine/docs/first-page.md` for axes, units, winding, depth, and colour space.
-8. **Software rendering is for looks only.** Headless software WebGPU verifies pixels and errors; never use it for frame-time benchmarks.
+1. **Blood is not Rust or TypeScript.** Read `engine/docs/blood.md` and use `orc blood guide|map|show` before guessing:
+   - No `use`/`import`, no `::` (use `.`), no `let mut` (`let` is mutable), no `as` casts (use `.to_f32()`, `.to_u64()`), no `usize`, no `/* */`, no `if let` (use `is` or `let ... else`), no `dyn`.
+   - Every `const` needs `: Type`. Repeat `mut` at call sites (dot receiver `mut` is automatic); `move` is optional at call sites and values passed to `push`/`insert` are moved anyway.
+   - Methods are `Type.name(x: Type, ...)`; traits use `impl Trait for Type`; `self` is reserved.
+   - Enum values need `.Variant` or `Enum.Variant`. Derive `Eq` for `==`, derive `Copy` to copy, never derive `Clone`.
+   - Return type goes before `needs` and `fails`. No `std.sys.Stdio` in game code — report values in `numbers` and inspect with `orc play --watch`.
+2. **Never read a clock.** `step` runs at fixed `1/60` s (`kit.STEP`). Seed all randomness with `kit.dice(seed, "name")`. `draw` starts with an empty `kit.Picture` and must not mutate game state.
+3. **Wire state, numbers, and restart cleanly.** Return `.Menu`, `.Playing`, `.Won`, or `.Lost` from `fn state`. Emit finite numbers in the same order every step via `n.number`/`n.count`/`n.place`/`n.flag`/`n.word`. Make restart an action in `about()` so plays can test win, loss, and restart.
+4. **Never position HUD in pixels.** Use `p.words.text(.TopLeft, ...)` / `.box` / `.bar` (hundredths of `min(width, height)`).
+5. **Diagnose black frames first.** Run `orc see --json` for shader/GPU errors, missing files, camera pose, and draw count.
+6. **Check conventions before placing meshes or lights.** Read `engine/docs/first-page.md` (+Y up, -Z ahead, metres, CCW, camera-relative, reverse-Z, linear light, `kit.camera` lens in degrees).
+7. **Software rendering is for looks only.** Never use headless software WebGPU for frame-time benchmarks.

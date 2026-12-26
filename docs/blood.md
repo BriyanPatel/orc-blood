@@ -1,15 +1,14 @@
 # Blood is not Rust or TypeScript
 
-ORC BLOOD pins **Blood 0.0.23**. One statement per line (`;` optional), `//` and `///` comments only, and no imports. Every `blood ok` block below passes `blood check` and every `blood fail` block fails it — run `node docs/check-snippets.mjs` to re-verify.
+ORC BLOOD pins **Blood 0.0.23**. Statements go one per line (`;` is optional, or separates statements on one line), comments are `//` and `///` only (no `/* */`), and there are no imports. Every `blood ok` block below passes `blood check` and every `blood fail <reason>` block fails with that diagnostic — run `node docs/check-snippets.mjs` to re-verify.
 
 ## Ask the compiler first
 
-Inside a game folder, `blood` is not on `PATH`; call it read-only through `orc blood`:
+Inside a game folder, `blood` is not on `PATH`; read docs and signatures through `orc blood` (`map` and `show` require a package directory with a `.blood` source file):
 
 ```sh
-orc blood guide                       # overview, 5 core laws, CLI verbs
+orc blood guide list                  # all topics (std, language, ownership, effects, traps, testing, ffi, packages, perf)
 orc blood guide std                   # compact stdlib signatures
-orc blood guide language              # also: ownership, effects, traps, testing
 orc blood map --sig 'kit.*'           # list signatures in a package or module (e.g. 'std.text.*')
 orc blood show --docs std.Vec.retain  # docs, signature, or callers (--sig, --callers)
 ```
@@ -18,7 +17,7 @@ orc blood show --docs std.Vec.retain  # docs, signature, or callers (--sig, --ca
 
 ### 1. No `use` or `import`; dotted paths (`.`), never `::`
 
-Only `@prelude` items (`Vec`, `Option`, `Result`, `Map`, `Set`, `Ordering`, `NotFound`) resolve bare. Name everything else by full dotted path.
+For example, `Vec`, `Option`, `Result`, `Map`, `Set`, `Ordering`, `NotFound`, `Malformed`, `Eq`, `Ord`, `Show`, `Hash`, `Box`, and `u64.MAX` resolve bare. Name everything else by full dotted path.
 
 Write:
 ```blood ok
@@ -28,7 +27,7 @@ pub fn room_left(m: Map<str, u64>) -> u64 {
 }
 ```
 Not:
-```blood fail
+```blood fail Blood has no `use`
 namespace s01_bad
 use std::collections::HashMap
 pub fn room_left() -> u64 { u64::MAX }
@@ -45,7 +44,7 @@ pub fn tick() -> u64 {
 }
 ```
 Not:
-```blood fail
+```blood fail old_syntax
 pub fn tick() -> u64 {
     let mut n: u64 = 0
     n += 1
@@ -53,24 +52,23 @@ pub fn tick() -> u64 {
 }
 ```
 
-### 3. Parameters borrow by default; repeat `mut` and `move` at call sites
+### 3. `mut` is required at call sites; values passed to `push` / `insert` are moved
 
-Dot calls supply receiver `mut` automatically (`xs.push(n)`). Free calls require `mut` or `move` at the call site.
+Parameters borrow by default. Dot calls supply receiver `mut` automatically, but non-receiver `mut` arguments still need `mut` (`buf.fill(mut dst)`). `move` is optional at call sites — the value is gone either way, so compute a new value before moving a key into `Map.insert` (or `.clone()`).
 
 Write:
 ```blood ok
 priv fn bump(mut n: u64) { n += 1 }
-priv fn consume(move xs: Vec<u64>) -> u64 { xs.len() }
-pub fn step() -> u64 {
+pub fn step(mut hits: Map<str, u64>, lane: str) -> u64 {
     let n: u64 = 0
     bump(mut n)
-    let xs: Vec<u64> = []
-    xs.push(n)
-    consume(move xs)
+    let next = (hits.get(lane) ?? 0) + n
+    hits.insert(lane.clone(), next)
+    hits.get(lane) ?? 0
 }
 ```
-Not:
-```blood fail
+Not (missing `mut`):
+```blood fail convention_mismatch
 priv fn bump(mut n: u64) { n += 1 }
 pub fn step() -> u64 {
     let n: u64 = 0
@@ -78,46 +76,57 @@ pub fn step() -> u64 {
     n
 }
 ```
+Not (use after `insert` moves the key):
+```blood fail use_after_move
+pub fn record(mut hits: Map<str, u64>, move lane: str) {
+    hits.insert(lane, (hits.get(lane) ?? 0) + 1)
+}
+```
 
-### 4. Methods are `Type.name(x: Type, ...)`; `self` is reserved
+### 4. Methods are `Type.name(x: Type, ...)`; traits use `impl Trait for Type`; `self` is reserved
 
-There is no `impl Type { fn ...(&self) }` block. A function named `Type.method` taking `Type` first is callable as `x.method(...)`.
+There is no inherent `impl Type { fn ...(&self) }` block. Free methods take the type first (`Type.method`). Trait implementations use `impl Trait for Type` with `Self`.
 
 Write:
 ```blood ok
+pub trait Mover { fn advance(mut m: Self, dx: f32) }
 @derive(Copy)
 pub struct Pos { x: f32, y: f32 }
 pub fn Pos.shift(mut p: Pos, dx: f32) { p.x += dx }
-pub fn moved() -> Pos {
-    let p = Pos { x: 1.0, y: 2.0 }
-    p.shift(3.0)
-    p
+impl Mover for Pos {
+    fn advance(mut m: Self, dx: f32) { m.shift(dx) }
 }
 ```
 Not:
-```blood fail
+```blood fail `self` is a keyword
 @derive(Copy)
 pub struct Pos { x: f32, y: f32 }
 pub fn Pos.shift(mut self: Pos, dx: f32) { self.x += dx }
 ```
 
-### 5. No `as` casts, no `usize`, and untyped literals need a type
+### 5. Explicit types on `const`, no `as`, no `usize`, and no mixed number widths
 
-Use `.to_u64()`, `.to_i32()`, `.to_f32()`, etc. Integer `.to_*()` wraps silently; float `.to_*()` saturates (`NaN` -> `0`). Arithmetic (`+ - *`, unary `-`, `/ 0`, shift >= width) traps on overflow unless `@overflow(wrap)`.
+Every `const` requires `: Type`. Convert with `.to_u64()`, `.to_i32()`, `.to_f32()`. Integer widths do not mix in arithmetic (`u32 + u64` fails); indexing requires unsigned integers (`i32` fails, `u32`/`u64` work). Integer `.to_*()` wraps silently; float `.to_*()` saturates (`NaN` -> `0`). Checked integer arithmetic traps on overflow, `/ 0`, and shift >= width; `@overflow(wrap)` wraps `+ - *`, unary `-`, and masks shifts, while `/ 0` and signed `MIN / -1` still trap (a trap ends the game). Floats never trap: they yield infinity or `NaN`.
 
 Write:
 ```blood ok
-pub fn scale(n: i32) -> f32 {
-    let base: u64 = 5
-    std.num.max(n, 0).to_u64().to_f32() + base.to_f32()
+pub const STEP: f32 = 1.0 / 60.0
+pub fn scale(n: i32, a: u32, b: u64, xs: Vec<u64>) -> f32 {
+    let idx: u32 = 0
+    std.num.max(n, 0).to_u64().to_f32() + (a.to_u64() + b + xs[idx]).to_f32() * STEP
 }
 ```
-Not:
-```blood fail
-pub fn scale(n: i32) -> f32 {
-    let base: u64 = 5
-    (n as f32) + base.to_f32()
-}
+Not (missing type on `const`):
+```blood fail expected `:`
+pub const STEP = 1.0 / 60.0
+```
+Not (`as` cast):
+```blood fail Blood has no `as`
+pub fn scale(n: i32) -> f32 { n as f32 }
+```
+Not (mixed integer widths):
+```blood fail type_mismatch
+pub fn mix(a: u32, b: u64) -> u64 { a + b }
 ```
 
 ### 6. Enum values need `.Variant` or `Enum.Variant` — never bare `Some` / `None`
@@ -129,7 +138,7 @@ pub fn maybe(hit: bool) -> Option<u64> {
 }
 ```
 Not:
-```blood fail
+```blood fail unbound_name: Some
 pub fn maybe(hit: bool) -> Option<u64> {
     if hit { Some(7) } else { None }
 }
@@ -145,27 +154,33 @@ pub fn double_or_zero(o: Option<u64>) -> u64 {
 }
 ```
 Not:
-```blood fail
+```blood fail `if let` is written with `is`
 pub fn double_or_zero(o: Option<u64>) -> u64 {
     if let Some(v) = o { v * 2 } else { 0 }
 }
 ```
 
-### 8. `@derive(Copy)` copies; never `@derive(Clone)` or `copy struct`
+### 8. `@derive(Copy)` copies; `@derive(Eq)` enables `==`; never `@derive(Clone)`
 
-`.clone()` is built in structurally for non-linear types. Deriving or implementing `Clone` is rejected.
+`.clone()` is built in structurally for non-linear types. Your own structs and enums need `@derive(Eq)` for `==` / `!=` (pattern tests like `s is .Done` work without `Eq`).
 
 Write:
 ```blood ok
 @derive(Copy, Eq)
-pub struct Tile { x: i32, y: i32 }
+pub enum Phase { Play, Done }
 pub struct Bag { items: Vec<u64> }
-pub fn dup(b: Bag) -> Bag { b.clone() }
+pub fn finished(p: Phase, b: Bag) -> (bool, Bag) { (p == .Done, b.clone()) }
 ```
-Not:
-```blood fail
+Not (deriving `Clone`):
+```blood fail derive_attr
 @derive(Copy, Clone)
 pub struct Tile { x: i32, y: i32 }
+```
+Not (`==` without `@derive(Eq)`):
+```blood fail no impl of `std.Eq`
+@derive(Copy)
+pub enum Phase { Play, Done }
+pub fn finished(p: Phase) -> bool { p == .Done }
 ```
 
 ### 9. Strings are `str` (no `String`, no `+`)
@@ -182,26 +197,13 @@ pub fn label(name: str, score: u64) -> str {
 }
 ```
 Not:
-```blood fail
+```blood fail `str` has no `+`
 pub fn label(name: str) -> str {
     "player " + name
 }
 ```
 
-### 10. Comments are `//` and `///` only — never `/* */`
-
-Write:
-```blood ok
-// Line comments and /// doc comments only.
-pub fn answer() -> u64 { 42 }
-```
-Not:
-```blood fail
-/* Block comments are rejected by the parser. */
-pub fn answer() -> u64 { 42 }
-```
-
-### 11. `-> Return` comes before `needs { ... }` and `fails { ... }`
+### 10. `-> Return` comes before `needs { ... }` and `fails { ... }`
 
 Write:
 ```blood ok
@@ -212,7 +214,7 @@ pub fn check_pos(n: i64) -> u64 fails { Bad } {
 }
 ```
 Not:
-```blood fail
+```blood fail expected braced item body
 pub struct Bad { code: u64 }
 pub fn check_pos(n: i64) fails { Bad } -> u64 {
     if n < 0 { fail Bad { code: 1 } }
@@ -220,59 +222,64 @@ pub fn check_pos(n: i64) fails { Bad } -> u64 {
 }
 ```
 
-### 12. No `std.io.println` — use `dbg(expr)` or `std.sys.Stdio.eprintln`
+### 11. No `std.io.println` — and no `std.sys.Stdio` inside browser game exports
 
-`dbg(expr)` prints to stderr in native dev builds without a service. Host I/O uses `std.sys.Stdio` with `needs { std.sys.Stdio }`.
+Exported game functions may only need `extern service`, so `std.sys.Stdio` is refused in games. To inspect game state, report values in `numbers` and run `orc play --watch`. Use `dbg(expr)` only inside `blood test` (it prints nothing on Wasm or `--release`, and must be bound with `let _ = dbg(x)` if it is the last line of a test).
 
 Write:
 ```blood ok
-pub fn log_tick(n: u64) needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("tick $n")
+test "inspect in a unit test" {
+    let n: u64 = 3
+    let _ = dbg(n)
+    assert n == 3
 }
 ```
 Not:
-```blood fail
+```blood fail unbound_name: std.io.println
 pub fn log_tick(n: u64) {
     std.io.println("tick $n")
 }
 ```
 
-### 13. Errors use `fail`, `?`, `??`, and `try { ... } catch { ... }` — not `throw`
+### 12. Errors use `fail`, `?`, `??`, and `try { ... } catch { ... }` — not `throw`
 
 Write:
 ```blood ok
-pub struct TooHigh { n: u64 }
-priv fn cap(n: u64) -> u64 fails { TooHigh } {
-    if n > 10 { fail TooHigh { n } } else { n }
+pub struct NoFuel { short_by: u64 }
+priv fn burn(tank: u64, need: u64) -> u64 fails { NoFuel } {
+    if tank < need { fail NoFuel { short_by: need - tank } }
+    tank - need
 }
-pub fn safe_cap(n: u64) -> u64 {
-    let a = try { cap(n)? } catch { TooHigh { .. } => 10 }
-    a + (cap(n) ?? 10)
+pub fn try_burn(tank: u64, need: u64) -> u64 {
+    let fallback = burn(tank, need) ?? 0
+    try { burn(tank, need)? } catch { NoFuel { .. } => fallback }
 }
 ```
 Not:
-```blood fail
-pub struct TooHigh { n: u64 }
-pub fn cap(n: u64) -> u64 {
-    if n > 10 { throw TooHigh { n } } else { n }
+```blood fail `throw` is `fail`
+pub struct NoFuel { short_by: u64 }
+pub fn burn(tank: u64, need: u64) -> u64 fails { NoFuel } {
+    if tank < need { throw NoFuel { short_by: need - tank } }
+    tank - need
 }
 ```
 
-### 14. Collections: `.len()`, `for x in xs`, `get_view` — no `.iter()`, no `for k in map`
+### 13. Collections: `.len()`, `for x in xs`, `get_view` — no `.iter()`, no `m["k"]`, no `for k in map`
 
-`v.get(i)?` and `m.get(k)?` clone and fail `NotFound`; prefer `v.get_view(i)` / `m.get_view(k)` (`Option<view T>`) or `v[i]` (borrows, traps out of bounds). Use `for x in mut xs` to edit in place (do not mutate `xs` itself inside that loop).
+Walk a `Map` with `m.keys_view()`, `m.for_each { k, v => ... }`, or `for (k, v) in m.entries()` (clones). `v.get(i)?` and `m.get(k)?` clone and fail `NotFound`; prefer `v.get_view(i)` / `m.get_view(k)` (`Option<view T>`) or `v[i]` (borrows, traps out of bounds). Edit a `Vec` in place with `for x in mut xs` (do not mutate `xs` itself inside that loop).
 
 Write:
 ```blood ok
 pub fn total(xs: Vec<u64>, m: Map<str, u64>) -> u64 {
     let sum: u64 = 0
     for x in xs { sum += x }
-    if m.get_view("bonus") is .Some(b) { sum += b }
+    for k in m.keys_view() { if m.get_view(k) is .Some(v) { sum += v } }
+    m.for_each { _, v => { sum += v } }
     sum + xs.len()
 }
 ```
 Not:
-```blood fail
+```blood fail no impl of `std.Iter`
 pub fn total(m: Map<str, u64>) -> u64 {
     let count: u64 = 0
     for k in m { count += 1 }
@@ -280,29 +287,35 @@ pub fn total(m: Map<str, u64>) -> u64 {
 }
 ```
 
-### 15. Closures are `{ x => body }` and `A -> B`; stored `fn(A) -> B` cannot capture
+### 14. Closures are `{ x => body }` and `A -> B`; stored `fn(A) -> B` cannot capture
 
-Parenthesize trailing brace closures inside `if`, `while`, `for`, and `match` headers.
+Parenthesize both trailing brace closures and struct literals inside `if`, `while`, `for`, and `match` headers: `if (xs.any { x => x > 0 })` and `if p == (Pos { x: 1.0, y: 2.0 })`.
 
 Write:
 ```blood ok
+@derive(Copy, Eq)
+pub struct Pos { x: f32, y: f32 }
 priv fn apply(x: u64, f: u64 -> u64) -> u64 { f(x) }
-pub fn pick(xs: Vec<u64>, bias: u64) -> u64 {
+pub fn pick(xs: Vec<u64>, bias: u64, p: Pos) -> u64 {
     let inc: fn(u64) -> u64 = { x => x + 1 }
-    if (xs.any { x => x > 0 }) { apply(xs[0], { x => x + bias + inc(0) }) } else { 0 }
+    if p == (Pos { x: 0.0, y: 0.0 }) && (xs.any { x => x > 0 }) {
+        apply(xs[0], { x => x + bias + inc(0) })
+    } else {
+        0
+    }
 }
 ```
 Not:
-```blood fail
+```blood fail unsupported closure
 pub fn pick(xs: Vec<u64>, bias: u64) -> u64 {
     let add_bias: fn(u64) -> u64 = { x => x + bias }
     if (xs.any { x => x > 0 }) { add_bias(xs[0]) } else { 0 }
 }
 ```
 
-### 16. No `dyn` trait objects and no arithmetic operator overloading
+### 15. No `dyn` trait objects and no arithmetic operator overloading
 
-Use an `enum`, `<T: Trait>`, or a `service` + `layer` for polymorphism, and named methods (`Vec2.add`) for vector math.
+Use an `enum`, `<T: Trait>`, or a `service` + `layer` for polymorphism, and named methods (`a.plus(b)` in `kit`) for vector math.
 
 Write:
 ```blood ok
@@ -316,14 +329,14 @@ pub fn extent(b: Body) -> f32 {
 }
 ```
 Not:
-```blood fail
+```blood fail unsupported_type: `dyn Shape`
 pub trait Shape { fn extent(s: Self) -> f32 }
 pub fn read_extent(s: dyn Shape) -> f32 { s.extent() }
 ```
 
-### 17. Stateful loops use `loop (i: u64 = 0) { ... continue(i + 1) }` — no `recur`
+### 16. Stateful loops use `loop (i: u64 = 0) { ... continue(i + 1) }` — no `recur`
 
-Every `loop` must have a `break` or `return` path, and every branch of a stateful `loop` must end in `continue(...)` or `break`.
+Every `loop` must have a `break` or `return` path, and every branch of a stateful `loop` must end in `continue(...)`, `break`, or `return`.
 
 Write:
 ```blood ok
@@ -335,7 +348,7 @@ pub fn drain_ticks(steps: u64, fuel: u64) -> u64 {
 }
 ```
 Not:
-```blood fail
+```blood fail `recur` was removed
 pub fn drain_ticks(steps: u64, fuel: u64) -> u64 {
     loop (i: u64 = 0, left: u64 = fuel) {
         if i >= steps || left == 0 { break left }
