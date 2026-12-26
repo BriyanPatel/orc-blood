@@ -1,0 +1,70 @@
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const UP: u32 = 2
+const DOWN: u32 = 3
+const RESTART: u32 = 4
+
+pub struct Play {
+    seed: u64
+    flight: Flight = Flight {}
+    before: kit.Vec3 = kit.Vec3 {}
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        kit.about("Slipstream")
+            .action("left", ["KeyA", "ArrowLeft"])
+            .action("right", ["KeyD", "ArrowRight"])
+            .action("up", ["KeyW", "ArrowUp"])
+            .action("down", ["KeyS", "ArrowDown"])
+            .action("restart", ["KeyR"])
+    }
+
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [dart()] }
+    fn start(seed: u64, _level: u32) -> Self { Play { seed } }
+
+    fn step(mut g: Self, i: kit.Input) {
+        if i.pressed(RESTART) {
+            g = Play { seed: g.seed }
+            return
+        }
+        g.before = g.flight.at
+        g.flight.fly(i.axis(LEFT, RIGHT), i.axis(DOWN, UP))
+    }
+
+    fn state(g: Self) -> kit.State {
+        if !g.flight.over() { .Playing } else if g.flight.score >= NEED { .Won } else { .Lost }
+    }
+
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.place("ship", g.flight.at)
+        n.count("score", g.flight.score.to_i64())
+        n.count("passed", g.flight.passed().to_i64())
+        n.count("misses", g.flight.misses().to_i64())
+        n.count("remaining", (GATES - g.flight.passed()).to_i64())
+    }
+
+    fn auto(g: Self) -> Option<kit.Moves> {
+        if g.flight.over() { return .Some(kit.Moves {}) }
+        let d = gate(g.flight.passed()).minus(g.flight.at)
+        let held: u32 = 0
+        if d.x.abs() > 0.4 { held |= kit.holding([if d.x < 0.0 { LEFT } else { RIGHT }]) }
+        if d.y.abs() > 0.4 { held |= kit.holding([if d.y < 0.0 { DOWN } else { UP }]) }
+        .Some(kit.Moves { held })
+    }
+
+    fn draw(g: Self, mut p: kit.Picture) {
+        let at = g.before.mix(g.flight.at, p.between)
+        p.camera = kit.camera(at.plus(kit.vec3(0.0, 1.65, 4.7)), at.plus(kit.vec3(0.0, 0.0, -6.0)), 53.0)
+        sky(mut p, g.seed, at.z)
+        for k in g.flight.passed()..GATES {
+            let target = gate(k)
+            if at.z - target.z > 48.0 { break }
+            ring(mut p, target, k == g.flight.passed(), aligned(at, target))
+        }
+        ship(mut p, at, g.flight.velocity)
+        hud(mut p.words, g.flight)
+    }
+}

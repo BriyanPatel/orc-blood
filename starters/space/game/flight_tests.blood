@@ -1,0 +1,11 @@
+namespace game
+
+test "the opening includes its rim, and two misses still allow a win" {
+    let last = gate(GATES - 1)
+    assert aligned(last.plus(kit.UP.times(OPENING)), last)
+    assert !aligned(last.plus(kit.UP.times(OPENING + 0.01)), last)
+    let f = Flight { at: last, ticks: GATES * INTERVAL - 1, score: NEED - 1 }
+    assert !f.over()
+    f.fly(0.0, 0.0)
+    assert f.over() && f.score == NEED && f.misses() == 2
+}

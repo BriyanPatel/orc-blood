@@ -1,0 +1,23 @@
+# Let the fins settle between turns. Each gate is 120 steps away.
+seed 7
+hold left 25
+wait 95
+expect score = 1
+hold up 20
+wait 100
+hold right 50
+wait 70
+hold down 40
+wait 80
+expect score = 4
+hold left 25
+wait 95
+hold left+up 35
+wait 85
+hold right 40
+wait 80
+hold down 25
+wait 95
+expect state = won
+expect score = 8
+expect misses = 0

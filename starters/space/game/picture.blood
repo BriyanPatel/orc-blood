@@ -1,0 +1,64 @@
+namespace game
+
+/// Four facets on top, four below. +y faces up, the long point faces -z.
+fn dart() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let rim = [kit.AHEAD, kit.RIGHT.times(-0.5), kit.vec3(0.0, 0.0, 0.35), kit.RIGHT.times(0.5)]
+    for i in 0..4u64 {
+        let (a, b) = (rim[i], rim[(i + 1) % 4])
+        m.triangle(kit.UP.times(0.5), a, b)
+        m.triangle(kit.UP.times(-0.5), b, a)
+    }
+    m
+}
+
+fn ship(mut p: kit.Picture, at: kit.Vec3, speed: kit.Vec3) {
+    let bank = kit.turn_about(kit.AHEAD, speed.x * 0.075).then(kit.turn_about(kit.RIGHT, speed.y * 0.04))
+    let white = kit.rgb(0xE2F3FF)
+    let ember = kit.rgb(0xFF6536)
+    p.add(kit.Thing { shape: .Own(0), at, turn: bank, size: kit.vec3(2.4, 0.29, 1.35), color: white })
+    p.add(kit.Thing { shape: .Own(0), at: at.plus(bank.apply(kit.UP.times(0.12))), turn: bank,
+        size: kit.vec3(0.51, 0.43, 0.86), color: kit.rgb(0x3965A5) })
+    for side in [-1.0f32, 1.0] {
+        let pod = at.plus(bank.apply(kit.vec3(side * 0.76, 0.0, 0.12)))
+        p.add(kit.Thing { shape: .Own(0), at: pod, turn: bank, size: kit.vec3(0.39, 0.42, 1.05), color: ember })
+        let fin = at.plus(bank.apply(kit.vec3(side * 1.14, 0.09, 0.0)))
+        p.add(kit.Thing { shape: .Own(0), at: fin, turn: bank, size: kit.vec3(0.09, 0.42, 0.32), color: ember })
+        p.add(kit.Thing { shape: .Ball, at: pod.plus(bank.apply(kit.vec3(0.0, 0.0, 0.56))),
+            size: kit.vec3(0.12, 0.12, 0.71), turn: bank, color: kit.rgb(0x9EFFFF), glow: 1.0 })
+    }
+}
+
+/// A lit inner rim changes colour when holding this position will score.
+fn ring(mut p: kit.Picture, at: kit.Vec3, next: bool, lined_up: bool) {
+    let light = if !next { 0x7B7BDEu32 } else if lined_up { 0x60FFDE } else { 0xFFC653 }
+    for k in 0..16u32 {
+        let turn = kit.turn_about(kit.AHEAD, std.f32.TAU * k.to_f32() / 16.0)
+        let out = turn.apply(kit.UP)
+        p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING + 0.24)), turn,
+            size: kit.vec3(0.71, 0.41, 0.52), color: kit.rgb(0x55528A) })
+        p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING)), turn,
+            size: kit.vec3(0.63, 0.14, 0.59), color: kit.rgb(light), glow: 1.0 })
+        if next && k % 4 == 0 {
+            p.add(kit.Thing { shape: .Box, at: at.plus(out.times(OPENING + 0.41)), turn,
+                size: kit.vec3(0.25, 0.56, 0.64), color: kit.rgb(light), glow: 1.0 })
+        }
+    }
+}
+
+fn sky(mut p: kit.Picture, seed: u64, z: f32) {
+    p.sky = kit.rgb(0x080C2C)
+    p.horizon = kit.rgb(0x352563)
+    p.stars = 0.95
+    p.shade = 0.35
+    p.sun_color = kit.rgb(0xFFE2CA)
+    let r = kit.dice(seed, "drift")
+    for _ in 0..110u32 {
+        let a = r.range_f32(0.0, std.f32.TAU)
+        let d = r.range_f32(8.0, 20.0)
+        let at = kit.vec3(d * a.cos(), d * a.sin(), z - std.f32.rem_euclid(z + r.range_f32(0.0, 55.0), 55.0))
+        let scale = r.range_f32(0.25, 2.2)
+        p.add(kit.Thing { shape: .Own(0), at, size: kit.vec3(scale, scale, scale),
+            turn: kit.turn_about(kit.AHEAD, a), color: kit.rgb(0x8375CD) })
+    }
+}

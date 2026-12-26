@@ -1,0 +1,15 @@
+# Fly wide of the first three gates, then try again.
+seed 7
+hold right 360
+expect state = lost
+expect misses = 3
+wait 60
+expect state = lost
+tap restart
+expect state = playing
+expect score = 0
+expect passed = 0
+expect ship.x = 0
+hold left 25
+wait 95
+expect score = 1
