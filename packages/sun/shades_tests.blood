@@ -1,0 +1,88 @@
+namespace sun
+
+priv const AT: render.Vec3 = render.Vec3 { x: 0.0, y: 60.0, z: 0.0 }
+fn facing(x: f32, turn: f32) -> render.Vec3 { render.vec3(x - turn.sin(), 0.0, -turn.cos()) }
+priv const EVERY: [u32; 4] = [1, 4, 8, 16]
+fn four() -> Maps { Maps { count: 4, pixels: 2048, reach: [8.0, 28.0, 105.0, 420.0], every: EVERY } }
+fn three() -> Maps { Maps { count: 3, pixels: 1536, reach: [11.0, 55.0, 330.0, 0.0], every: EVERY } }
+fn two() -> Maps { Maps { count: 2, pixels: 1024, reach: [26.0, 210.0, 0.0, 0.0], every: EVERY } }
+
+test "every frame draws an even share, and each map is whole before it is read" {
+    let q = four()
+    let sun = render.vec3(0.5, 0.5, 0.7).unit()
+    let h = Shades {}
+    let first = h.step(sun, AT, facing(0.0, 0.0), q, 16, 1)
+    assert first.len() == 4 && h.maps.len() == 4
+    let begun: [u32; 4] = [0, 0, 0, 0]       // parts drawn since the first one, by map
+    for n in 17..80u32 {
+        let before = h.layers.clone()
+        let out = h.step(sun, AT, facing(0.0, 0.0), q, n, 1)
+        for w in out {
+            if w.map == 0 { assert w.of == 1 && w.layer == 0; continue }
+            // nothing draws on a layer that this frame's or the last frame's picture reads from
+            assert w.of == EVERY[w.map] && w.layer != before[w.map] && w.slot == w.map + 4
+            for i in 0..4u64 { if i != w.map { assert w.layer != h.layers[i] && w.layer != before[i] } }
+            assert w.part == 0 || begun[w.map] == w.part
+            begun[w.map] = w.part + 1
+            assert (h.layers[w.map] == w.layer) == (w.part + 1 == w.of)
+        }
+        if n >= 32 { assert out.len() == 4 }
+    }
+}
+
+test "ground that changes is seen at once in one map, and in the next a frame later" {
+    let q = three()
+    let sun = render.vec3(0.5, 0.5, 0.7).unit()
+    let h = Shades {}
+    let _ = h.step(sun, AT, facing(0.0, 0.0), q, 8, 1)
+    for n in 9..19u32 { let _ = h.step(sun, AT, facing(0.0, 0.0), q, n, 1) }
+    let a = h.step(sun, AT, facing(0.0, 0.0), q, 19, 2)
+    assert a.len() == 2 && a[1].map == 1 && a[1].of == 1 && a[1].layer == h.layers[1]
+    let b = h.step(sun, AT, facing(0.0, 0.0), q, 20, 2)
+    let whole = false
+    for w in b { if w.map == 2 { whole = w.of == 1 } }
+    assert whole
+    // One that was half drawn from the old ground is begun anew, never finished.
+    for n in 21..24u32 { for w in h.step(sun, AT, facing(0.0, 0.0), q, n, 2) { assert w.map != 2 } }
+    // Somebody who turns round gets both as well.
+    let c = h.step(sun, AT, facing(0.0, 1.5), q, 24, 2)
+    assert c.len() == 2 && c[1].map == 1 && c[1].of == 1
+}
+
+test "while somebody spins round, the far maps take turns" {
+    let q = four()
+    let sun = render.vec3(0.5, 0.5, 0.7).unit()
+    let h = Shades {}
+    let _ = h.step(sun, AT, facing(0.0, 0.0), q, 8, 1)
+    let times: [u32; 4] = [0, 0, 0, 0]
+    for n in 1..31u32 {
+        let out = h.step(sun, AT, facing(0.0, n.to_f32() * 0.2), q, 8 + n, 1)
+        assert out.len() == 2
+        times[out[1].map] += 1
+    }
+    assert times[1] == 10 && times[2] == 10 && times[3] == 10
+}
+
+test "a frame that is left out never shows half a map, and another number of maps begins anew" {
+    let q = three()
+    let sun = render.vec3(0.5, 0.5, 0.7).unit()
+    let h = Shades {}
+    for n in 7..10u32 { let _ = h.step(sun, AT, facing(0.0, 0.0), q, n, 1) }
+    assert h.on_the_way()[0].is_some() && h.on_the_way()[1].is_some()
+    let before = h.layers.clone()
+    for w in h.step(sun, AT, facing(0.0, 0.0), q, 15, 1) { assert w.map == 0 }
+    assert h.layers[1] == before[1] && h.layers[2] == before[2]
+    let fewer = two()
+    assert h.step(sun, AT, facing(0.0, 0.0), fewer, 16, 1).len() == fewer.count && h.maps.len() == fewer.count
+}
+
+test "a thing goes into exactly one part" {
+    let k = Cascade.aim(render.vec3(0.0, 1.0, 0.1).unit(), render.vec3(0.0, 0.0, 0.0), 10.0, 64, render.vec3(0.0, 0.0, 0.0))
+    for of in [1u32, 4, 8, 16] {
+        for n in -40..40i32 {
+            let times = 0u32
+            for part in 0..of { if (Throw { map: 1, part, of, layer: 0, slot: 1, from: k }).takes(n) { times += 1 } }
+            assert times == 1
+        }
+    }
+}
