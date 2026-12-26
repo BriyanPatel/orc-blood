@@ -32,6 +32,8 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **`draw` begins with an empty picture every time** and can't change the game.
 - **The walker is a ball** of radius 0.4 m that stands on its feet. It rolls over small edges by itself and doesn't feel a ceiling higher than 0.8 m.
 - Jump forgiveness: a press counts up to 6 steps after an edge and 7 before landing (`hero.steer.late_steps`, `early_steps`). Letting go early makes a small hop.
+- `kit.walls(13.0, 13.0, 2.4, 0.3)` is four walls round a room of that size inside; `kit.room` has the floor too, first in the list.
+- **Text has size 4 or more**, 5 for what counts: 4 is 14 pixels in a picture 360 high. Few words, numbers first.
 - `glow: 1.0` shines in its own colour. `haze` is how far one sees; 0 is for ever. In space: `stars: 1.0`, dark `sky` and `horizon`, `shade` near 0.1.
 
 ## Not in it
@@ -42,5 +44,6 @@ Things that fall and stack, tilted ground (only cylinders and balls slope), shad
 blood test kit && blood test plain     # with the pinned compiler
 node kit/plain/make-shader.mjs --check
 kit/example/build.sh                   # puts the example together as a game's folder and builds it for the browser
-node kit/example/play.mjs              # after it: plays it without a screen, and reads every drawing command
+node kit/example/play.mjs              # after it: plays it without a screen, and reads every drawing command;
+                                       # with --write FILE.play it puts down what its own player pressed
 ```

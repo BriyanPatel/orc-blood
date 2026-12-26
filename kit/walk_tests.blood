@@ -109,6 +109,26 @@ test "walls stop, and one slides along them" {
     assert w.at.x > 6.0
     assert w.at.y.abs() < 0.01
 }
+test "nobody runs out of a room, and it is as big as it says" {
+    let level = room(13.0, 9.0, 2.4, 0.3)
+    assert level.len() == 5
+    for k in 0..16u64 {
+        // against the walls and into every corner
+        let way = way_of(k.to_f32() * std.f32.TAU / 16.0, 0.0)
+        let w = walker(Vec3 {})
+        for i in 0..240u64 {
+            w.step(way, i % 45 == 0, true, level)
+            assert w.at.x.abs() < 6.101 && w.at.z.abs() < 4.101 && w.at.y > -0.01
+        }
+        assert w.at.x.abs() > 6.09 || w.at.z.abs() > 4.09
+    }
+    // closed at the corners, also for a ray along a wall
+    for x in [1.0f32, -1.0] { for z in [1.0f32, -1.0] {
+        let corner = vec3(6.4999 * x, 1.0, 4.4999 * z)
+        assert ray_to(vec3(0.0, 1.0, 0.0), corner.times(1.2).plus(UP.times(-0.2))).first(level, 20.0) is .Some(_)
+    } }
+    for w in walls(13.0, 9.0, 2.4, 0.3) { let (lo, hi) = w.bounds() ; assert near(lo.y, 0.0) && near(hi.y, 2.4) }
+}
 test "too fast for a thin wall, and still not through it" {
     let wall = [block(vec3(0.0, 0.0, -5.0), vec3(10.0, 10.0, 0.1))]
     let s = slide(Vec3 {}, 0.4, vec3(0.0, 0.0, -9.0), vec3(0.0, 0.0, -540.0), wall)
