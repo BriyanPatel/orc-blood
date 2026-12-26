@@ -1,0 +1,75 @@
+// orc check with the test game, whole and broken in each way it knows. Needs the tools and the browser.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { game, says } from './kit.mjs';
+
+const broken = async (change, ...args) => { const g = game(change); try { return await g.orc('check', '--json', ...args); } finally { g.end(); } };
+
+test('a whole game passes, plays that passed are played again, and it says what it did not check', async () => {
+  const g = game();
+  try {
+    assert.equal((await g.orc('play', 'win')).code, 0);
+    const { code, json } = await g.orc('check', '--json');
+    assert.equal(code, 0, JSON.stringify(json.problems));
+    assert.deepEqual(json.checks.map((c) => c.name).filter((n) => n !== 'unit tests'), ['rules', 'types', 'build', 'picture', 'plays/win.play']);
+    assert.ok(json.unchecked.some((u) => /speed/.test(u)));
+    assert.ok(json.unchecked.some((u) => /can be lost/.test(u)));
+    assert.match((await g.orc('check', '--quick')).text, /Not checked:\n {2}- files, shaders, unit tests and 1 kept plays: left out by --quick/);
+  } finally { g.end(); }
+});
+
+test('what worked before and is broken now is found', async () => {
+  const g = game();
+  try {
+    await g.orc('play', 'win');
+    const t = g.read('game/game.blood').toString();
+    const fs = await import('node:fs');
+    fs.writeFileSync(g.file('game/game.blood'), t.replace('g.x += 0.0625', 'g.x += 0.03125'));
+    const { code, json } = await g.orc('check', '--json');
+    assert.equal(code, 1);
+    assert.ok(says(json, /^plays\/win\.play:4$/, /x > 1\.8: it is 0\.9375/), JSON.stringify(json.problems));
+    fs.rmSync(g.file('plays/win.play'));
+    assert.ok(says((await g.orc('check', '--quick', '--json')).json, /win\.play/, /passed once, and now the file is gone/));
+    assert.equal((await g.orc('play', '--forget', 'win')).code, 0);
+    fs.writeFileSync(g.file('game/game.blood'), t);
+    assert.equal((await g.orc('check', '--quick')).code, 0);
+  } finally { g.end(); }
+});
+
+test('types and syntax: file, line, and what Blood says to do', async () => {
+  const a = await broken(({ write }) => write('game/more.blood', 'namespace game\npub fn more(n: u32) -> u32 {\n    n + missing\n}\n'), '--quick');
+  assert.equal(a.code, 1);
+  const p = says(a.json, /^game\/more\.blood:3$/, /missing/);
+  assert.ok(p && p.fix.length > 10, JSON.stringify(a.json.problems));
+  const b = await broken(({ write }) => write('game/more.blood', 'namespace game\npub fn more(n: u32) -> u32 {\n    n +\n}\n'), '--quick');
+  assert.ok(says(b.json, /^game\/more\.blood:4$/, /right operand/), JSON.stringify(b.json.problems));
+});
+
+test('rules: another Blood, caps, an engine changed by hand, a missing export', async () => {
+  const { json } = await broken(({ swap, write }) => {
+    swap('workspace.blood', '0.0.23', '0.0.24');
+    swap('game/package.blood', '    caps: []\n', '');
+    write('engine/kit/a.blood', 'changed');
+    write('engine/sums.json', JSON.stringify({ files: { 'kit/a.blood': 'x', 'kit/b.blood': 'y' } }));
+    write('engine/kit/c.blood', 'mine');
+  }, '--quick');
+  assert.ok(says(json, /workspace\.blood/, /0\.0\.24/));
+  assert.ok(says(json, /package\.blood/, /clock/));
+  assert.ok(says(json, /engine\/kit\/a\.blood/, /changed by hand/));
+  assert.ok(says(json, /engine\/kit\/b\.blood/, /gone/));
+  assert.ok(says(json, /engine\/kit\/c\.blood/, /not the engine's/));
+  const less = await broken(({ swap }) => swap('game/web.blood', '@export("orc_camera")\n', ''));
+  assert.ok(says(less.json, /web\.blood/, /does not export orc_camera/), JSON.stringify(less.json.problems));
+});
+
+test('files, unit tests and an empty picture', async () => {
+  const [file, unit, empty] = [
+    await broken(({ swap }) => swap('game/game.blood', '"colours.txt"', '"Colours.txt"')),
+    await broken(({ swap }) => swap('game/game_tests.blood', 'g.over == 1', 'g.over == 2')),
+    await broken(({ swap }) => { swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', ''); swap('game/web.blood', 'box tl 3 3 40 9 1 000000aa\\ntext tl 5 5 5 ffffffff place ${g.x}\\ntext b 0 4 6 ffcc00ff <b>not bold</b>\\n', ''); }),
+  ];
+  assert.ok(says(file.json, null, /assets\/Colours\.txt/), JSON.stringify(file.json.problems));
+  const tested = unit.json.checks.find((c) => c.name === 'unit tests');
+  if (tested) assert.ok(says(unit.json, /^game\/game_tests\.blood:\d+$/, /"the square wins on the right" failed: assert failed.*1 != 2/), JSON.stringify(unit.json.problems)); else assert.ok(unit.json.unchecked.some((u) => /no clang/.test(u)));
+  assert.ok(says(empty.json, /picture/, /one colour.*the game drew nothing/), JSON.stringify(empty.json.problems));
+});

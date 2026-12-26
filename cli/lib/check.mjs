@@ -1,0 +1,139 @@
+// orc check: is anything wrong that a program can find? Types, rules, files, shaders, and the plays that passed once.
+// It ends with what it did not look at, because "ok" without that would be a lie.
+import fs from 'node:fs';
+import path from 'node:path';
+import { STEPS } from '../web/game.js';
+import { inLine } from './line.mjs';
+import { badLines, kept, loadPlay } from './play.mjs';
+import { build, filesIn, findGame, fromBlood, short, sum } from './project.mjs';
+import { runPlay } from './run.mjs';
+import { options, stopped } from './say.mjs';
+import { emptiness } from './see.mjs';
+import { Stage } from './stage.mjs';
+import { BLOOD, runBlood, systemClang } from './tools.mjs';
+
+export const help = `orc check [--quick] [--json]
+  Looks at everything a program can judge, and says for each mistake what it is, where it is and what to do:
+  types, the rules of a game's folder, files, shaders, the game's own unit tests, and every play that passed once.
+  --quick   only types and rules, in a second or two. The rest is then named as not checked.`;
+
+/** The rules that need no compiler. */
+export function rules(game) {
+  const problems = [], notes = [], read = (f) => { try { return fs.readFileSync(path.join(game, f), 'utf8'); } catch { return null; } };
+  const wrong = (where, what, fix) => problems.push({ where, what, fix });
+  const pin = /toolchain:\s*"([^"]*)"/.exec(read('workspace.blood') ?? '')?.[1];
+  if (pin !== BLOOD) wrong('workspace.blood', pin ? `it asks for Blood ${pin}, and this engine is made for ${BLOOD}` : 'it does not say which Blood', `Write: toolchain: "${BLOOD}"`);
+  const manifest = (read('game/package.blood') ?? '').replace(/\/\/.*$/gm, '');
+  if (!/caps:\s*\[\s*\]/.test(manifest)) wrong('game/package.blood', 'the game may reach for files, a clock or the network, and in the browser there is nobody to answer', 'Write: caps: []');
+  if (!/name:\s*"game"/.test(manifest)) wrong('game/package.blood', 'the package has another name', 'Write: name: "game". orc builds the package of that name.');
+
+  let sums = null;
+  try { sums = JSON.parse(read('engine/sums.json') ?? 'null'); } catch { wrong('engine/sums.json', 'it can\'t be read', 'Bring it back from Git, or copy engine/ from a game that `orc new` just made.'); }
+  if (sums) {
+    const here = new Set(filesIn(path.join(game, 'engine')));
+    const again = 'Bring it back from Git. What your game needs differently belongs into game/.';
+    for (const [f, s] of Object.entries(sums.files ?? {})) {
+      if (!here.delete(f)) wrong(`engine/${f}`, 'this file of the engine is gone', again);
+      else if (sum(fs.readFileSync(path.join(game, 'engine', f))) !== s) wrong(`engine/${f}`, 'the engine\'s copy was changed by hand', again);
+    }
+    here.delete('sums.json');
+    for (const f of here) wrong(`engine/${f}`, 'this file is not the engine\'s', 'Move it into game/.');
+  } else if (!problems.some((p) => p.where === 'engine/sums.json') && fs.existsSync(path.join(game, 'engine'))) notes.push('whether engine/ was changed by hand: it has no sums.json');
+  return { problems, notes };
+}
+
+/** Reads the plays: those that passed once and are still there, and what is wrong with any of them. */
+function plays(game) {
+  const list = kept(game), problems = [], notes = [], good = [];
+  const all = filesIn(path.join(game, 'plays')).filter((f) => f.endsWith('.play')).map((f) => `plays/${f}`);
+  for (const name of Object.keys(list)) if (!all.includes(name)) problems.push({ where: name, what: 'this play passed once, and now the file is gone', fix: `Bring it back. If the game is meant to be different now: orc play --forget ${name}` });
+  for (const name of all) {
+    const p = loadPlay(game, path.join(game, name));
+    if (p.wrong.length) problems.push(...badLines(p));
+    else if (!(name in list)) notes.push(`${name}: it never passed yet. Run: orc play ${name}`);
+    else { good.push(p); if (sum(p.text) !== list[name]) notes.push(`whether ${name} still asks for the same: it was changed since it passed`); }
+  }
+  if (!good.some((p) => p.orders.some((o) => o.name === 'state' && o.op === '=' && o.value === 'won'))) notes.push('whether the game can be won: no kept play expects state = won');
+  if (!good.some((p) => p.orders.some((o) => o.name === 'state' && o.op === '=' && o.value === 'lost'))) notes.push('whether the game can be lost: no kept play expects state = lost');
+  return { good, problems, notes };
+}
+
+/** Runs `work` for each, `wide` at a time, and keeps their order. */
+async function some(list, wide, work) {
+  const out = [], next = list.entries();
+  await Promise.all(Array.from({ length: Math.min(wide, list.length) }, async () => { for (const [i, x] of next) out[i] = await work(x); }));
+  return out;
+}
+
+/** Two pictures, at the beginning and after a second, for the errors of shaders and card. */
+async function pictures(game, bytes) {
+  const stage = await Stage.open(game, bytes, { width: 640, height: 360 });
+  try {
+    let empty = null, drawn = null;
+    for (const n of [0, STEPS]) {
+      if (!stage.stands || (n && !await stage.do('go', n))) break;
+      const seen = await stage.do('draw');
+      if (!seen) break;
+      drawn = seen.drawn;
+      empty = emptiness(seen, await stage.colours(await stage.picture()));
+    }
+    const problems = await stage.problems();
+    // A broken shader leaves an empty picture too: then the shader is what to mend.
+    return { problems: problems.length || !empty ? problems : [{ where: 'the picture after 1s', ...empty }], drawn };
+  } finally { await stage.close(); }
+}
+
+async function unitTests(game) {
+  const r = await runBlood(['--json', 'test', 'game'], { cwd: game });
+  if (r.code === 0) return [];
+  let choices = [];
+  try { choices = JSON.parse(r.out).choices ?? []; } catch { /* then it did not come to testing */ }
+  const failed = choices.filter((c) => c.refusal || !['Complete', undefined].includes(c.observation?.stop)).map((c) => {
+    const said = (c.refusal || c.observation.detail || c.observation.stop).split('\nbacktrace:')[0].trim(), at = /\b([\w./-]+\.blood):(\d+)/.exec(said);
+    return { ...(at && { where: `${at[1]}:${at[2]}` }), what: `the unit test "${c.name.replace(/^game\./, '')}" failed: ${said.replace(/^blood (trap|failure): /, '').replace(/ in game:\S+/, '').replaceAll('\n', ', ')}`, fix: 'Either the game is wrong or the test expects the wrong thing.' };
+  });
+  return failed.length ? failed : fromBlood(game, r);
+}
+
+export async function check(argv) {
+  const { named, plain } = options(argv, { quick: false });
+  if (plain.length) throw stopped(`check takes no "${plain[0]}"`, 'Run it inside the game\'s folder: orc check');
+  const game = findGame();
+  return inLine(game, 'orc check', async () => {
+    const { problems, notes } = rules(game), p = plays(game), checks = [], lines = [];
+    problems.push(...p.problems);
+    const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
+    add('rules', [...problems], 'the folder, the engine\'s copy, the plays can be read');
+    const answer = (unchecked) => ({ verdict: problems.length ? 'fail' : 'pass', checks, problems, unchecked: [...unchecked, ...notes, ...p.notes], lines });
+    const never = ['how it looks and whether it is fun: look with orc see, and let somebody play', 'speed: everything here is drawn in software', 'other browsers than Chromium'];
+    const rest = (why) => [`files, shaders, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
+
+    const types = fromBlood(game, await runBlood(['--json', '--all-errors', 'check'], { cwd: game }));
+    problems.push(...types);
+    add('types', types, 'Blood\'s own check');
+    if (named.quick) return answer(rest('left out by --quick'));
+    if (types.length) return answer(rest('the game doesn\'t build yet'));
+    const made = await build(game);
+    problems.push(...made.problems);
+    add('build', made.problems, 'the browser\'s module and what it exports');
+    if (!made.module) return answer(rest('the game doesn\'t build yet'));
+
+    // These three don't touch each other's files, so they go side by side.
+    const clang = systemClang() >= 16, tests = filesIn(path.join(game, 'game')).filter((f) => f.endsWith('.blood') && /^\s*test\s+"/m.test(fs.readFileSync(path.join(game, 'game', f), 'utf8')));
+    const [ran, seen, unit] = await Promise.all([
+      some(p.good, 4, (one) => runPlay(game, made.module, one, { name: one.name })),
+      pictures(game, made.bytes).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),
+      clang && tests.length ? unitTests(game) : null,
+    ]);
+    if (seen.stop) notes.push(`shaders and files: ${seen.stop.message}. ${seen.stop.fix}`);
+    else { problems.push(...seen.problems); add('picture', seen.problems, `shaders, files and the graphics card, at the start and after 1s${seen.drawn ? ` (${seen.drawn.triangles} triangles)` : ''}`); }
+    if (unit) { problems.push(...unit); add('unit tests', unit, tests.map((f) => `game/${f}`).join(', ')); } else notes.push(tests.length ? 'the game\'s unit tests: this computer has no clang 16 or newer' : 'unit tests: the game has none');
+    // The same mistake shows in every play: say it once.
+    const told = new Set(problems.map((x) => `${x.where} ${x.what}`));
+    ran.forEach((r, i) => {
+      add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
+      for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
+    });
+    return answer(['shaders and errors that show only later in the game than the first second', ...never]);
+  });
+}
