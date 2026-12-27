@@ -16,7 +16,7 @@ This is the first version. With it a coding agent can make a small 3D game, and 
 
 What we have not tried, and what is rough:
 - **The whole way on a Mac**, from the clone to the open game as README.md describes it. Parts of it ran before this version on a single Mac, with an M4: `orc doctor`, the tests, and both games. We work and test on Linux. Windows isn't supported.
-- **Firefox and Safari.** All our tests run in Chromium. Games need WebGPU, so take a current Chrome or Edge.
+- **Firefox.** All our tests run in Chromium. In Safari 26.5 on a Mac, Slipstream has been played, with picture and sound as they should be; more than that is not tried there. Games need WebGPU, and a current Chrome or Edge is the safest choice.
 - **Phones and tablets.** There is no touch control, so the two games can't be played there, and no gamepad either.
 - **Speed** on ordinary computers. The tests draw in software, and that says nothing about it.
 - **How good a game becomes** when an agent works alone from one sentence. That is not shown yet, so look at it, play it, and say what should be different.
