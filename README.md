@@ -15,7 +15,7 @@
 ORC BLOOD is a game engine for coding agents, written in [Blood](https://blood-lang.org/). Your agent writes the game, looks at pictures of it, plays it and checks it. There is no editor: everything goes through files and one command, `orc`. You play in your browser and say what should be different.
 
 <p align="center">
-  <a href="docs/readme/our-game.webp"><img src="docs/readme/our-game.webp" width="804" alt="Four travellers side by side in deep snow before a winter forest: a dwarf with a red beard, a human in a long coat, a big orc in furs and an elf"></a><br>
+  <a href="docs/readme/our-game.webp"><img src="docs/readme/our-game.webp" width="804" alt="An orc in furs, seen from behind with a wooden pack on the back, walks through snow towards a low sun in the evening haze"></a><br>
   <a href="https://long-thaw-blood.vercel.app">The Long Thaw, early demo</a>: the game this engine comes out of, not made with it or from one sentence
 </p>
 
@@ -93,6 +93,6 @@ Games have models, figures that move by the clips in their file, light and shado
 - [AGENTS.md](AGENTS.md): for those who want to change the engine
 
 ## Licence
-Our code is under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). One picture on this page is under neither licence: the four in the snow belong to OrcDev. Who made the logo and the pictures here: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
+Our code is under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). One picture on this page is under neither licence: the orc in the snow, at the top, belongs to OrcDev. Who made the logo and the pictures here: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
 
 What you contribute is under both licences too, unless you say otherwise.
