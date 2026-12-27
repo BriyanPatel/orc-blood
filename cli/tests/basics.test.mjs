@@ -44,6 +44,21 @@ test('--json anywhere, -h, help for what there isn\'t, and names that every obje
   assert.equal(JSON.parse(orc(['doctor', '--again', '--json']).stdout).problems[0].where, 'orc doctor');
 });
 
+test('an old Node is told so in plain words, by every command, before anything else is loaded', () => {
+  // The number is changed before orc.mjs is read. That an old Node can read the file itself, a look at its words has to say.
+  const old = (...args) => orc(args, { env: { ...process.env, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent('Object.defineProperty(process.versions,"node",{value:"18.19.1"})')}` } });
+  for (const [args, exit] of [[['doctor'], 1], [['new', 'x', '--from', 'arena'], 2], [['--version'], 2], [[], 2]]) {
+    const a = old(...args), j = JSON.parse(old(...args, '--json').stdout);
+    assert.equal(a.status, exit);
+    assert.match(a.stdout, /^WRONG {2}node: this computer has Node 18\.19\.1, and orc needs 22 or newer\n {7}Do: Install a newer Node/);
+    assert.equal(a.stderr, '');
+    assert.equal(j.exit, exit);
+    assert.equal(j.problems[0].where, 'node');
+  }
+  const words = fs.readFileSync(ORC, 'utf8').replace(/^\/\/.*$/gm, '');
+  assert.ok(!/\?\.|\?\?|\bawait\b|^import\s/m.test(words), 'Node 12 can\'t read that');
+});
+
 test('doctor without any tools: fail, exit code 1, and each missing thing with the command that brings it', () => {
   const home = temp(), r = orc(['doctor', '--json'], { env: { ...process.env, ORC_HOME: home } }), j = JSON.parse(r.stdout);
   assert.equal(r.status, 1);

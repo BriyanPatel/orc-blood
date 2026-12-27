@@ -1,52 +1,16 @@
 #!/usr/bin/env node
-// The one command of ORC BLOOD. Every answer is short text, or JSON with --json; the exit code is 0 for pass, 1 for fail
-// and 2 when nothing was judged.
-import { print } from './lib/say.mjs';
+// The one command of ORC BLOOD. All that this file does is to look whether Node is new enough: an older one breaks over
+// the rest before that could say anything. So it is written in the way that also Node 12 can read, which some systems
+// still bring. Everything else is in lib/command.mjs.
+const wanted = 22, version = process.versions.node;
 
-const COMMANDS = {
-  doctor: ['is this computer ready?', async () => { const m = await import('./lib/doctor.mjs'); return { run: m.doctor, help: m.help }; }],
-  new: ['begin a game from a starter', async () => { const m = await import('./lib/new.mjs'); return { run: m.create, help: m.help }; }],
-  check: ['is anything wrong?', async () => { const m = await import('./lib/check.mjs'); return { run: m.check, help: m.help }; }],
-  see: ['what does it look like?', async () => { const m = await import('./lib/see.mjs'); return { run: m.see, help: m.help }; }],
-  play: ['does it play as it should?', async () => { const m = await import('./lib/play.mjs'); return { run: m.play, help: m.help }; }],
-  sound: ['what are its sounds like?', async () => { const m = await import('./lib/sound.mjs'); return { run: m.sound, help: m.help }; }],
-  open: ['play it in your own browser', async () => { const m = await import('./lib/open.mjs'); return { run: m.open, help: m.help }; }],
-  model: ['is this .glb fit for a game?', async () => { const m = await import('./lib/model.mjs'); return { run: m.model, help: m.help }; }],
-  upgrade: ['bring a newer engine into a game', async () => { const m = await import('./lib/upgrade.mjs'); return { run: m.upgrade, help: m.help }; }],
-  publish: ['make the folder that goes online', async () => { const m = await import('./lib/publish.mjs'); return { run: m.publish, help: m.help }; }],
-  blood: ['read about the language: guide, show, map', async () => { const m = await import('./lib/blood.mjs'); return { run: m.blood, help: m.help }; }],
-};
-const words = process.argv.slice(2), json = words.includes('--json'), isHelp = (w) => w === '--help' || w === '-h' || w === 'help';
-// --json may stand anywhere, also before the command.
-const [name, ...args] = words.filter((w) => w !== '--json');
-const end = (command, answer) => { process.exitCode = print(command, answer, json); };
-const nothing = (what, fix, where) => ({ verdict: 'void', problems: [{ where, what, fix }] });
-const list = Object.entries(COMMANDS).map(([n, [what]]) => ({ command: n, what }));
-
-if (!name || isHelp(name)) {
-  if (args.length && !Object.hasOwn(COMMANDS, args[0])) end('help', nothing(`there is no command "${args[0]}"`, `It is one of: ${Object.keys(COMMANDS).join(', ')}.`, 'orc help'));
-  else {
-    const text = args.length ? (await COMMANDS[args[0]][1]()).help : `orc COMMAND [--json]\n${list.map((c) => `  ${c.command.padEnd(8)} ${c.what}`).join('\n')}\norc help COMMAND says more, orc --version which engine this is. Exit code: 0 pass, 1 fail, 2 nothing was judged.`;
-    console.log(json ? JSON.stringify({ command: 'help', commands: list, text }, null, 1) : text);
-  }
-} else if (name === '--version') {
-  const { engine, inWords } = await import('./lib/version.mjs'), about = engine();
-  if (json) end('version', { verdict: 'pass', ...about }); else console.log(inWords(about));
-} else if (!Object.hasOwn(COMMANDS, name)) end(name, nothing(`there is no command "${name}"`, `It is one of: ${Object.keys(COMMANDS).join(', ')}.`, 'orc'));
+if (Number(version.split('.')[0]) >= wanted) import('./lib/command.mjs');
 else {
-  const command = await COMMANDS[name][1]();
-  if (args.some((w) => w === '--help' || w === '-h') || (name === 'blood' && !args.length)) console.log(json ? JSON.stringify({ command: 'help', text: command.help }, null, 1) : command.help);
-  else {
-    try {
-      const answer = await command.run(args, { json });
-      if (answer.plain === undefined) end(name, answer); else process.exitCode = answer.plain;
-    } catch (e) {
-      if (e.name === 'Stopped') end(name, nothing(e.message, e.fix, e.where ?? `orc ${name}`));
-      else {
-        // Not the game's fault and not the caller's.
-        end(name, { ...nothing(`orc itself broke: ${e.message}`, 'Please report it with these lines.', `orc ${name}`), stack: e.stack.split('\n').slice(1, 6).map((l) => l.trim().replace(/\(?(file:\/\/)?\/.*\/cli\//, '(cli/')) });
-        if (!json) console.error(e.stack);
-      }
-    }
-  }
+  const words = process.argv.slice(2), command = words.find((w) => w !== '--json') || 'orc';
+  const what = `this computer has Node ${version}, and orc needs ${wanted} or newer`;
+  const fix = 'Install a newer Node from https://nodejs.org, or with nvm: nvm install 24. node --version says which one is used. Then run the same command again.';
+  const verdict = command === 'doctor' ? 'fail' : 'void', exit = command === 'doctor' ? 1 : 2;
+  if (words.includes('--json')) console.log(JSON.stringify({ command, verdict, exit, problems: [{ where: 'node', what, fix }] }, null, 1));
+  else console.log(`WRONG  node: ${what}\n       Do: ${fix}\n${exit === 1 ? 'FAIL, 1 problem' : 'DOESN\'T COUNT, nothing was judged'}`);
+  process.exitCode = exit;
 }
