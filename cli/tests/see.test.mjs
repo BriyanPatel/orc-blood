@@ -82,6 +82,14 @@ test('a strip is one sheet, from the beginning to the end', async () => {
   assert.deepEqual(size(g.read(json.file)), [2 * 164 - 4, 2 * 94 - 4]);
 });
 
+test('a strip and a film begin where --at says', async () => {
+  const [strip, film, late, plain] = await Promise.all([['win', '--strip', '3', '--at', '20', '--for', '10', '--out', 'at.png'], ['win', '--film', '--at', '20', '--for', '10', '--out', 'at.webm'], ['win', '--strip', '3', '--at', '9s'], ['--strip', '2', '--at', '30', '--for', '6', '--out', 'plain.png']].map((a) => g.orc('see', ...a, '--size', '160x90', '--json')));
+  for (const [r, step, pictures] of [[strip, 30, 3], [film, 30, 6], [plain, 36, 2]]) assert.deepEqual([r.code, r.json.step, r.json.pictures], [0, step, pictures], JSON.stringify(r.json));
+  assert.match((await g.orc('see', 'win', '--strip', '2', '--at', '20', '--for', '10', '--size', '160x90', '--out', 'said.png')).text, /2 pictures of 160 x 90, from step 20 \(0\.33s\) on, the last one after 30 steps/);
+  assert.equal(late.code, 2);
+  assert.match(JSON.stringify(late.json), /the play is over after 0\.83s, and --at is 9\.00s/);
+});
+
 test('a film plays in a browser and is as long as the play', async () => {
   const { code, json } = await g.orc('see', 'win', '--film', '--size', '160x90', '--json');
   assert.equal(code, 0, JSON.stringify(json.problems));
