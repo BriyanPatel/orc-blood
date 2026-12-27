@@ -26,6 +26,9 @@ fn hud(mut w: kit.Words, g: Play) {
         key(mut w, 51.0, 13.0, 18.0, "Space")
         w.text(.Left, 71.0, 13.0, 4.7, pearl, "Jump")
         w.text(.Left, 14.0, 25.0, 5.2, kit.rgb(CALL).faded(0.94 + 0.06 * (t * 3.2).sin()), "Press any of these keys to begin")
+        // the page mutes by itself; the words and their place are the same in Slipstream
+        w.box(.BottomLeft, 7.0, 2.6, 37.0, 6.8, 1.6, ink.faded(0.55))
+        w.text(.BottomLeft, 10.0, 4.0, 4.0, pearl.faded(0.85), "M: sound on or off")
         return
     }
     let since = g.show.since(g.show.ended)
