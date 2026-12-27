@@ -101,6 +101,23 @@ test('a path is taken as it is said, an odd name and a link are not, and nothing
   assert.match(text, /cd 'my space'/);
 });
 
+test('hidden things of an agent or a Mac are not in the way and stay; what a new game would bring itself is, and it is named', () => {
+  const in_ = (name, files) => { const to = path.join(at, name); for (const f of files) { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.writeFileSync(path.join(to, f), 'mine'); } return to; };
+  const to = in_('with-agent', ['.claude/settings.local.json', '.DS_Store', '.git/HEAD']);
+  assert.equal(orc('with-agent', '--from', 'tiny').code, 0);
+  for (const f of ['.claude/settings.local.json', '.DS_Store', '.git/HEAD']) assert.equal(fs.readFileSync(path.join(to, f), 'utf8'), 'mine');
+  assert.ok(fs.existsSync(path.join(to, 'game/package.blood')));
+  in_('ignores', ['.gitignore']);
+  in_('filled', ['a.txt', 'b.txt', 'c.txt', 'd.txt']);
+  for (const [name, what] of [['ignores', /not empty: it holds \.gitignore$/], ['filled', /it holds a\.txt, b\.txt, c\.txt and 1 more/]]) { const r = orc(name, '--from', 'tiny'); assert.equal(r.code, 2); assert.match(r.json.problems[0].what, what); }
+  assert.equal(fs.readFileSync(path.join(at, 'ignores/.gitignore'), 'utf8'), 'mine');
+});
+
+test('a folder may be called in any language', () => {
+  for (const name of ['jeu d\'été', 'Игра', 'ゲーム', 'e\u0301te\u0301', 'Oma & Opa (2)']) { const r = orc(name, '--from', 'tiny'); assert.equal(r.code, 0, `${name}: ${JSON.stringify(r.json)}`); assert.match(fs.readFileSync(path.join(at, name, 'AGENTS.md'), 'utf8'), new RegExp(`^# ${name.replace(/[()]/g, '\\$&')}: for agents`)); }
+  for (const name of ['a\nb', '-x', 'x.', 'a"b', 'a$b']) assert.equal(orc(name, '--from', 'tiny').code, 2, name);
+});
+
 test('five at once make one game, whole', async () => {
   const codes = await Promise.all(Array.from({ length: 5 }, () => new Promise((done) => { spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'same', '--from', 'tiny'], { cwd: at, stdio: 'ignore', env: { ...process.env, ORC_REPO: repo } }).on('close', done); })));
   assert.deepEqual(codes.sort(), [0, 2, 2, 2, 2]);

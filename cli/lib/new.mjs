@@ -10,6 +10,7 @@ import { REPO, engine as thisEngine } from './version.mjs';
 export const help = `orc new NAME --from STARTER [--json]
   Makes the folder NAME with a small game that runs, wins, loses and starts again, and AGENTS.md beside it.
   NAME may be a path, as for git clone. Nothing outside that folder is touched, and one that isn't empty is refused.
+  Hidden things such as .git or .claude may be in it.
   Without --from it names the starters there are.`;
 
 const starters = () => { const at = path.join(REPO, 'starters'); return fs.existsSync(at) ? fs.readdirSync(at).filter((d) => fs.existsSync(path.join(at, d, 'game/package.blood'))).sort() : []; };
@@ -41,7 +42,12 @@ const own = (folder) => {
 
 /** The docs of the engine name places in its own repository. In a game the same things lie in engine/. */
 const forGames = (text) => text.replace(/\n## Checks\n[\s\S]*?(?=\n## |$)/, '\n').replace(/ — run `node docs\/check-snippets\.mjs`[^.\n]*/, '').replaceAll('`kit/plain`', '`engine/plain`').replaceAll('`cli/CONTRACT.md`', '`engine/cli/CONTRACT.md`').replace(/`packages\/([\w-]+)`/g, '`engine/$1`');
-const FORBIDDEN = 'Use letters, digits, - and _.';
+const FORBIDDEN = 'Use letters, digits, spaces, - and _, and begin with a letter or a digit.';
+// Letters of every script: a folder that somebody already has is often called in their own language.
+const GOOD = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._ '()+,&!-]*(?<![. ])$/u;
+/** What is in the way in a folder that has to be empty. Hidden things are not, as long as a new game brings none of that
+ *  name: an agent puts its own settings there before anything else (.claude), and a Mac its .DS_Store. */
+const inTheWay = (folder) => fs.readdirSync(folder).filter((f) => !f.startsWith('.') || ['.gitignore', '.orc', '.blood'].includes(f)).sort();
 
 /** Stands in a new game's CREDITS.md until somebody writes who made it. `orc publish` looks for it. */
 export const NOBODY = 'Nobody has written it here yet. Write the name you want to be known by; everybody who plays can read it.';
@@ -124,11 +130,13 @@ export async function create(argv) {
   if (!all.length) throw stopped('there are no starters here', `They lie in ${path.join(REPO, 'starters')}. Bring the engine's repository up to date.`);
   if (named.from === undefined || !all.includes(named.from)) throw stopped(named.from === undefined ? 'it does not say which starter' : `there is no starter ${named.from}`, `There are: ${all.join(', ')}. For example: orc new ${plain[0] ?? 'my-game'} --from ${all[0]}`);
   if (plain.length !== 1) throw stopped('it needs one name for the new folder', `For example: orc new my-game --from ${named.from}`);
-  const to = path.resolve(plain[0]), name = path.basename(to), from = path.join(REPO, 'starters', named.from), taken = () => stopped(`${plain[0]} is there already and not empty`, 'Take another name.');
-  if (!/^[A-Za-z0-9]([A-Za-z0-9._ -]*[A-Za-z0-9_-])?$/.test(name) || /\s$/.test(plain[0])) throw stopped(`"${name}" is no good name for a folder`, FORBIDDEN);
+  const to = path.resolve(plain[0]), name = path.basename(to), from = path.join(REPO, 'starters', named.from), taken = (there = []) => stopped(`${to === process.cwd() ? 'this folder' : plain[0]} is there already and not empty${there.length ? `: it holds ${there.slice(0, 3).join(', ')}${there.length > 3 ? ` and ${there.length - 3} more` : ''}` : ''}`, 'Take an empty folder, or name one that is not there yet.');
+  if (!GOOD.test(name) || /\s$/.test(plain[0])) throw stopped(`"${name}" is no good name for a folder`, FORBIDDEN);
   const there = fs.lstatSync(to, { throwIfNoEntry: false });
   if (there?.isSymbolicLink()) throw stopped(`${plain[0]} is a link to somewhere else`, 'Name the folder itself.');
-  if (there && (!there.isDirectory() || fs.readdirSync(to).some((f) => f !== '.git'))) throw taken();
+  if (there && !there.isDirectory()) throw stopped(`${plain[0]} is a file`, 'Take another name.');
+  const full = there ? inTheWay(to) : [];
+  if (full.length) throw taken(full);
 
   // Made aside and then moved, so that nobody ever finds half a game.
   fs.mkdirSync(path.dirname(to), { recursive: true });
