@@ -34,6 +34,52 @@ test "nothing is made twice or freed twice, whatever size comes" {
             there.push(id)
         }
     }
-    // what doesn't depend on the size stays
-    assert there.len() == 8
+    // what doesn't depend on the size stays, until all of it goes
+    assert there.len() == 8 && !o.is_ready()
+    c.clear()
+    o.fit(7, 8, 64, 64, mut c)
+    assert o.is_ready()
+    o.free(mut c)
+    let gone = 0u64
+    for (code, id) in codes(c.bytes()) { if code == 2 { gone += 1 ; if id < 948 { assert there.view_of().find_index({ x => x == id }).is_some() } } }
+    assert gone == 12 && !o.is_ready()
+}
+
+/// How many triangles it draws for a view, and whether every number it sends is one.
+priv fn drawn(v: View) -> (u64, bool) {
+    let c = render.Commands.new()
+    let o = Occlusion.new(940, mut c)
+    o.fit(7, 8, 640, 360, mut c)
+    c.clear()
+    o.draw(v, mut c)
+    let r = std.bytes.Reader.new(c.bytes())
+    let (draws, good) = (0u64, true)
+    while r.u32_le() is .Some(code) {
+        let words = r.u32_le() ?? 0
+        for k in 0..words { let x = std.f32.from_bits(r.u32_le() ?? 0) ; if code == 3 && k > 2 && x != x { good = false } }
+        if code == 17 { draws += 1 }
+    }
+    (draws, good)
+}
+
+test "a camera that sees nothing leaves the picture white, and no number is none" {
+    let eye = render.Camera { at: render.vec3(0.0, 2.0, 0.0), yaw: 0.0, pitch: 0.0, fov: 1.0, aspect: 1.5 }
+    let v = View.of(eye)
+    assert drawn(v) == (2, true) && (v.right.x / v.up.y - 1.5).abs() < 0.0001 && (v.up.y - 0.5463).abs() < 0.0001 && v.ahead.z < -0.999
+    // straight down there is still a right
+    eye.pitch = -1.5707963
+    assert drawn(View.of(eye)) == (2, true)
+    let still = v
+    still.reach = 0.0
+    assert drawn(still) == (2, true)
+    still.reach = std.f32.NAN
+    assert drawn(still) == (2, true)
+    for near in [0.0f32, -1.0, std.f32.NAN] { let w = v ; w.near = near ; assert drawn(w).0 == 0 }
+    for no in [render.vec3(0.0, 0.0, 0.0), render.vec3(std.f32.NAN, 0.0, 0.0)] {
+        let (a, b, d) = (v, v, v)
+        a.right = no
+        b.up = no
+        d.ahead = no
+        assert drawn(a).0 == 0 && drawn(b).0 == 0 && drawn(d).0 == 0
+    }
 }

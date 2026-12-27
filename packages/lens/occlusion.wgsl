@@ -9,13 +9,14 @@ fn place(uv: vec2f, z: f32) -> vec3f {
 }
 fn far_at(uv: vec2f) -> f32 {
   let size = vec2f(textureDimensions(depth));
-  return lens.screen.z / max(textureLoad(depth, vec2i(clamp(uv * size, vec2f(0.0), size - 1.0)), 0), 1e-6);
+  let d = textureLoad(depth, vec2i(clamp(uv * size, vec2f(0.0), size - 1.0)), 0);
+  return select(1e9, lens.screen.z / d, d > 0.0);      // 0 is the sky
 }
 const STEPS = 5;
 
 @fragment fn fs(i: Screen) -> @location(0) f32 {
   let z = far_at(i.uv);
-  if (z > 400.0) { return 1.0; }
+  if (z > lens.screen.w * 250.0) { return 1.0; }       // too small to see, or the sky
   let p = place(i.uv, z * 0.998);
   let normal = unpack_normal(textureLoad(motion_normal, vec2i(i.uv * vec2f(textureDimensions(motion_normal))), 0).zw);
   let view = normalize(-p);
