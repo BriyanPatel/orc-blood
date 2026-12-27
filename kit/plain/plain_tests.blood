@@ -218,11 +218,11 @@ test "the lamps that count are kept, the nearest and brightest first" {
     let q = a_picture()
     q.camera = kit.camera(kit.Vec3 {}, kit.AHEAD, 50.0)
     for i in 0..20u64 { q.lamp(kit.vec3(0.0, 0.0, -2.0 * i.to_f32()), kit.rgb(0xFFFFFF), 3.0, 1.0) }
-    q.lamp(kit.vec3(0.0, 0.0, -30.0), kit.rgb(0xFFFFFF), 3.0, 900.0)
+    q.lamp(kit.vec3(0.0, 0.0, -12.0), kit.rgb(0xFFFFFF), 10.0, 900.0)
     q.lamp(kit.vec3(0.0, 0.0, -1.0), kit.rgb(0xFFFFFF), 0.0, 1.0)
-    let all = nearest_lamps(q, 8)
-    assert all.len() == 64 && all[2] == -30.0
-    assert nearest_lamps(q, 4).len() == 32
+    let all = nearest_lamps(q, [], 8)
+    assert all.len() == 64 && all[2] == -12.0
+    assert nearest_lamps(q, [], 4).len() == 32
 }
 
 test "what throws no shadow is drawn only in the light" {
@@ -253,13 +253,12 @@ test "smoke comes before sparks, and from far to near" {
 test "the shadows reach over what is near, in steps" {
     let q = a_picture()
     q.camera = kit.camera(kit.vec3(0.0, 0.0, 16.0), kit.Vec3 {}, 50.0)
-    let a = reach(q, 0.0)
+    let a = reach(q)
     assert a > 16.0 && a < 28.0
-    // nearer and further, and it stays; far away it doesn't
-    for z in [16.3f32, 12.0, 9.0] { q.camera.at.z = z ; assert reach(q, a) == a }
+    for z in [15.7f32, 16.3] { q.camera.at.z = z ; assert reach(q) == a }
     q.camera.at.z = 40.0
-    assert reach(q, a) > 40.0
-    assert reach(kit.Picture.new(), 7.0) == 7.0
+    assert reach(q) > 40.0
+    assert reach(kit.Picture.new()) == 12.0
 }
 
 test "above the low level depth comes first, and the light keeps it" {
@@ -274,4 +273,84 @@ test "above the low level depth comes first, and the light keeps it" {
     let depth: fn(Vec<u32>) -> u64 = { w => w.len() - 5 }
     assert form[0][depth(form[0]) + 1] == DEPTH && form[0][depth(form[0]) + 3] == 1
     assert light[0][depth(light[0]) + 1] == DEPTH && light[0][depth(light[0]) + 3] == 0
+}
+
+test "on the high level the light is larger than the screen, and the colours are not" {
+    let p = Painter.new(2)
+    p.prepare([])
+    let made = of(painted(mut p, a_picture(), 640, 360), 4)
+    for w in made {
+        if one_of(w[0], [LIGHT, DEPTH, NORMALS]) { assert w[1] == 960 && w[2] == 540 }
+        if w[0] == COLORS { assert w[1] == 640 && w[2] == 360 }
+    }
+}
+
+test "what glows lights what is near it" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 0.0, 5.0), kit.Vec3 {}, 50.0)
+    q.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFF0000))
+    assert nearest_lamps(q, [], 8).is_empty()
+    q.things[0].glow = 5.0
+    let l = nearest_lamps(q, [], 8)
+    // red, at its place seen from the camera, and it reaches further than it is big
+    assert l.len() == 8 && l[2] == -5.0 && l[3] > 3.0 && l[4] > 3.0 && l[5] < 0.01
+    // a model by what its file says: the green part of ours, which lies five metres up and two wide
+    let .Some(s) = shine_of(a_model()) else { assert false ; return }
+    assert s.at.y > 5.0 && s.at.y < 6.0 && s.light.y > 0.9 && s.light.x == 0.0
+    let m = kit.Picture.new()
+    m.add(kit.Thing { shape: .Model(0), at: kit.vec3(10.0, 0.0, 0.0) })
+    let shines: Vec<Option<Shine>> = [.Some(s)]
+    assert nearest_lamps(m, shines, 8).len() == 8
+    m.things[0].glow = -1.0
+    assert nearest_lamps(m, shines, 8).is_empty()
+}
+
+test "the same picture is painted the same, whatever was before it" {
+    for level in [0u32, 1, 2] {
+        let p = Painter.new(level)
+        p.prepare([])
+        let q = a_picture()
+        q.camera = kit.camera(kit.vec3(0.0, 1.0, 9.0), kit.Vec3 {}, 50.0)
+        let first = painted(mut p, q, 640, 360)
+        // from far away and from the other side, and back again
+        for z in [60.0f32, -14.0, 9.3] {
+            let other = a_picture()
+            other.camera = kit.camera(kit.vec3(3.0, 1.0, z), kit.Vec3 {}, 50.0)
+            let _ = painted(mut p, other, 640, 360)
+        }
+        let again = painted(mut p, q, 640, 360)
+        // the frame, the things and the sun, as the card has them for this picture; 900 is the sun's own
+        for id in [FRAME, THINGS, SUN] {
+            let (a, b) = (of_id(first, id), of_id(again, id))
+            if id == SUN {
+                // it draws into two layers by turns, and nobody sees which one it was; the last four maps are only for drawing
+                for k in 0..4u64 { a[3 + 56 + k * 16 + 14] = 0 ; b[3 + 56 + k * 16 + 14] = 0 }
+                a.truncate(3 + 56 + 64)
+                b.truncate(3 + 56 + 64)
+            }
+            assert a.len() > 20 && a.len() == b.len()
+            for i in 0..a.len() { assert (id, i, a[i]) == (id, i, b[i]) }
+        }
+    }
+}
+/// The last thing written into this buffer.
+fn of_id(all: [Command], id: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in all { if c.code == OP_WRITE_BUFFER && c.words[0] == id { out = c.words.clone() } }
+    out
+}
+test "glass is drawn last, over the sky, and throws no shadow" {
+    let m = a_model()
+    m.materials[1].alpha = .Blend
+    m.materials[1].base_color[3] = 0.3
+    let all = pieces(m)
+    assert all.len() == 2 && !all[0].glass && all[1].glass
+    assert (float(all[1].corners.view_of(), 15) + 0.3).abs() < 0.0001
+    let p = ready([])
+    p.model(0, m)
+    let q = kit.Picture.new()
+    q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
+    let drawn = [c.code for c in painted(mut p, q, 640, 360) if c.code == 17 || c.code == OP_DRAW_INDEXED]
+    // the solid part in the shadow; the mirror's sky and its five sizes; the solid part, the sky, the glass
+    assert drawn[0] == OP_DRAW_INDEXED && drawn[7] == OP_DRAW_INDEXED && drawn[8] == 17 && drawn[9] == OP_DRAW_INDEXED
 }

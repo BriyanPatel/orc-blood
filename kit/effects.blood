@@ -126,3 +126,24 @@ pub fn Picture.motes(mut p: Picture, seed: u64, name: str, middle: Vec3, room: V
 priv fn floats_in(share: f32, gone: f32, middle: f32, room: f32) -> f32 {
     middle - room * 0.5 + std.f32.rem_euclid(share * room + gone - middle + room * 0.5, room)
 }
+
+/// Loose pieces that tumble slowly in a box of the size `room` round `middle`: rocks far out, leaves, rubble that floats.
+/// Like `motes` they stay where they are in the world when the box moves. `small` and `big`: their sizes, in metres.
+/// Thousands of one shape are one draw. They throw no shadow.
+pub fn Picture.debris(mut p: Picture, seed: u64, name: str, shape: Shape, middle: Vec3, room: Vec3, count: u32, small: f32, big: f32, color: Color) {
+    let room = vec3(room.x.abs().max(0.001), room.y.abs().max(0.001), room.z.abs().max(0.001))
+    let r = dice(seed, name)
+    for _ in 0..std.num.min(count, MOST * 4) {
+        let share = vec3(r.unit_f32(), r.unit_f32(), r.unit_f32())
+        let axis = vec3(r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0)).unit_or(UP)
+        let (first, spin, k, shade) = (r.range_f32(0.0, std.f32.TAU), r.range_f32(-0.4, 0.4), r.unit_f32(), r.range_f32(0.7, 1.0))
+        // many small ones and few big ones
+        let size = small + (big - small) * k * k * k
+        let at = vec3(floats_in(share.x, 0.0, middle.x, room.x), floats_in(share.y, 0.0, middle.y, room.y), floats_in(share.z, 0.0, middle.z, room.z))
+        // they grow out of nothing at the sides, or one would see them jump
+        let edge = ((at.x - middle.x).abs() / room.x).max((at.y - middle.y).abs() / room.y).max((at.z - middle.z).abs() / room.z)
+        let there = ((0.5 - edge) * 10.0).clamp(0.0, 1.0)
+        if there <= 0.0 { continue }
+        p.add(Thing { shape, at, size: vec3(size, size, size).times(there), turn: turn_about(axis, first + spin * p.time), color: color.mix(rgb(0x000000), 1.0 - shade), casts: false })
+    }
+}

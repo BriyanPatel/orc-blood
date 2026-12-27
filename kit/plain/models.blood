@@ -2,9 +2,10 @@
 namespace plain
 
 /// A part of a model that is one draw: corners as thing.wgsl reads them, 64 bytes each, and the indices.
-struct Piece { material: Option<u64>, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32 }
+struct Piece { material: Option<u64>, glass: bool, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32 }
 
 /// Everything without pictures in one piece, whatever its materials are, and one piece for each material with pictures.
+/// What one looks through is kept apart in the same way.
 fn pieces(m: model.Model) -> Vec<Piece> {
     let out: Vec<Piece> = []
     // parents come before their children
@@ -18,8 +19,9 @@ fn pieces(m: model.Model) -> Vec<Piece> {
         let mirrored = is_mirrored(place)
         for part in mesh.primitives {
             let shows: Option<u64> = if part.material is .Some(i) && has_pictures(m, i) { .Some(i) } else { .None }
-            let k = out.view_of().find_index { p => p.material == shows } ?? out.len()
-            if k == out.len() { out.push(Piece { material: shows, corners: std.bytes.Bytes.new(), indices: [], count: 0 }) }
+            let glass = if part.material is .Some(i) { m.materials[i].alpha == .Blend } else { false }
+            let k = out.view_of().find_index { p => p.material == shows && p.glass == glass } ?? out.len()
+            if k == out.len() { out.push(Piece { material: shows, glass, corners: std.bytes.Bytes.new(), indices: [], count: 0 }) }
             let s = surface(m, part.material)
             for v in part.first_vertex..part.first_vertex + part.vertex_count { corner(mut out[k].corners, mesh, v, place, s) }
             for t in 0..part.index_count / 3 {
@@ -50,7 +52,9 @@ priv struct Surface { color: [f32; 3], rough: f32, shine: [f32; 3], metal: f32 }
 priv fn surface(m: model.Model, material: Option<u64>) -> Surface {
     let .Some(i) = material else { return Surface { color: [1.0, 1.0, 1.0], rough: 0.6, shine: [0.0, 0.0, 0.0], metal: 0.0 } }
     let s = m.materials[i]
-    Surface { color: [s.base_color[0], s.base_color[1], s.base_color[2]], rough: s.roughness.clamp(0.0, 1.0), shine: s.emissive, metal: s.metallic.clamp(0.0, 1.0) }
+    Surface { color: [s.base_color[0], s.base_color[1], s.base_color[2]], rough: s.roughness.clamp(0.0, 1.0), shine: s.emissive,
+        // below 0 it is glass, and this is how much of what is behind it is covered
+        metal: if s.alpha == .Blend { -s.base_color[3].clamp(0.02, 1.0) } else { s.metallic.clamp(0.0, 1.0) } }
 }
 priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Affine, s: Surface) {
     let v = k * model.VERT_FLOATS
@@ -68,4 +72,47 @@ priv fn normal(p: model.Affine, n: [f32; 3]) -> kit.Vec3 {
     let v = b.cross(c).times(n[0]).plus(c.cross(a).times(n[1])).plus(a.cross(b).times(n[2]))
     // a part that is mirrored has its sides the other way round
     v.times(if a.dot(b.cross(c)) < 0.0 { -1.0 } else { 1.0 }).unit_or(kit.UP)
+}
+
+/// What a model shines by itself: where the middle of its glowing parts is, how much light they give, and how far they lie
+/// from that middle.
+@derive(Copy)
+struct Shine { at: kit.Vec3, light: kit.Vec3, size: f32 }
+/// As thing.wgsl has it: a file says at most 1 for a light.
+priv const MADE_TO_SHINE: f32 = 4.0
+fn shine_of(m: model.Model) -> Option<Shine> {
+    let (middle, light, weight, spread) = (kit.Vec3 {}, kit.Vec3 {}, 0.0f32, 0.0f32)
+    let places: Vec<model.Affine> = []
+    for node in m.nodes {
+        let own = node.rest.to_affine()
+        let place = if node.parent is .Some(up) { places[up].times(own) } else { own }
+        places.push(place)
+        let .Some(which) = node.mesh else { continue }
+        let mesh = m.meshes[which]
+        for part in mesh.primitives {
+            let s = surface(m, part.material)
+            let strong = s.shine[0].max(s.shine[1]).max(s.shine[2])
+            // with a picture of what glows only little of it does
+            let share = if part.material is .Some(i) && m.materials[i].emissive_texture.is_some() { 0.1f32 } else { 1.0f32 }
+            if strong <= 0.0 { continue }
+            for t in 0..part.index_count / 3 {
+                let (a, b, c) = (spot(mesh, place, part.first_index + t * 3), spot(mesh, place, part.first_index + t * 3 + 1), spot(mesh, place, part.first_index + t * 3 + 2))
+                // seen from any side it is about a quarter of its surface
+                let area = b.minus(a).cross(c.minus(a)).length() * 0.5 * 0.25 * share
+                let at = a.plus(b).plus(c).times(1.0 / 3.0)
+                light = light.plus(kit.vec3(s.shine[0], s.shine[1], s.shine[2]).times(area * MADE_TO_SHINE))
+                middle = middle.plus(at.times(area * strong))
+                spread += at.dot(at) * area * strong
+                weight += area * strong
+            }
+        }
+    }
+    if !(weight > 0.0) { return .None }
+    let at = middle.times(1.0 / weight)
+    .Some(Shine { at, light, size: (spread / weight - at.dot(at)).max(0.0).sqrt() })
+}
+priv fn spot(mesh: model.Mesh, place: model.Affine, index: u64) -> kit.Vec3 {
+    let v = mesh.indices[index].to_u64() * model.VERT_FLOATS
+    let p = place.point(model.Vec3 { x: mesh.verts[v], y: mesh.verts[v + 1], z: mesh.verts[v + 2] })
+    kit.vec3(p.x, p.y, p.z)
 }

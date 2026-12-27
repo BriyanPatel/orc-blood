@@ -3,7 +3,7 @@
 
 struct Frame {
   matrix: mat4x4f,
-  // to the picture's right and upper edge and to its middle, one metre ahead
+  // to the picture's right and upper edge and to its middle, one metre ahead; right.w: the level, 0 low to 2 high
   right: vec4f,
   up: vec4f,
   ahead: vec4f,
@@ -17,10 +17,10 @@ struct Frame {
   tone: vec4f,
   // its colour, and how many lamps there are
   nebula: vec4f,
-  // width, height, and one divided by each
+  // width and height of the light, which may be larger than the screen, and one divided by each
   size: vec4f,
-  // two for each lamp: its place and reach, its light
-  lamps: array<vec4f, 16>,
+  // two for each lamp: its place and reach, its light and how big it is
+  lamps: array<vec4f, 32>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

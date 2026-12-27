@@ -61,13 +61,16 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 - One file is one stiff thing. What moves by itself, such as a wheel, is a file of its own with its pivot in the origin.
 - Materials with colour, metal, roughness and emission; colours in the corners multiply the material's. Emission 1 in the file is 4 here, so it glows.
 - Pictures inside the file, PNG or JPEG: colour, normal, roughness and metal (closed-in places in red), emission. Up to 512, 1024 and 2048 a side are shown on low, medium and high. Closed-in places are read from that same picture, not from one of their own. They are decoded on another thread; until then the material's plain colour stands there.
-- Refused with a reason: node matrices, compressed meshes, cameras, lights, every extension but `KHR_materials_specular`. Bones and clips are read and not used; everything is solid, whatever its alpha says.
+- Refused with a reason: node matrices, compressed meshes, cameras, lights, every extension but `KHR_materials_specular`. Bones and clips are read and not used.
+- **Glass:** a material with `alphaMode` `BLEND`; its alpha says how much it covers, 0.15 for clear glass and 0.6 for dark. One sees what is behind it, and it mirrors the sky, most at a flat angle. One thin layer, roughness near 0.05. `MASK` is painted solid.
 - As a rule up to 15,000 triangles for the hero, 3,000 for a thing, 500 for what stands there a hundred times, 150,000 in a picture. All copies of one model are one draw for each material with pictures, and one for all the others together.
 
 **Surfaces** of a thing without a file: `rough` (0 a mirror, 1 chalk), `metal`, and `glow` (1 is as bright as white in the sun, from 3 on it spills over). In a model `glow` is for its glowing parts: 0 as made, 1 twice as bright, -1 off. `casts: false` for what throws no shadow, such as a flame.
 
-**Lamps:** `p.lamp(at, color, reach, bright)`, reach in metres. The eight that count most for what the camera sees are lit, four on the low level. They throw no shadow.
+**Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. They don't mirror other things.
 
-**Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.motes` in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
+**Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow.
+
+**Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
 **Light and air:** `sun` (where it stands), `sun_color`, `sky` (straight up), `horizon`, `shade` (how much light comes from everywhere: 0.15 in space, 0.45 on a clear day, 0.8 under clouds), `haze`, `clouds`, `exposure`, `bloom`. In space: `stars: 1.0`, `nebula: 0.7` with `nebula_color`, dark `sky` and `horizon`.

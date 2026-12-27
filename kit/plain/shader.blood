@@ -1,6 +1,31 @@
 /// Made by make-shader.mjs from the .wgsl files. Change those, not this one.
 namespace plain
 
+pub const AROUND_WGSL: str = r#"// What a mirror sees: the whole sky and the ground in one small square, its middle straight up, its corners straight down.
+// Behind frame.wgsl, the sun's functions and heavens.wgsl. After a change: node kit/plain/make-shader.mjs
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
+}
+
+@fragment fn fs(s: Spot) -> @location(0) vec4f {
+  let p = s.uv * 2.0 - 1.0;
+  var way = vec3f(p.x, 1.0 - abs(p.x) - abs(p.y), p.y);
+  if (way.y < 0.0) { way = vec3f((1.0 - abs(p.y)) * select(-1.0, 1.0, p.x >= 0.0), way.y, (1.0 - abs(p.x)) * select(-1.0, 1.0, p.y >= 0.0)); }
+  way = normalize(way);
+  var light = min(heavens(way, false), vec3f(24.0));
+  // on the ground there is ground below; among the stars there is sky all round
+  if (frame.more.x <= 0.0) { light = mix(light, sun.ambient_down.rgb, smoothstep(0.02, -0.12, way.y)); }
+  return vec4f(light, 1.0);
+}
+"#
+
 pub const BRIGHT_WGSL: str = r#"// Glow, the first step: what is brighter than white, in half the size. After a change: node kit/plain/make-shader.mjs
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -122,11 +147,21 @@ struct Spot {
 fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c < vec3f(0.0031308)); }
 
 @fragment fn fs(p: Spot) -> @location(0) vec4f {
-  var c = textureSampleLevel(light, smooth_, p.uv, 0.0).rgb + textureSampleLevel(glow, smooth_, p.uv, 0.0).rgb * frame.tone.y;
+  let around = textureSampleLevel(glow, smooth_, p.uv, 0.0).rgb * frame.tone.y;
   // a little darker towards the corners, so that the eye stays in the middle
   let off = p.uv - 0.5;
-  c *= frame.tone.x * (1.0 - 0.45 * dot(off, off));
-  let s = on_screen(clamp(tone(max(c, vec3f(0.0))), vec3f(0.0), vec3f(1.0)));
+  let gain = frame.tone.x * (1.0 - 0.45 * dot(off, off));
+  // the light may be worked out larger than the screen. Each look goes through the tone curve before they are averaged:
+  // a lamp's edge would stay jagged otherwise, because it is so much brighter than what is beside it
+  let pixel = fwidth(p.uv);
+  let apart = pixel * select(0.0, 0.25, pixel.x * frame.size.x > 1.1);
+  var c = vec3f(0.0);
+  for (var y = -1.0; y < 2.0; y += 2.0) {
+    for (var x = -1.0; x < 2.0; x += 2.0) {
+      c += tone(max((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0)));
+    }
+  }
+  let s = on_screen(clamp(c * 0.25, vec3f(0.0), vec3f(1.0)));
   // half a step of the screen's 256, in a fixed pattern, or wide skies show bands
   let at = vec2u(p.at.xy);
   let grain = f32(((at.x * 7u + at.y * 11u + (at.x ^ at.y) * 5u) & 15u)) / 16.0 - 0.47;
@@ -163,7 +198,7 @@ pub const FRAME_WGSL: str = r#"// What every step of a picture knows. Stands bef
 
 struct Frame {
   matrix: mat4x4f,
-  // to the picture's right and upper edge and to its middle, one metre ahead
+  // to the picture's right and upper edge and to its middle, one metre ahead; right.w: the level, 0 low to 2 high
   right: vec4f,
   up: vec4f,
   ahead: vec4f,
@@ -177,10 +212,10 @@ struct Frame {
   tone: vec4f,
   // its colour, and how many lamps there are
   nebula: vec4f,
-  // width, height, and one divided by each
+  // width and height of the light, which may be larger than the screen, and one divided by each
   size: vec4f,
-  // two for each lamp: its place and reach, its light
-  lamps: array<vec4f, 16>,
+  // two for each lamp: its place and reach, its light and how big it is
+  lamps: array<vec4f, 32>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -214,55 +249,7 @@ struct Spot {
 }
 "#
 
-pub const SHADE_WGSL: str = r#"// The shadow pass: only where the corners are. Behind the sun's CAST_WGSL. After a change: node kit/plain/make-shader.mjs
-
-@vertex fn vs(@location(0) corner: vec3f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f) -> @builtin(position) vec4f {
-  let c = vec4f(corner, 1.0);
-  return shadow_place(vec3f(dot(x, c), dot(y, c), dot(z, c)));
-}
-"#
-
-pub const SHRINK_WGSL: str = r#"// Glow: half the size, smoothly. After a change: node kit/plain/make-shader.mjs
-
-@group(0) @binding(0) var picture: texture_2d<f32>;
-@group(0) @binding(1) var smooth_: sampler;
-
-struct Spot {
-  @builtin(position) at: vec4f,
-  @location(0) uv: vec2f,
-}
-
-@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
-  // one triangle over the whole picture; uv from the top left
-  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
-  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
-}
-
-@fragment fn fs(p: Spot) -> @location(0) vec4f {
-  let one = 1.0 / vec2f(textureDimensions(picture));
-  var sum = vec3f(0.0);
-  for (var y = -1.0; y < 2.0; y += 2.0) {
-    for (var x = -1.0; x < 2.0; x += 2.0) { sum += textureSampleLevel(picture, smooth_, p.uv + one * vec2f(x, y), 0.0).rgb; }
-  }
-  return vec4f(sum * 0.25, 1.0);
-}
-"#
-
-pub const SKY_WGSL: str = r#"// The sky behind everything: the sun's own, with clouds or with stars and nebula. Behind frame.wgsl and the sun's functions. After a change: node kit/plain/make-shader.mjs
-
-struct Sky {
-  @builtin(position) at: vec4f,
-  @location(0) way: vec3f,
-}
-
-@vertex fn vs(@builtin(vertex_index) i: u32) -> Sky {
-  // one triangle over the whole picture
-  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
-  var out: Sky;
-  out.at = vec4f(p, 0.0, 1.0);
-  out.way = frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y;
-  return out;
-}
+pub const HEAVENS_WGSL: str = r#"// All that can be in the sky. Behind frame.wgsl and the sun's functions. After a change: node kit/plain/make-shader.mjs
 
 // Chance from whole numbers: multiplied and folded a few times.
 fn chance(cell: vec3i, which: u32) -> f32 {
@@ -326,11 +313,11 @@ fn with_nebula(sky: vec3f, way: vec3f, much: f32) -> vec3f {
   return sky * (1.0 - 0.3 * much * smoothstep(0.55, 0.75, veil)) + near_by * bright * dust * much * 1.7 + vec3f(1.0, 0.9, 0.8) * pow(bright, 5.0) * much * 0.5;
 }
 
-@fragment fn fs(p: Sky) -> @location(0) vec4f {
-  let way = normalize(p.way);
+// What one sees that way when nothing is before it. Stars are finer than a mirror shows.
+fn heavens(way: vec3f, with_stars: bool) -> vec3f {
   var light = sky_light(way);
   if (frame.tone.w > 0.0) { light = with_nebula(light, way, frame.tone.w); }
-  if (frame.more.x > 0.0) {
+  if (frame.more.x > 0.0 && with_stars) {
     // two sizes: many small ones, and a few that shine
     for (var k = 0; k < 2; k++) {
       let grid = way * select(150.0, 62.0, k == 1);
@@ -344,8 +331,61 @@ fn with_nebula(sky: vec3f, way: vec3f, much: f32) -> vec3f {
     }
   }
   if (frame.tone.z > 0.0) { light = with_clouds(light, way, frame.tone.z); }
-  return vec4f(light, 1.0);
+  return light;
 }
+"#
+
+pub const SHADE_WGSL: str = r#"// The shadow pass: only where the corners are. Behind the sun's CAST_WGSL. After a change: node kit/plain/make-shader.mjs
+
+@vertex fn vs(@location(0) corner: vec3f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f) -> @builtin(position) vec4f {
+  let c = vec4f(corner, 1.0);
+  return shadow_place(vec3f(dot(x, c), dot(y, c), dot(z, c)));
+}
+"#
+
+pub const SHRINK_WGSL: str = r#"// Glow: half the size, smoothly. After a change: node kit/plain/make-shader.mjs
+
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var smooth_: sampler;
+
+struct Spot {
+  @builtin(position) at: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Spot {
+  // one triangle over the whole picture; uv from the top left
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
+}
+
+@fragment fn fs(p: Spot) -> @location(0) vec4f {
+  let one = 1.0 / vec2f(textureDimensions(picture));
+  var sum = vec3f(0.0);
+  for (var y = -1.0; y < 2.0; y += 2.0) {
+    for (var x = -1.0; x < 2.0; x += 2.0) { sum += textureSampleLevel(picture, smooth_, p.uv + one * vec2f(x, y), 0.0).rgb; }
+  }
+  return vec4f(sum * 0.25, 1.0);
+}
+"#
+
+pub const SKY_WGSL: str = r#"// The sky behind everything: the sun's own, with clouds or with stars and nebula. Behind frame.wgsl, the sun's functions and heavens.wgsl. After a change: node kit/plain/make-shader.mjs
+
+struct Sky {
+  @builtin(position) at: vec4f,
+  @location(0) way: vec3f,
+}
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Sky {
+  // one triangle over the whole picture
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+  var out: Sky;
+  out.at = vec4f(p, 0.0, 1.0);
+  out.way = frame.ahead.xyz + frame.right.xyz * p.x + frame.up.xyz * p.y;
+  return out;
+}
+
+@fragment fn fs(p: Sky) -> @location(0) vec4f { return vec4f(heavens(normalize(p.way), true), 1.0); }
 "#
 
 pub const SPRITE_WGSL: str = r#"// Sparks, dust and smoke: small pictures that face the camera. Behind frame.wgsl and the sun's functions. What
@@ -432,6 +472,8 @@ pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl and the sun's fu
 // how much of the sky each point sees (package lens)
 @group(3) @binding(0) var sky_seen: texture_2d<f32>;
 @group(3) @binding(1) var soft_: sampler;
+// what a mirror sees, blurred more in each smaller size (around.wgsl)
+@group(3) @binding(2) var around: texture_2d<f32>;
 
 // A file says at most 1 for a light; this is what it means.
 const MADE_TO_SHINE = 4.0;
@@ -533,10 +575,39 @@ fn cloudy(p: vec3f) -> f32 {
   return sum;
 }
 
+// Package sun mirrors only the plain sky. This is what is there besides: nebula, clouds, the sun's glow.
+fn mirrored(s: Surface, view: vec3f) -> vec3f {
+  let r = reflect(-view, s.normal);
+  var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
+  if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
+  let there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * 4.5).rgb;
+  let known = select(sun.ambient_down.rgb, sky_color(r), r.y > 0.0);
+  let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
+  let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
+  return (there - known) * f * (1.0 - s.roughness) * (1.0 - 0.5 * s.roughness) * s.occlusion;
+}
+
+// Everything that throws light on it: the sun, the sky and what is in it, the lamps.
+fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
+  var c = max(direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + ambient_light(s, view) + mirrored(s, view), vec3f(0.0));
+  for (var i = 0u; i < u32(frame.nebula.w); i++) {
+    let lamp = frame.lamps[i * 2u];
+    let way = lamp.xyz - place;
+    let far = length(way);
+    // it ends softly at its reach
+    let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
+    let light = frame.lamps[i * 2u + 1u];
+    // a big one is never nearer than its own size
+    if (left > 0.0) { c += direct_light(s, view, way / max(far, 0.001), light.rgb * left * left / (far * far + light.w * light.w + 0.15)); }
+  }
+  return c;
+}
+
 @fragment fn fs(p: Point) -> @location(0) vec4f {
   let across = dpdx(p.place); let down = dpdy(p.place);
   // what is finer than a pixel would only flicker
-  let fine = 1.0 - clamp(length(fwidth(p.within)) * 14.0, 0.0, 1.0);
+  let size_of_pixel = fwidth(p.within);
+  let fine = 1.0 - clamp(length(size_of_pixel) * 14.0, 0.0, 1.0);
   let uv_across = dpdx(p.uv); let uv_down = dpdy(p.uv);
   let paint = textureSample(color_picture, pictures, p.uv);
   let bump = textureSample(normal_picture, pictures, p.uv).xyz * 2.0 - 1.0;
@@ -555,6 +626,20 @@ fn cloudy(p: vec3f) -> f32 {
     n = normalize(t * bump.x + b * select(-1.0, 1.0, dot(b, top) > 0.0) * bump.y + n * max(bump.z, 0.05));
   }
   if (p.kind.x != 0u) { n = worn(p, n); }
+  // no real surface is as even as a triangle. What brings no normals of its own gets a fine grain, the rougher the more
+  let own_grain = textureDimensions(normal_picture).x > 1u;
+  let rough = p.surface.x * more.g;
+  let near = 1.0 - clamp(length(size_of_pixel) * 30.0, 0.0, 1.0);
+  if (!own_grain && frame.right.w > 0.0 && near > 0.0 && rough > 0.15) {
+    let q = p.within * 21.0;
+    let here = cloudy(q) + 0.5 * cloudy(q * 2.7 + 9.0);
+    let slope = vec3f(
+      cloudy(q + vec3f(0.3, 0.0, 0.0)) + 0.5 * cloudy((q + vec3f(0.3, 0.0, 0.0)) * 2.7 + 9.0),
+      cloudy(q + vec3f(0.0, 0.3, 0.0)) + 0.5 * cloudy((q + vec3f(0.0, 0.3, 0.0)) * 2.7 + 9.0),
+      cloudy(q + vec3f(0.0, 0.0, 0.3)) + 0.5 * cloudy((q + vec3f(0.0, 0.0, 0.3)) * 2.7 + 9.0)) - here;
+    let way = p.side_x * slope.x + p.side_y * slope.y + p.side_z * slope.z;
+    n = normalize(n - (way - n * dot(way, n)) * (0.5 * rough * near));
+  }
 
   var s: Surface;
   s.albedo = p.color * paint.rgb;
@@ -563,27 +648,32 @@ fn cloudy(p: vec3f) -> f32 {
   s.normal = n;
   let seen = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
   s.occlusion = more.r * seen;
-  if (p.kind.y == 1u) {
-    // no paint is quite even
+  if (!own_grain) {
+    // and no paint is quite even
     let spots = cloudy(p.within * 2.3 + 19.0) * 0.6 + cloudy(p.within * 9.0) * 0.4 * fine + 0.2 * (1.0 - fine) - 0.5;
-    s.albedo *= 1.0 + spots * 0.16;
-    s.roughness = clamp(s.roughness + spots * 0.18, 0.045, 1.0);
+    s.albedo *= 1.0 + spots * 0.16 * smoothstep(0.1, 0.5, rough);
+    s.roughness = clamp(s.roughness + spots * 0.3 * rough, 0.045, 1.0);
   }
 
   let view = normalize(-p.place);
+  let shine_of_its_own = p.glow * shine.rgb;
   // the way out of the triangle itself, or the bent edges would shade themselves
-  // and in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
-  let lit = sun.sun_light.rgb * sun_shadow(p.place, normalize(p.normal), p.at.xy) * mix(1.0, s.occlusion, 0.35);
-  var c = direct_light(s, view, sun.to_sun.xyz, lit) + ambient_light(s, view);
-  for (var i = 0u; i < u32(frame.nebula.w); i++) {
-    let lamp = frame.lamps[i * 2u];
-    let way = lamp.xyz - p.place;
-    let far = length(way);
-    // it ends softly at its reach
-    let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
-    if (left > 0.0) { c += direct_light(s, view, way / max(far, 0.001), frame.lamps[i * 2u + 1u].rgb * left * left / (far * far + 0.15)); }
+  let shade = sun_shadow(p.place, normalize(p.normal), p.at.xy);
+  if (p.surface.y < 0.0) {
+    // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
+    let tint = clamp(-p.surface.y * paint.a, 0.0, 1.0);
+    s.metallic = 0.0;
+    s.occlusion = 1.0;
+    let painted = lit(s, view, p.place, shade);
+    s.albedo = vec3f(0.0);
+    let bare = lit(s, view, p.place, shade);
+    let flat_on = 0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
+    let cover = tint + (1.0 - tint) * flat_on;
+    return vec4f(add_fog((painted * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), cover);
   }
-  return vec4f(add_fog(c + p.glow * shine.rgb, p.place), 1.0);
+  // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
+  let c = lit(s, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
+  return vec4f(add_fog(c + shine_of_its_own, p.place), 1.0);
 }
 "#
 

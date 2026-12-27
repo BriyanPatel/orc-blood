@@ -9,6 +9,8 @@
 // how much of the sky each point sees (package lens)
 @group(3) @binding(0) var sky_seen: texture_2d<f32>;
 @group(3) @binding(1) var soft_: sampler;
+// what a mirror sees, blurred more in each smaller size (around.wgsl)
+@group(3) @binding(2) var around: texture_2d<f32>;
 
 // A file says at most 1 for a light; this is what it means.
 const MADE_TO_SHINE = 4.0;
@@ -110,10 +112,39 @@ fn cloudy(p: vec3f) -> f32 {
   return sum;
 }
 
+// Package sun mirrors only the plain sky. This is what is there besides: nebula, clouds, the sun's glow.
+fn mirrored(s: Surface, view: vec3f) -> vec3f {
+  let r = reflect(-view, s.normal);
+  var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
+  if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
+  let there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * 4.5).rgb;
+  let known = select(sun.ambient_down.rgb, sky_color(r), r.y > 0.0);
+  let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
+  let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
+  return (there - known) * f * (1.0 - s.roughness) * (1.0 - 0.5 * s.roughness) * s.occlusion;
+}
+
+// Everything that throws light on it: the sun, the sky and what is in it, the lamps.
+fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
+  var c = max(direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + ambient_light(s, view) + mirrored(s, view), vec3f(0.0));
+  for (var i = 0u; i < u32(frame.nebula.w); i++) {
+    let lamp = frame.lamps[i * 2u];
+    let way = lamp.xyz - place;
+    let far = length(way);
+    // it ends softly at its reach
+    let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
+    let light = frame.lamps[i * 2u + 1u];
+    // a big one is never nearer than its own size
+    if (left > 0.0) { c += direct_light(s, view, way / max(far, 0.001), light.rgb * left * left / (far * far + light.w * light.w + 0.15)); }
+  }
+  return c;
+}
+
 @fragment fn fs(p: Point) -> @location(0) vec4f {
   let across = dpdx(p.place); let down = dpdy(p.place);
   // what is finer than a pixel would only flicker
-  let fine = 1.0 - clamp(length(fwidth(p.within)) * 14.0, 0.0, 1.0);
+  let size_of_pixel = fwidth(p.within);
+  let fine = 1.0 - clamp(length(size_of_pixel) * 14.0, 0.0, 1.0);
   let uv_across = dpdx(p.uv); let uv_down = dpdy(p.uv);
   let paint = textureSample(color_picture, pictures, p.uv);
   let bump = textureSample(normal_picture, pictures, p.uv).xyz * 2.0 - 1.0;
@@ -132,6 +163,20 @@ fn cloudy(p: vec3f) -> f32 {
     n = normalize(t * bump.x + b * select(-1.0, 1.0, dot(b, top) > 0.0) * bump.y + n * max(bump.z, 0.05));
   }
   if (p.kind.x != 0u) { n = worn(p, n); }
+  // no real surface is as even as a triangle. What brings no normals of its own gets a fine grain, the rougher the more
+  let own_grain = textureDimensions(normal_picture).x > 1u;
+  let rough = p.surface.x * more.g;
+  let near = 1.0 - clamp(length(size_of_pixel) * 30.0, 0.0, 1.0);
+  if (!own_grain && frame.right.w > 0.0 && near > 0.0 && rough > 0.15) {
+    let q = p.within * 21.0;
+    let here = cloudy(q) + 0.5 * cloudy(q * 2.7 + 9.0);
+    let slope = vec3f(
+      cloudy(q + vec3f(0.3, 0.0, 0.0)) + 0.5 * cloudy((q + vec3f(0.3, 0.0, 0.0)) * 2.7 + 9.0),
+      cloudy(q + vec3f(0.0, 0.3, 0.0)) + 0.5 * cloudy((q + vec3f(0.0, 0.3, 0.0)) * 2.7 + 9.0),
+      cloudy(q + vec3f(0.0, 0.0, 0.3)) + 0.5 * cloudy((q + vec3f(0.0, 0.0, 0.3)) * 2.7 + 9.0)) - here;
+    let way = p.side_x * slope.x + p.side_y * slope.y + p.side_z * slope.z;
+    n = normalize(n - (way - n * dot(way, n)) * (0.5 * rough * near));
+  }
 
   var s: Surface;
   s.albedo = p.color * paint.rgb;
@@ -140,25 +185,30 @@ fn cloudy(p: vec3f) -> f32 {
   s.normal = n;
   let seen = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
   s.occlusion = more.r * seen;
-  if (p.kind.y == 1u) {
-    // no paint is quite even
+  if (!own_grain) {
+    // and no paint is quite even
     let spots = cloudy(p.within * 2.3 + 19.0) * 0.6 + cloudy(p.within * 9.0) * 0.4 * fine + 0.2 * (1.0 - fine) - 0.5;
-    s.albedo *= 1.0 + spots * 0.16;
-    s.roughness = clamp(s.roughness + spots * 0.18, 0.045, 1.0);
+    s.albedo *= 1.0 + spots * 0.16 * smoothstep(0.1, 0.5, rough);
+    s.roughness = clamp(s.roughness + spots * 0.3 * rough, 0.045, 1.0);
   }
 
   let view = normalize(-p.place);
+  let shine_of_its_own = p.glow * shine.rgb;
   // the way out of the triangle itself, or the bent edges would shade themselves
-  // and in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
-  let lit = sun.sun_light.rgb * sun_shadow(p.place, normalize(p.normal), p.at.xy) * mix(1.0, s.occlusion, 0.35);
-  var c = direct_light(s, view, sun.to_sun.xyz, lit) + ambient_light(s, view);
-  for (var i = 0u; i < u32(frame.nebula.w); i++) {
-    let lamp = frame.lamps[i * 2u];
-    let way = lamp.xyz - p.place;
-    let far = length(way);
-    // it ends softly at its reach
-    let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
-    if (left > 0.0) { c += direct_light(s, view, way / max(far, 0.001), frame.lamps[i * 2u + 1u].rgb * left * left / (far * far + 0.15)); }
+  let shade = sun_shadow(p.place, normalize(p.normal), p.at.xy);
+  if (p.surface.y < 0.0) {
+    // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
+    let tint = clamp(-p.surface.y * paint.a, 0.0, 1.0);
+    s.metallic = 0.0;
+    s.occlusion = 1.0;
+    let painted = lit(s, view, p.place, shade);
+    s.albedo = vec3f(0.0);
+    let bare = lit(s, view, p.place, shade);
+    let flat_on = 0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
+    let cover = tint + (1.0 - tint) * flat_on;
+    return vec4f(add_fog((painted * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), cover);
   }
-  return vec4f(add_fog(c + p.glow * shine.rgb, p.place), 1.0);
+  // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
+  let c = lit(s, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
+  return vec4f(add_fog(c + shine_of_its_own, p.place), 1.0);
 }

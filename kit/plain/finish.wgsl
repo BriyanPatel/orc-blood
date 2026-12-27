@@ -19,11 +19,21 @@ struct Spot {
 fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c < vec3f(0.0031308)); }
 
 @fragment fn fs(p: Spot) -> @location(0) vec4f {
-  var c = textureSampleLevel(light, smooth_, p.uv, 0.0).rgb + textureSampleLevel(glow, smooth_, p.uv, 0.0).rgb * frame.tone.y;
+  let around = textureSampleLevel(glow, smooth_, p.uv, 0.0).rgb * frame.tone.y;
   // a little darker towards the corners, so that the eye stays in the middle
   let off = p.uv - 0.5;
-  c *= frame.tone.x * (1.0 - 0.45 * dot(off, off));
-  let s = on_screen(clamp(tone(max(c, vec3f(0.0))), vec3f(0.0), vec3f(1.0)));
+  let gain = frame.tone.x * (1.0 - 0.45 * dot(off, off));
+  // the light may be worked out larger than the screen. Each look goes through the tone curve before they are averaged:
+  // a lamp's edge would stay jagged otherwise, because it is so much brighter than what is beside it
+  let pixel = fwidth(p.uv);
+  let apart = pixel * select(0.0, 0.25, pixel.x * frame.size.x > 1.1);
+  var c = vec3f(0.0);
+  for (var y = -1.0; y < 2.0; y += 2.0) {
+    for (var x = -1.0; x < 2.0; x += 2.0) {
+      c += tone(max((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0)));
+    }
+  }
+  let s = on_screen(clamp(c * 0.25, vec3f(0.0), vec3f(1.0)));
   // half a step of the screen's 256, in a fixed pattern, or wide skies show bands
   let at = vec2u(p.at.xy);
   let grain = f32(((at.x * 7u + at.y * 11u + (at.x ^ at.y) * 5u) & 15u)) / 16.0 - 0.47;

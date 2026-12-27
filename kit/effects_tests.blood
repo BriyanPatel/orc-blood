@@ -60,3 +60,16 @@ test "a flat box, one of a size below 0 and a very late time do no harm" {
     p.time = 1.0e30
     p.stream(1, "c", Vec3 {}, Burst { life: 0.0001 })
 }
+test "debris fills its box, small pieces above all, and stays put when the box moves" {
+    let (p, q) = (Picture.new(), Picture.new())
+    let room = vec3(20.0, 10.0, 20.0)
+    p.debris(1, "rocks", .Ball, Vec3 {}, room, 1000, 0.1, 2.0, rgb(0x808080))
+    q.debris(1, "rocks", .Ball, vec3(0.0, 0.0, -0.01), room, 1000, 0.1, 2.0, rgb(0x808080))
+    assert p.things.len() > 950
+    let small = 0u64
+    for t in p.things { assert t.at.x.abs() <= 10.001 && t.at.y.abs() <= 5.001 && t.size.x <= 2.0 ; if t.size.x < 0.6 { small += 1 } }
+    assert small > 550
+    let same = 0u64
+    for i in 0..std.num.min(p.things.len(), q.things.len()) { if p.things[i].at.far_from(q.things[i].at) < 0.0001 { same += 1 } }
+    assert same > 20
+}
