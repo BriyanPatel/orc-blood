@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { lookAt, measure, pictureSize, readGlb } from '../lib/glb.mjs';
+import { clipLine } from '../lib/model.mjs';
 import { png } from '../lib/png.mjs';
 import { block, glb } from './glb.mjs';
 
@@ -145,6 +146,13 @@ function changed(name, change) {
   return orc(name);
 }
 
+test('a clip in one line: its seconds, how fast its feet go, and what it moves', () => {
+  assert.equal(clipLine({ name: 'Walk', seconds: '0.8', goes: '1.62', moves: ['chest', 'hip.L', 'hip.R', 'tail'] }), 'Walk (0.8 s, its feet go 1.62 heights a second: pace = speed / (1.62 * tall); moves chest, hip.L, hip.R, tail)');
+  assert.equal(clipLine({ name: 'Wave', seconds: '1.5', goes: '', moves: ['shoulder.R'] }), 'Wave (1.5 s, moves shoulder.R)');
+  assert.equal(clipLine({ name: 'Still', seconds: '3' }), 'Still (3 s)');
+  assert.match(clipLine({ name: 'All', seconds: '1', moves: ['a', 'b', 'c', 'd', 'e', 'f'] }), /moves a, b, c, d, and 2 more\)$/);
+});
+
 test('a figure with bones: the engine\'s own card, and none of the rules for stiff things', () => {
   const make = (name, ...how) => { const r = spawnSync(process.execPath, [path.join(FIGURES, 'make.mjs'), path.join(at, name), ...how], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return orc(name, '--out', `${name}.png`); };
   const { code, json } = orc(STRIDER, '--out', 'strider.png');
@@ -152,6 +160,9 @@ test('a figure with bones: the engine\'s own card, and none of the rules for sti
   assert.equal(json.figure.faces, '+z');
   for (const name of ['Walk', 'Stand', 'Wave']) assert.ok(json.figure.clips.some((c) => c.name === name && Number(c.seconds) > 0), JSON.stringify(json.figure.clips));
   assert.ok(json.figure.joints.includes('hand.R'));
+  assert.deepEqual(json.figure.clips.find((c) => c.name === 'Wave').moves, ['shoulder.R']);
+  const [walk, stand] = ['Walk', 'Stand'].map((n) => json.figure.clips.find((c) => c.name === n));
+  assert.ok(Number(walk.goes) > 0.5 && !Number(stand.goes), JSON.stringify([walk, stand]));
   assert.equal(json.size.y, Number(json.figure.tall));
   assert.ok(!(json.hints ?? []).some((h) => ['size', 'front', 'origin', 'parts'].includes(h.where)), JSON.stringify(json.hints));
   // Two files that differ only in the way they face give the same sheet: the front is the figure's own.

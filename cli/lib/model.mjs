@@ -26,6 +26,8 @@ export const help = `orc model FILE.glb [--out SHEET.png] [--json]
   own, with its origin at the joint.
   A file with bones is a figure: the kit gives it its size and turns it, so those rules don't hold for it. It says its
   clips, its joints and which way it seems to face, and the sheet shows it at rest, two metres long, its front to you.
+  Of each clip it says the uppermost joints that it moves, for play_on, and how fast its feet go, in heights a second. With
+  the pace that stands there they keep up with the ground: speed in metres a second, tall in metres. Rough for a run.
   WRONG makes it fail. LOOK may be meant so.`;
 
 // Where the eye is, seen from the model's middle. The front looks to -z, so the eye that sees it stands there.
@@ -111,6 +113,12 @@ async function views({ game, bytes: wasm }, bytes, flat, figure) {
   } finally { await stage.close(); }
 }
 
+/** `goes`: heights a second, as text, and empty when its feet stand. */
+export function clipLine({ name, seconds, goes, moves = [] }) {
+  const short = (x) => Number(Number(x).toFixed(2)), feet = Number(goes) > 0 ? `, its feet go ${short(goes)} heights a second: pace = speed / (${short(goes)} * tall)` : '';
+  return `${name} (${short(seconds)} s${feet}${moves.length ? `${feet ? ';' : ','} moves ${moves.slice(0, 4).join(', ')}${moves.length > 4 ? `, and ${moves.length - 4} more` : ''}` : ''})`;
+}
+
 export async function model(argv) {
   const { named, plain } = options(argv, { out: true });
   if (plain.length !== 1) throw stopped('it needs one file', 'For example: orc model assets/ship.glb');
@@ -176,7 +184,7 @@ export async function model(argv) {
   if (card) {
     const some = (all, most) => `${all.slice(0, most).join(', ') || 'none'}${all.length > most ? `, and ${all.length - most} more` : ''}`;
     lines.push(`a figure, ${card.tall} tall, its lowest place at ${card.lowest}. ${card.faces ? `It seems to face ${card.faces}, so that is the front on the sheet` : 'Which way it faces can\'t be read from its feet: +z is assumed, and is the front on the sheet'}. The kit gives it its size and turns it`);
-    lines.push(`clips: ${some(card.clips.map((c) => `${c.name} (${Number(Number(c.seconds).toFixed(2))} s)`), 24)}`);
+    lines.push(`clips: ${some(card.clips.map(clipLine), 24)}`);
     lines.push(`joints: ${some(card.joints, 40)}`);
     if (card.shapes.length) lines.push(`shapes: ${some(card.shapes, 24)}`);
     unchecked.push('how its clips look: the sheet shows it at rest');
