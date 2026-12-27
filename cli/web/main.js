@@ -55,7 +55,7 @@ async function keyboard({ actions }) {
   stopped.querySelector('h1').textContent = 'This game needs a keyboard';
   stopped.querySelector('p').textContent = 'Open the same address on a computer to play it. If you have a keyboard here, press any key. To look at it without playing, tap the screen.';
   await new Promise((done) => { for (const e of ['keydown', 'click']) addEventListener(e, done, { once: true }); });
-  stopped.hidden = true;
+  if (running) stopped.hidden = true;      // meanwhile the card may be lost, and that has to stay on the page
 }
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
@@ -107,17 +107,17 @@ function live({ game, host, module, words }) {
   let last = null, owed = 0;
   // Whoever names a level gets that one, fixed. Else the game may choose by how long its pictures really take.
   const tells = game.i.has('orc_took') && !Object.hasOwn(LEVELS, params.get('level') ?? '');
-  let work = 0, waiting = false, paused = false;
-  document.addEventListener('visibilitychange', () => { paused = true; });
+  let work = 0, waiting = false, paused = false, pauses = 0;
+  document.addEventListener('visibilitychange', () => { paused = true; pauses += 1; });
   const measure = (between) => {
     if (!waiting) {
-      const from = performance.now(), done = () => { waiting = false; };
+      const from = performance.now(), before = pauses, done = () => { waiting = false; };
       waiting = true;
-      host.device.queue.onSubmittedWorkDone().then(() => { work = performance.now() - from; }, () => {}).then(done);
+      host.device.queue.onSubmittedWorkDone().then(() => { if (before === pauses) work = performance.now() - from; }, () => {}).then(done);
     }
     // A pause says nothing about this computer. A slow picture does, however slow it is.
     if (between > 0 && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(Math.min(between, 1000), Math.min(work, 1000)); }
-    paused = false;
+    if (!document.hidden) paused = false;
   };
   const frame = (now) => {
     if (!running) return;

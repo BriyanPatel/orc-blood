@@ -111,7 +111,7 @@ export async function open(argv, { json = false } = {}) {
   const make = async () => {
     const r = await inLine(game, 'orc open', () => build(game));
     if (!r.module) return r;
-    try { const g = new Game(r.module); g.numbers(); g.free(); return { ...r, about: g.about }; } catch (e) { if (!isGameError(e)) throw e; return { problems: [asProblem(e, 'the game\'s beginning')] }; }
+    try { const g = new Game(r.module); try { g.numbers(); } finally { g.free(); } return { ...r, about: g.about }; } catch (e) { if (!isGameError(e)) throw e; return { problems: [asProblem(e, 'the game\'s beginning')] }; }
   };
 
   // From the first moment on, Ctrl+C ends it and leaves nothing behind.

@@ -31,7 +31,7 @@ export function filesIn(folder) {
       if (e.isDirectory()) walk(path.join(at, e.name), `${name}${e.name}/`); else if (e.isFile()) out.push(name + e.name);
     }
   };
-  walk(folder, '');
+  if (!fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink()) walk(folder, '');      // nor when it is one itself
   return out.sort();
 }
 
@@ -112,7 +112,7 @@ export function reader(game) {
     problems() {
       return missing.map((name) => {
         // One of the folders on the way may be the link, and not the file itself.
-        const parts = name.split('/'), link = parts.some((_, i) => fs.lstatSync(path.join(game, 'assets', ...parts.slice(0, i + 1)), { throwIfNoEntry: false })?.isSymbolicLink());
+        const parts = ['assets', ...name.split('/')], link = parts.some((_, i) => fs.lstatSync(path.join(game, ...parts.slice(0, i + 1)), { throwIfNoEntry: false })?.isSymbolicLink());
         if (link) return { where: `assets/${name}`, what: 'the game asks for this file, and it lies behind a link', fix: 'Put the file itself there. Links are not followed, because what they lead to is not a part of the game.' };
         const near = [...names].find((n) => n.toLowerCase() === name.toLowerCase()) ?? [...names].find((n) => path.posix.basename(n) === path.posix.basename(name));
         return { where: `assets/${name}`, what: 'the game asks for this file, and it is not there', fix: near ? `There is assets/${near}. Give both the same name.` : 'Put the file there, or take its name out of the game.' };

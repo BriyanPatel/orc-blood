@@ -81,6 +81,20 @@ test('it serves this game to this computer and nothing else, opens nothing by it
   } finally { g.end(); }
 });
 
+test('assets/ that is a link itself: nothing behind it is served, and the game is told why', async () => {
+  const g = game(({ write }) => write('elsewhere/colours.txt', 'secret'));
+  fs.rmSync(g.file('assets'), { recursive: true });
+  fs.symlinkSync(g.file('elsewhere'), g.file('assets'));
+  const o = await start(g);
+  try {
+    assert.equal((await ask(`${o.url}assets/colours.txt`)).code, 404);
+    const { json } = await g.orc('play', 'win', '--json');
+    assert.match(json.problems[0].what, /behind a link/);
+    assert.ok((await g.orc('publish', '--json')).code !== 0);
+    assert.ok(!fs.existsSync(g.file('publish')));
+  } finally { await o.end(); g.end(); }
+});
+
 test('at a terminal it hands the address to the system\'s browser, once', { skip: process.platform !== 'linux' || !fs.existsSync('/usr/bin/script') }, async () => {
   const g = game();
   try {
