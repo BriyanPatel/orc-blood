@@ -51,11 +51,20 @@ The folder began as a whole game: code, models, plays that passed. If yours is a
 3. Delete what your game doesn't load from `assets/`, and its line under "What it began from" in `CREDITS.md`. What you keep keeps its line.
 4. Make your own `win.play` and `lose.play` as soon as the game can be won and lost. Nobody writes a win by hand in a game that is steered: write `auto()` in `game.blood`, a simple player that wins, and let `orc play --auto --write plays/win.play` record it. Put your `expect` lines at its end.
 
+## Looks
+
+Plain shapes are for finding out whether the game plays well. Before anybody else sees it, read `engine/docs/looks.md` and work by it:
+
+1. The three to five things one looks at most become models with baked surfaces. `engine/art/sculpt.mjs` makes them with Node only; `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb` shows one.
+2. Then the ground and where things meet it, light and air, signs and words.
+3. Look at large pictures (`orc see win --at 2s --at 9s --size 1440x810`), name the three things that look most like a beginner's work, mend them, and look again until there are none.
+
 ## Folder layout
 
 - `workspace.blood` — pinned Blood version and workspace members.
 - `game/` — your game code (`package.blood`, `game.blood`, and `web.blood` — leave `web.blood` as generated). All `.blood` files in it begin with `namespace game` and see each other without any import.
-- `engine/` — vendored engine packages (`engine/kit/README.md`) and `engine/docs/` copied by `orc new`. **Do not edit `engine/`.**
+- `engine/` — vendored engine packages (`engine/kit/README.md`) and `engine/docs/` copied by `orc new`, and `engine/art/`, which makes models. **Do not edit `engine/`.**
+- `art/` — if you make models: one `NAME.mjs` for each, which writes `assets/NAME.glb`.
 - `assets/` — files loaded by the game.
 - `plays/` — deterministic `.play` scripts, and `kept.json`, orc's list of those that passed.
 - `CREDITS.md` — who made the game, and whose each file in `assets/` is; `orc publish` asks for it.

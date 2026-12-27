@@ -16,6 +16,7 @@ The commands are doctor, new, check, see, play, sound, open, model, upgrade, pub
 - [Rules of a new game](docs/AGENTS.template.md): what every game brings along as its AGENTS.md
 - [Kit](kit/README.md): what games are made of, with a whole small game as an example
 - [First page](docs/first-page.md): what can't be guessed, such as which way is up and ahead
+- [Looks](docs/looks.md): from a game that plays to one that looks finished: baked models, ground, light, and how to judge pictures
 - [Blood](docs/blood.md): the language, for those who know Rust or TypeScript
 
 ## Look deeper
