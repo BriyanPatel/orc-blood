@@ -38,11 +38,16 @@ test "a card says how fast a clip's feet go, in heights a second" {
     // down and back for half a second, a metre, then up and ahead again; it is 2.5 m tall
     let (times, values) = (m.clips[0].times.len(), m.clips[0].values.len())
     for t in [0.0f32, 0.5, 0.75, 1.0] { m.clips[0].times.push(t) }
-    for x in [0.0f32, 0.0, 0.5, 0.0, 0.0, -0.5, 0.0, 0.5, 0.0, 0.0, 0.0, 0.5] { m.clips[0].values.push(x) }
+    for x in [0.0f32, 0.1, 0.5, 0.0, 0.1, -0.5, 0.0, 0.6, 0.0, 0.0, 0.1, 0.5] { m.clips[0].values.push(x) }
     m.clips[0].tracks.push(model.Track { node: 0, path: .Move, step: false, first_key: times, keys: 4, first_value: values })
     let b = of(move m)?
     assert (b.goes("sway") - 0.8).abs() < 0.01 && b.goes("bow") == 0.0 && b.goes("fly") == 0.0
     assert b.card().contains("\"goes\":\"0.8") && b.card().contains("\"goes\":\"\"")
+    // a corner that no joint holds, which would lie at the origin and never move, and a clip that goes on for ever: `of` refuses both, and neither may do harm
+    for x in [0.0f32, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0] { b.model.meshes[0].verts.push(x) }
+    for _ in 0..12u32 { b.model.meshes[0].skin.push(0) }
+    b.model.clips[1].length = 1.0e30
+    assert (b.goes("sway") - 0.8).abs() < 0.01 && b.goes("bow") == 0.0
 }
 
 test "feet that reach ahead of the shins say where the front is" {

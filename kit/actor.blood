@@ -187,8 +187,8 @@ priv fn Voices.settle(mut v: Voices, first: f32) {
     if n > 0 && v.all[n - 1].clip == w.clip && v.all[n - 1].once == w.once && v.all[n - 1].still == w.still && !w.anew && !(w.once && paused && w.still is .None) { return }
     let voice = Voice { clip: w.clip.clone(), once: w.once, still: w.still, at: w.still ?? 0.0, was_at: w.still ?? 0.0, share: 0.0, was_share: 0.0 }
     if n == 0 { voice.share = first ; voice.was_share = first }
-    // a gait that is still fading away comes back as it is
-    if !w.once { if v.all.view_of().find_index({ o => o.clip == w.clip && !o.once }) is .Some(k) { voice = v.all[k].clone() ; let _ = v.all.remove(k) catch { _ => return } } }
+    // a gait or a stance that is still fading away comes back as it is
+    if !w.once || w.still.is_some() { if v.all.view_of().find_index({ o => o.clip == w.clip && o.once == w.once && o.still == w.still }) is .Some(k) { voice = v.all[k].clone() ; let _ = v.all.remove(k) catch { _ => return } } }
     v.all.push(move voice)
     if v.all.len() > MOST_VOICES {
         // the smallest goes, and the others take what it had

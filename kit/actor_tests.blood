@@ -240,6 +240,9 @@ test "it stands as a clip has it at one second, and goes on from there softly" {
     a.stay("Walk", 0.85)
     a.step(HOME, AHEAD)
     assert a.seen(1.0).clips.len() == 1 && a.seen(1.0).clips[0].at.to_f32() == 0.85
+    // one step on foot, and it is back as it was
+    a.play("Walk") ; a.step(HOME, AHEAD) ; a.stay("Walk", 0.85) ; a.step(HOME, AHEAD) ; a.stay("Walk", 0.85) ; a.step(HOME, AHEAD)
+    assert a.seen(1.0).clips.len() == 1 && a.seen(1.0).clips[0].share == 1.0
     // another second is another pose
     a.stay("Walk", 1.85)
     a.step(HOME, AHEAD)
