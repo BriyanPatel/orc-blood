@@ -119,3 +119,27 @@ test "whoever runs is heard to tread, and whoever stands is not" {
     for _ in 0..30u32 { still.push(ear(mut g, 0, 0)) }
     assert often(still, "step") == 0
 }
+
+priv fn hums(all: str) -> u32 {
+    let n = 0u32
+    for l in all.lines() { if l.starts_with("hold engine ") { n += 1 } }
+    n
+}
+
+test "after a round only its own beams die away, and the new one hums when it charges" {
+    let g = Play.start(7, 0)
+    ear(mut g, kit.holding([JUMP]), 0)
+    g.score = PADS - 1
+    g.hero = kit.walker(corner(3))
+    g.hero.step(kit.Vec3 {}, false, false, g.room)
+    let first = ear(mut g, 0, 0)
+    assert g.round == 1 && g.rest == REST && often(first, "pass") == 1
+    let most = hums(first)
+    assert most == 1
+    while g.rest > 0 {
+        let now = hums(ear(mut g, 0, 0))
+        assert g.rest <= CHARGE || now <= 1
+        most = std.num.max(most, now)
+    }
+    assert most == 2
+}
