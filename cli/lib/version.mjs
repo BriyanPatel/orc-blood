@@ -51,12 +51,13 @@ export function stands({ version = null, commit = null, changed = false }) {
   return git('merge-base', '--is-ancestor', 'HEAD', commit) !== null ? 'newer' : 'unknown';
 }
 
-/** CHANGELOG.md as [{ version, head, text, breaks }], the newest first. `version` is null for what is not out yet. */
+/** CHANGELOG.md as [{ version, head, text, breaks }], the newest first. `version` is null for what is not out yet,
+ *  `breaks` what stands under "### Breaks", or ''. */
 export function changes(text = null) {
   const file = path.join(REPO, 'CHANGELOG.md');
   return (text ?? (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '')).split(/^## /m).slice(1).map((part) => {
     const [head, ...more] = part.split('\n'), body = more.join('\n').trim();
-    return { version: /^\d+\.\d+\.\d+(?=\s|$)/.exec(head)?.[0] ?? null, head: head.trim(), text: body, breaks: /^### Breaks$/m.test(body) };
+    return { version: /^\d+\.\d+\.\d+(?=\s|$)/.exec(head)?.[0] ?? null, head: head.trim(), text: body, breaks: body.split(/^### /m).find((p) => p.startsWith('Breaks\n'))?.slice(7).trim() ?? '' };
   });
 }
 /** What a game with this version may not have seen yet. */

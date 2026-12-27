@@ -28,8 +28,8 @@ test('CHANGELOG.md: what is not out yet on top, then each version once, the newe
 });
 
 test('what a game has not seen yet', () => {
-  const all = changes('# C\n\n## Unreleased\n\n### Breaks\n- c\n\n## 0.2.0 (2027-01-01)\n\n### New\n- b\n\n## 0.1.0 (2026-12-27)\n\nfirst\n');
-  assert.deepEqual(all.map((c) => [c.version, c.breaks]), [[null, true], ['0.2.0', false], ['0.1.0', false]]);
+  const all = changes('# C\n\n## Unreleased\n\n### Breaks\n- c\n\n### New\n- d\n\n## 0.2.0 (2027-01-01)\n\n### New\n- b\n\n## 0.1.0 (2026-12-27)\n\nfirst\n');
+  assert.deepEqual(all.map((c) => [c.version, c.breaks]), [[null, '- c'], ['0.2.0', ''], ['0.1.0', '']]);
   assert.deepEqual(changesSince('0.1.0', all).map((c) => c.version), [null, '0.2.0']);
   assert.deepEqual(changesSince(null, all).length, 3);
 });

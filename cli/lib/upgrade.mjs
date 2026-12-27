@@ -144,9 +144,9 @@ async function doIt(game, it, { keep }, onStop) {
   const aside = it.aside.map((a) => `Not changed: ${a.file}, because ${a.why}. The new text: ${NEXT}/${a.file}`), more = { from: it.had?.version ?? null, to: VERSION, checks: answer.checks, unchecked: answer.unchecked, ...(answer.hints && { hints: answer.hints }) };
   if (answer.verdict === 'pass') {
     say('done');
-    return { ...more, verdict: 'pass', upgraded: true, lines: [...answer.lines, `The game had ${from} and has ${to} now.`, ...aside, 'Look at it, a check sees no beauty: orc see. The way back: orc upgrade --back'] };
+    return { ...more, verdict: 'pass', upgraded: true, lines: [...answer.lines, `The game's engine was ${from} and is ${to} now.`, ...aside, 'Look at it, a check sees no beauty: orc see. The way back: orc upgrade --back'] };
   }
-  const breaks = changesSince(it.had?.version).filter((c) => c.breaks).flatMap((c) => ['', `## ${c.head}`, c.text]), read = breaks.length ? ['What games have to change, from CHANGELOG.md:', ...breaks, ''] : [];
+  const breaks = changesSince(it.had?.version).filter((c) => c.breaks).flatMap((c) => ['', `## ${c.head}`, c.breaks]), read = breaks.length ? ['What games have to change, from CHANGELOG.md:', ...breaks, ''] : [];
   if (keep) {
     say('kept');
     return { ...more, verdict: 'fail', upgraded: true, problems: answer.problems, lines: [...answer.lines, ...read, `The game has ${to} now and doesn't pass yet. Change it until orc check passes, or go back: orc upgrade --back`, ...aside] };
@@ -156,7 +156,7 @@ async function doIt(game, it, { keep }, onStop) {
   // Also to see that it is as it was, and whether the upgrade is to blame at all.
   tell('that failed, so the game went back. Now the same check with the engine it had');
   const before = await judge(game, false), had = new Set(before.answer.problems.map(key)), old = answer.problems.filter((p) => had.has(key(p))).length;
-  return { ...more, verdict: 'fail', upgraded: false, problems: answer.problems, before: before.answer.problems, lines: [...answer.lines, ...read, `With ${to} the game doesn't pass, so it went back and has ${from} again.`,
+  return { ...more, verdict: 'fail', upgraded: false, problems: answer.problems, before: before.answer.problems, lines: [...answer.lines, ...read, `With ${to} the game doesn't pass, so it went back to the engine it had, ${from}.`,
     had.size ? `With that it doesn't pass either: ${had.size} ${had.size === 1 ? 'problem' : 'problems'}, ${old} of them the same. See: orc check` : 'With that it passes, as before.',
     'To change the game for the new engine: orc upgrade --yes --keep leaves it there. orc upgrade --back goes back.'] };
 }
