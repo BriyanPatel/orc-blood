@@ -132,8 +132,8 @@ priv fn Body.treads(b: Body, c: u64, soles: [Vec<(u64, f32, model.Vec3)>]) -> Ve
     tracks
 }
 priv fn lowest(tracks: [Vec<model.Vec3>]) -> f32 { let low = std.f32.MAX ; for now in tracks { for p in now { low = std.f32.min(low, p.y) } } ; low }
-priv fn Body.lands_by(b: Body, c: u64, tracks: [Vec<model.Vec3>], soles: [Vec<(u64, f32, model.Vec3)>], tall: f32) -> Vec<f32> {
-    if tracks.len() < 3 || b.model.clips[c].length > 4.04 || !(tall > 0.0 && tall.is_finite()) { return [] }
+/// For each sole the foot it belongs to.
+priv fn Body.feet_of(b: Body, soles: [Vec<(u64, f32, model.Vec3)>]) -> Vec<u64> {
     // the joint that holds each sole most, and of those the uppermost: heel and toes are one foot
     let held: Vec<u64> = []
     for s in soles { let (best, most) = (0u64, -1.0f32) ; for (j, share, _) in s { if share > most { most = share ; best = j } } ; held.push(best) }
@@ -143,6 +143,11 @@ priv fn Body.lands_by(b: Body, c: u64, tracks: [Vec<model.Vec3>], soles: [Vec<(u
         while at is .Some(up) { if held.contains(up) { top = up } ; at = b.model.nodes[up].parent }
         feet.push(top)
     }
+    feet
+}
+priv fn Body.lands_by(b: Body, c: u64, tracks: [Vec<model.Vec3>], soles: [Vec<(u64, f32, model.Vec3)>], tall: f32) -> Vec<f32> {
+    if tracks.len() < 3 || b.model.clips[c].length > 4.04 || !(tall > 0.0 && tall.is_finite()) { return [] }
+    let feet = b.feet_of(soles)
     let names: Vec<u64> = []
     for f in feet { if !names.contains(f) { names.push(f) } }
     let out: Vec<f32> = []
@@ -170,6 +175,54 @@ priv fn Body.lands_by(b: Body, c: u64, tracks: [Vec<model.Vec3>], soles: [Vec<(u
     }
     out.sort_by { (x: f32, y: f32) -> std.Ordering => if x < y { .Less } else if x > y { .Greater } else { .Equal } }
     out
+}
+/// The second of a clip at which it stands best, for `kit.Actor.stay`: of the moments with all feet down the one at which they stand most as they do at rest.
+/// In the first 4 seconds. None when one foot is always up, as in many walks: whatever moment one took, a leg would hang in the air.
+pub fn Body.stands_at(b: Body, clip: str) -> Option<f32> {
+    let .Some(c) = b.model.find_clip(clip) else { return .None }
+    let corners = b.corners_at_rest()
+    let all = box_of(corners)
+    if all.is_empty() { return .None }
+    let soles = b.soles(corners, all)
+    b.stands_by(b.treads(c, soles), soles, all.hi.y - all.lo.y)
+}
+priv fn Body.stands_by(b: Body, tracks: [Vec<model.Vec3>], soles: [Vec<(u64, f32, model.Vec3)>], tall: f32) -> Option<f32> {
+    if tracks.is_empty() || !(tall > 0.0 && tall.is_finite()) { return .None }
+    let feet = b.feet_of(soles)
+    let names: Vec<u64> = []
+    for f in feet { if !names.contains(f) { names.push(f) } }
+    if names.len() < 2 { return .None }
+    let places: Vec<model.Affine> = []
+    b.model.places(b.model.rest_pose(), mut places)
+    let still: Vec<model.Vec3> = []
+    for s in soles { let p = model.Vec3 {} ; for (j, share, at) in s { p = p.plus(places[j].point(at).times(share)) } ; still.push(p) }
+    let (rest, low) = (middles(still, feet, names), lowest(tracks))
+    let best: Option<f32> = .None
+    let least = std.f32.MAX
+    for k in 0..tracks.len() {
+        let down = true
+        for f in names {
+            let y = std.f32.MAX
+            for i in 0..feet.len() { if feet[i] == f { y = std.f32.min(y, tracks[k][i].y) } }
+            if y > low + tall * 0.02 { down = false }
+        }
+        if !down { continue }
+        let (now, off) = (middles(tracks[k], feet, names), 0.0f32)
+        for i in 0..now.len() { off = std.f32.max(off, now[i].minus(rest[i]).length()) }
+        if off < least { best = .Some(k.to_f32() / 30.0) ; least = off }
+    }
+    best
+}
+/// The middle of each foot, seen from the middle of all of them.
+priv fn middles(soles: [model.Vec3], feet: [u64], names: [u64]) -> Vec<model.Vec3> {
+    let (out, all): (Vec<model.Vec3>, model.Vec3) = ([], model.Vec3 {})
+    for f in names {
+        let (p, n) = (model.Vec3 {}, 0.0f32)
+        for i in 0..soles.len() { if feet[i] == f { p = p.plus(soles[i]) ; n += 1.0 } }
+        out.push(p.over(n))
+        all = all.plus(p.over(n * names.len().to_f32()))
+    }
+    [p.minus(all) for p in out]
 }
 priv fn goes_by(tracks: [Vec<model.Vec3>], tall: f32) -> f32 {
     if tracks.is_empty() || !(tall > 0.0 && tall.is_finite()) { return 0.0 }
@@ -248,6 +301,8 @@ pub fn Body.card(b: Body) -> str {
         w.begin_array()
         for t in b.lands_by(i, tracks, soles, tall) { w.str(short(t)) }
         w.end_array()
+        let stands = b.stands_by(tracks, soles, tall)
+        w.key("stands") ; w.str(if stands is .Some(t) { short(t) } else { "" })
         w.key("moves")
         w.begin_array()
         for n in b.moves(c.name) { w.str(n) }

@@ -49,7 +49,7 @@ crew.draw(mut c)
 
 **When the game keeps what its figures do.** `f.act(body, act)` poses a figure out of plain numbers: clips with their seconds and shares, clips over a joint, and where joints look. Nothing is kept from one picture to the next, so a tool that draws one step in ten shows the same as a fast screen. `body.lacks(act, file)` tells of a name that isn't in the file, `body.at_rest()` how tall it is, `f.around(body)` the box round it now, and `body.glows()` what shines in it.
 
-**What is in a file:** `body.card()` tells it as JSON: height and lowest point in the file's units, clips with their seconds, the joints that each moves, how fast its feet go and when they come down, joints, shapes, the clip in which it stands still, and which way it seems to face, if its feet tell.
+**What is in a file:** `body.card()` tells it as JSON: height and lowest point in the file's units, clips with their seconds, the joints that each moves, how fast its feet go, when they come down and at which second it stands, joints, shapes, the clip in which it stands still, and which way it seems to face, if its feet tell.
 
 - **Every rig works.** The joints' own axes, which each program lays differently, never matter: all is measured against the resting model, whose front is +z, as glTF asks.
 - **Mirrored, squashed and tiny skeletons** are no matter either.

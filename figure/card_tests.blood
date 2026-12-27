@@ -68,6 +68,38 @@ test "a card says when a foot comes down" {
     assert b.lands("bow").is_empty() && b.lands("fly").is_empty() && b.card().contains("\"lands\":[]")
 }
 
+/// Two feet on joints of their own, a metre apart, and a top. `left` and `right`: how high each is at every quarter of the clip.
+priv fn walks(left: [f32; 5], right: [f32; 5]) -> model.Model {
+    let m = heron(STRAIGHT)
+    m.meshes[0].verts = []
+    m.meshes[0].skin = []
+    for (x, y, j) in [(0.5f32, 0.0f32, 3u8), (0.5, 0.01, 3), (-0.5, 0.0, 4), (-0.5, 0.01, 4), (0.0, 2.0, 0), (0.1, 2.0, 0)] {
+        for v in [x, y, 0.0f32, 0.0, 1.0, 0.0, 0.0, 0.0] { m.meshes[0].verts.push(v) }
+        for v in [j, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0] { m.meshes[0].skin.push(v) }
+    }
+    m.meshes[0].indices = [0, 1, 4, 2, 3, 5]
+    m.meshes[0].primitives[0].index_count = 6
+    m.meshes[0].primitives[0].vertex_count = 6
+    let c = model.Clip { name: "go", length: 1.0, loops: true, times: [0.0, 0.25, 0.5, 0.75, 1.0], values: [], tracks: [], bounds: model.Box3 {} }
+    for (node, ups) in [(3u64, left), (4u64, right)] {
+        let at = m.nodes[node].rest.move_by
+        c.tracks.push(model.Track { node, path: .Move, step: false, first_key: 0, keys: 5, first_value: c.values.len() })
+        for k in 0..5u64 { for x in [at.x, at.y + ups[k], at.z + (k.to_f32() - 2.0) * (if node == 3 { 0.2f32 } else { -0.2 })] { c.values.push(x) } }
+    }
+    m.clips = [c]
+    m
+}
+test "a card names the second at which all feet are down, and none when one is always up" {
+    // both are down from 0.25 s to 0.75 s, and beside each other in the middle of it
+    let b = of(walks([0.3, 0.0, 0.0, 0.0, 0.3], [0.0, 0.0, 0.0, 0.0, 0.0]))?
+    assert b.stands_at("go") is .Some(t) && (t - 0.5).abs() < 0.04
+    assert b.card().contains("\"stands\":\"0.5\"")
+    let c = of(walks([0.3, 0.3, 0.3, 0.0, 0.0], [0.0, 0.0, 0.3, 0.3, 0.3]))?
+    assert c.stands_at("go").is_none() && c.stands_at("fly").is_none() && c.card().contains("\"stands\":\"\"")
+    // one foot tells nothing
+    assert of(heron(STRAIGHT))?.stands_at("sway").is_none()
+}
+
 test "feet that reach ahead of the shins say where the front is" {
     for (way, says) in [(v3(0.0, 0.0, 1.0), "+z"), (v3(0.0, 0.0, -1.0), "-z"), (v3(1.0, 0.0, 0.0), "+x"), (v3(-1.0, 0.0, 0.0), "-x")] {
         let m = heron(STRAIGHT)
