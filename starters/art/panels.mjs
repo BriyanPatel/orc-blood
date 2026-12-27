@@ -65,9 +65,15 @@ export function fairing() {
     trim(512,14+i*15,121,1.8,6.45,steel);
     for(const x of [477,547]) trim(x,18+i*15,2.1,2.1,6.62,black);
   }
+  // Give the canted rudders their own side projection beside the nose.
+  trim(118,241,222,167,6,porcelain);
+  trim(158,239,3,121,7,steel);
+  for(let i=0;i<6;i++) screw(164,195+15*i,6.6);
+  const fin=(y,z)=>[24+308*z,344-310*y];
   return relief(1024,{
-    1:(x,y,z)=>[512+405*x,660+405*z],
-    2:(x,y,z)=>[512+404*x,71+40*z+21*y]
+    1:(x,y,z)=>y>.26 ? fin(y,z) : [512+405*x,660+405*z],
+    2:(x,y,z)=>Math.abs(x)>.35 && (y>.25 || (y>.12 && z<.10))
+      ? fin(y,z) : [512+404*x,71+40*z+21*y]
   },agePaint);
 }
 
@@ -110,6 +116,16 @@ export function clamps() {
     pad(0,421,152,146,3,porcelain);
     pad(0,452,90,6,4,joint);
     for(const sign of [-1,1]) {
+      // Two recessed straps and an insulated feed across the outer lug.
+      const tilt=angle+sign*.363, c=Math.cos(tilt), s=Math.sin(tilt);
+      const lug=(x,y)=>[512+x*c-y*s,512+x*s+y*c];
+      trim(...lug(0,395),82,39,3,pearl,tilt);
+      trim(...lug(0,393),71,9,3.8,black,tilt);
+      trim(...lug(0,393),63,4,4.9,bronze,tilt);
+      for(const side of [-1,1]) {
+        trim(...lug(side*20,394),5,32,5,steel,tilt);
+        for(const y of [384,403]) screw(...lug(side*26,y),4.3);
+      }
       pad(sign*46,417,8,121,4,steel);
       pad(sign*31,421,13,38,4,black);
       for(let j=0;j<5;j++) pad(sign*31,407+j*7,11,3,5,bronze);
@@ -119,5 +135,18 @@ export function clamps() {
     trim(512-397*Math.sin(a),512+397*Math.cos(a),57,54,4,pearl,a);
     for(let i=-2;i<=2;i++) trim(512-(397+i*7)*Math.sin(a),512+(397+i*7)*Math.cos(a),30,4,5,joint,a);
   }
-  return relief(1024,{3:(x,y)=>[512+141*x,512-141*y]},agePaint);
+  const face=(x,y)=>[512+141*x,512-141*y];
+  return relief(1024,{3:face},(n,paint,normal,surface)=>{
+    agePaint(n,paint,normal,surface);
+    // Keep unused texels free of grain. Leave a margin for the mipmaps.
+    for(let i=0;i<n*n;i++){
+      const x=Math.abs(i%n-512),y=Math.abs(Math.floor(i/n)-512);
+      const r=Math.hypot(x,y);
+      if(r<348 || (r>442 && Math.min(x,y)>104)){
+        paint.writeUIntBE(0x9296a0,3*i,3);
+        normal.writeUIntBE(0x8080ff,3*i,3);
+        surface.writeUIntBE(0xff54c7,3*i,3);
+      }
+    }
+  });
 }

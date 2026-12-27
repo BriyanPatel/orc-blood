@@ -30,8 +30,8 @@ function atmosphere(u,v,light) {
   const day=clamp(.17+2.7*(lx*x+ly*y+lz*z));
   if(light) {
     // Forward scattering along the sunlit limb at the flight camera's mean distance.
-    const edge=exp(-max(0,vx*x+vy*y+vz*z-.21)*17);
-    return [edge*(.13+.84*day),edge*(.26+.54*day),edge*(.51+.17*day)];
+    const edge=exp(-max(0,vx*x+vy*y+vz*z-.23)*11);
+    return [edge*(.13+.87*day),edge*(.19+.46*day),edge*(.39-.06*day)];
   }
   const t=-y/ly, r=hypot(x+t*lx,z+t*lz);
   const shadow=t>0?1-.69*density(r):1;
