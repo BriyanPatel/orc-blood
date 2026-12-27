@@ -161,7 +161,9 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
   let area = uv_across.x * uv_down.y - uv_down.x * uv_across.y;
   let right = (across * uv_down.y - down * uv_across.y) * sign(area);
   let flat_right = right - n * dot(n, right);
-  if (dot(flat_right, flat_right) > 1e-14 && abs(area) > 1e-14) {
+  // measured against how far a pixel reaches here: a fixed limit would take the relief away from whatever is seen from very near
+  let reach = dot(uv_across, uv_across) + dot(uv_down, uv_down);
+  if (dot(flat_right, flat_right) > 1e-8 * (dot(across, across) + dot(down, down)) * reach && abs(area) > 1e-5 * reach) {
     let t = normalize(flat_right);
     let top = -(down * uv_across.x - across * uv_down.x) * sign(area);
     let b = cross(n, t);

@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 - `orc doctor` notices when a computer has no Git, and says how to get it. Until now it passed, and the first build then blamed the network.
 - `AGENTS.md` of a game says how a win is recorded with `auto()`, and what to tell a person who has never used a terminal.
+- The relief of a model's pictures no longer drops out in whole triangles when one looks at it from very near.
 
 ## 0.1.0 (2026-12-27)
 
