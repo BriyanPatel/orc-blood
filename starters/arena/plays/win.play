@@ -1,4 +1,4 @@
-# All three rounds without a fall, as the game's own player plays them.
+# All four rounds without a fall, as the game's own player plays them.
 seed 7
 level medium
 hold left 34
@@ -114,7 +114,65 @@ hold right 71
 hold right+back 2
 hold right 1
 hold right+back 2
+wait 110
+hold back 6
+hold left+jump 1
+hold back 1
+hold left 1
+hold back 1
+hold left 1
+hold back 1
+hold left 1
+hold back 2
+hold left 1
+hold back 3
+hold left 1
+hold back 1
+hold left+jump 1
+hold left+ahead+jump 21
+hold left+ahead 15
+hold left+jump 15
+hold left 26
+hold left+ahead 3
+hold left 1
+hold left+ahead 1
+hold left 1
+hold left+ahead 1
+hold left 1
+hold left+ahead 1
+hold right+ahead+jump 1
+hold right+ahead 117
+hold left+ahead+jump 1
+hold left+ahead 1
+hold left 13
+hold left+jump 9
+hold left+back+jump 2
+hold left+back 16
+hold back+jump 6
+hold ahead+jump 2
+hold left+ahead+jump 17
+hold left+ahead 9
+hold ahead 5
+hold ahead+jump 1
+hold left 19
+hold left+back 1
+hold left 1
+hold left+back 5
+hold left 1
+hold left+back 3
+hold left 2
+hold left+back 2
+hold left 2
+hold left+back 2
+hold right+back+jump 14
+hold right+back 14
+hold right 21
+hold back+jump 20
+hold back 12
+hold right+back 1
+hold right+back+jump 25
+hold right+back 25
 expect state = won
-expect round = 3
+expect round = 4
 expect score = 4
 expect falls = 0

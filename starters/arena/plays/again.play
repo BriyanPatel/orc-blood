@@ -18,7 +18,7 @@ hold back+jump 15
 hold back 66
 expect round = 2
 expect score = 0
-expect seconds = 12
+expect seconds = 13
 wait 300
 expect state = lost
 expect falls = 1
@@ -26,7 +26,7 @@ hold jump 1
 expect state = playing
 expect round = 2
 expect falls = 1
-expect seconds = 12
+expect seconds = 13
 wait 30
 hold restart 1
 expect state = playing

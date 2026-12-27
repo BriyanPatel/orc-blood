@@ -196,7 +196,7 @@ export class Model {
     };
     for (const s of this.stuffs) {
       if (!s.idx.length) continue;
-      if (!s.glow) for (let i = 0; i < s.pos.length; i += 3) { const a = 1 - dark * (1 - seen(tree, s.pos.slice(i, i + 3), s.nor.slice(i, i + 3), far)); for (let c = 0; c < 3; c++) s.col[i + c] *= a; }
+      if (!s.glow) for (let i = 0; i < s.pos.length; i += 3) { const a = 1 - dark * (1 - seen(tree, s.pos.slice(i, i + 3), s.nor.slice(i, i + 3), far)); for (let c = 0; c < 3; c++) s.col[i + c] *= max(a, 0.36); }
       doc.materials.push({ name: s.name, pbrMetallicRoughness: { baseColorFactor: [...s.color, 1], roughnessFactor: s.rough, metallicFactor: s.metal }, ...(s.glow ? { emissiveFactor: s.color.map((v) => min(1, v * s.glow)) } : {}) });
       doc.meshes[0].primitives.push({ attributes: { POSITION: access(s.pos, 'VEC3', 3), NORMAL: access(s.nor, 'VEC3', 3), COLOR_0: access(s.col.map((v) => min(v, 1)), 'VEC3', 3) }, indices: access(s.idx, 'SCALAR', 1, true), material: doc.materials.length - 1 });
       count += s.idx.length / 3;

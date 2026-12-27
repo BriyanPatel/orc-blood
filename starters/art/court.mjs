@@ -167,7 +167,7 @@ make('padlight', (m) => {
 });
 // what floats over the next pad: a sun of brass round a core of light
 make('marker', (m) => {
-  const brass = m.stuff('gold', { color: 0xffb63c, metal: 0.25, rough: 0.28 }), light = m.stuff('light', { color: 0xffffff, rough: 0.2, glow: 1 });
+  const brass = m.stuff('gold', { color: 0xffb63c, metal: 0.25, rough: 0.28, glow: 0.07 }), light = m.stuff('light', { color: 0xffffff, rough: 0.2, glow: 1 });
   const torus = (R, t, n) => (u, v) => [cos(u * tau) * (R + cos(v * tau) * t * (1 + 0.05 * cos(u * tau * 48))), sin(u * tau) * (R + cos(v * tau) * t * (1 + 0.05 * cos(u * tau * 48))), sin(v * tau) * t * 1.7 * (1 + 0.22 * (cos(u * tau * 24) > 0.2 ? 1 : 0))];
   brass.sheet(torus(0.27, 0.030, 1), 96, 8, (p, u) => mul([1, 1, 1], cos(u * tau * 24) > 0.2 ? 1 : 0.8), (v, u) => [cos(u * tau) * 0.27, sin(u * tau) * 0.27, 0]);
   for (let i = 0; i < 12; i++) { const a = i * tau / 12, long = i % 2 ? 0.40 : 0.47, d = [cos(a), sin(a), 0], w = [-sin(a), cos(a), 0]; const p = [add(mul(d, 0.285), mul(w, 0.045)), add(mul(d, 0.285), mul(w, -0.045)), mul(d, long)]; for (const s of [1, -1]) { const ridge = add(mul(d, 0.30), [0, 0, 0.022 * s]); brass.tri(p[0], ridge, p[2], [1, 1, 1], [1, 1, 1], [1, 1, 1], unit([w[0] * 0.5, w[1] * 0.5, s])); brass.tri(ridge, p[1], p[2], [1, 1, 1], [1, 1, 1], [1, 1, 1], unit([-w[0] * 0.5, -w[1] * 0.5, s])); } }
@@ -247,7 +247,7 @@ make('arch', (m) => {
 make('brazier', (m) => {
   const r = dice(34), stone = m.stuff('limestone', { rough: 0.78 }), brass = m.stuff('brass', brassy), coal = m.stuff('coal', { color: 0x2a1a14, rough: 0.9 });
   for (const [w, y, h] of [[0.92, 0.36, 0.7], [0.70, 1.02, 0.68], [0.84, 1.16, 0.15]]) stone.piece(worn(rect(0, 0, w, w), r, { joint: 0, chips: 0.2, deep: 0.05, step: 0.3 }), { y, high: h, edge: 0.03, paint: slab(r) });
-  brass.sheet(lathe([[0.12, 1.15], [0.17, 1.17], [0.10, 1.22], [0.08, 1.27], [0.14, 1.31], [0.30, 1.38], [0.41, 1.50], [0.445, 1.62], [0.47, 1.635], [0.47, 1.66], [0.42, 1.655], [0.36, 1.53], [0.20, 1.48], [0.001, 1.47]], true), 36, 28, (p) => old(p, 3), (v) => (v < 0.72 ? [0, 1.5, 0] : [0, 9, 0]));
+  brass.sheet(lathe([[0.12, 1.15], [0.17, 1.17], [0.10, 1.22], [0.08, 1.27], [0.14, 1.31], [0.30, 1.38], [0.41, 1.50], [0.445, 1.62], [0.47, 1.635], [0.47, 1.66], [0.42, 1.655], [0.36, 1.53], [0.20, 1.48], [0.001, 1.47]], true), 28, 24, (p) => old(p, 3), (v) => (v < 0.72 ? [0, 1.5, 0] : [0, 9, 0]));
   for (let i = 0; i < 16; i++) { const a = i * 2.4, q = 0.30 * sqrt(i / 16); coal.sheet(ball([cos(a) * q, 1.535 + noise(i) * 0.04, sin(a) * q], [0.075, 0.055, 0.075]), 6, 4, (p) => mul([1, 1, 1], 0.5 + noise(p[0] * 30, p[1] * 30, p[2] * 30))); }
   return { far: 0.4, dark: 0.7 };
 });
@@ -313,12 +313,12 @@ make('stack', (m) => {
     return [cos(a) * q, y * (0.94 + 0.30 * (noise(cos(a) * 1.3 + 3, 0, sin(a) * 1.3) - 0.5)) * (1 - top * 0.12) + top * 0.16 * (1 - top * 0.4) * noise(cos(a) * 2, 5, sin(a) * 2) - 0.06, sin(a) * q];
   };
   f.middle = (v) => [0, v * 0.6, 0];
-  rock.sheet(f, 60, 40, (p, u, v, n) => { const a = u * tau, y = min(v / 0.75, 1), layer = noise(p[1] * 26, 3, 1); let c = mul(blend(hex(0xd9b586), hex(0x8f6743), layer), 0.70 + billows(p[0] * 6, p[1] * 9, p[2] * 6, 3) * 0.55); c = mul(c, 1 - 0.55 * min(cleft(a, y), 1) * ease(1, 0.9, y)); c = blend(c, mul(hex(0x55822e), 0.7 + noise(p[0] * 20, p[2] * 20) * 0.6), ease(0.50, 0.75, n[1]) * ease(0.40, 0.6, p[1])); return blend(c, hex(0x3a4028), ease(0.05, 0.0, p[1])); });
+  rock.sheet(f, 46, 32, (p, u, v, n) => { const a = u * tau, y = min(v / 0.75, 1), layer = noise(p[1] * 26, 3, 1); let c = mul(blend(hex(0xd9b586), hex(0x8f6743), layer), 0.70 + billows(p[0] * 6, p[1] * 9, p[2] * 6, 3) * 0.55); c = mul(c, 1 - 0.55 * min(cleft(a, y), 1) * ease(1, 0.9, y)); c = blend(c, mul(hex(0x55822e), 0.7 + noise(p[0] * 20, p[2] * 20) * 0.6), ease(0.50, 0.75, n[1]) * ease(0.40, 0.6, p[1])); return blend(c, hex(0x3a4028), ease(0.05, 0.0, p[1])); });
   return { far: 0.4, dark: 0.75 };
 });
 make('reef', (m) => {
   const rock = m.stuff('rock', { rough: 0.86 });
-  for (const [x, z, s, k] of [[0, 0, 0.75, 11], [0.95, 0.35, 0.45, 12], [-0.7, 0.55, 0.38, 13], [0.35, -0.75, 0.42, 14], [1.35, -0.35, 0.26, 15]]) rock.sheet(boulder([x, -0.05, z], [s, s * 0.8, s * 0.92], k), 18, 13, rocky(0xa58c6b));
+  for (const [x, z, s, k] of [[0, 0, 0.75, 11], [0.95, 0.35, 0.45, 12], [-0.7, 0.55, 0.38, 13], [0.35, -0.75, 0.42, 14], [1.35, -0.35, 0.26, 15]]) rock.sheet(boulder([x, -0.05, z], [s, s * 0.8, s * 0.92], k), 14, 10, rocky(0xa58c6b));
   return { far: 0.6, dark: 0.7 };
 });
 make('seabed', (m) => {

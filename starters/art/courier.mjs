@@ -90,7 +90,7 @@ make('head', (m) => {
   // nose, eyes with lids
   s.sheet(ball([0, 0.121, -0.395], [0.031, 0.023, 0.022]), [14, 9], [90, 60], (u, v, p) => { const hole = hypot((abs(p[0]) - 0.014) / 0.008, (p[1] - 0.117) / 0.007); return { c: hex(0x17100f).map((c) => c * (0.8 + noise(p[0] * 500, p[1] * 500, p[2] * 500) * 0.5) * ease(0.5, 1.1, hole)), r: 0.26, h: noise(p[0] * 500, p[1] * 500, p[2] * 500) * 0.0006 - (1 - ease(0.5, 1.2, hole)) * 0.003 }; });
   for (const q of [-1, 1]) {
-    const c = [q * EYE[0], EYE[1] - 0.001, EYE[2] + 0.004], ahead = unit([q * 0.30, 0.10, -1]);
+    const c = [q * EYE[0], EYE[1] - 0.001, EYE[2] + 0.004], ahead = unit([q * 0.20, 0.09, -1]);
     s.sheet(ball(c, 0.0385), [16, 12], [110, 80], (u, v, p) => {
       const d = hypot(...sub(unit(sub(p, c)), ahead)), a = Math.atan2(p[1] - c[1], p[0] - c[0]), ray = noise(a * 9, d * 6, 2);
       let e = hex(0xe9dcc6); e = blend(e, blend(hex(0x6b2c05), hex(0xffa51e), ease(0.76, 0.32, d) * (0.6 + ray * 0.6)), 1 - ease(0.76, 0.82, d));

@@ -7,7 +7,8 @@ priv fn ran(steps: u32, held: u32) -> kit.Run<Play> {
 }
 
 test "the beams turn at both rails, and the edge cannot bypass them" {
-    assert beams(0, 0).len() == 1 && beams(1, 0).len() == 2
+    assert beams(0, 0).len() == 1 && beams(1, 0).len() == 2 && beams(3, 0).len() == 3
+    for t in 0..480u32 { let b = beams(3, t) ; assert (b[0].middle.z - b[2].middle.z).abs() <= 6.001 }
     assert beams(0, 0)[0].middle.z == -6.0 && beams(0, 144)[0].middle.z == 6.0 && beams(0, 288)[0].middle.z == -6.0
     assert beams(1, 0)[1].middle.x == -6.0 && beams(1, 216)[1].middle.x == 6.0
     let r = ran(60, kit.holding([BACK]))
@@ -57,8 +58,8 @@ test "between two rounds nobody walks ahead, nothing hurts, and the counts begin
 
 test "a beam that hits on the last tick still counts as a hit" {
     let r = ran(1, kit.holding([JUMP]))
-    r.game.ticks = LIMIT - 1
-    r.game.hero = kit.walker(kit.vec3(0.0, 0.0, beams(0, LIMIT)[0].middle.z))
+    r.game.ticks = limit(0) - 1
+    r.game.hero = kit.walker(kit.vec3(0.0, 0.0, beams(0, limit(0))[0].middle.z))
     r.step(kit.Moves {})
     assert r.game.state == .Lost && r.game.struck
     for _ in 0..60u32 { r.step(kit.Moves {}) }

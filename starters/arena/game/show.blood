@@ -46,7 +46,7 @@ struct Stage {
     lit: [u32; 4] = [0, 0, 0, 0]
     was: Pose
     now: Pose
-    /// 0 morning, 1 afternoon, 2 dusk.
+    /// 0 morning, 1 afternoon, 2 dusk, 3 night. After the win it goes back to dusk, which is dawn then.
     day: f32 = 0.0
     from: kit.Vec3
     to: kit.Vec3
@@ -103,7 +103,7 @@ fn look(mut g: Play) {
 
     // the light goes on while the court rests
     let hour = if g.state == .Won { 2.15f32 } else if g.rest > 0 { between(g.round.to_f32(), g.round.to_f32() - 1.0, soft(10.0, REST.to_f32(), g.rest.to_f32())) } else { g.round.to_f32() }
-    s.day += (hour - s.day) * 0.06
+    s.day += (hour - s.day) * if g.state == .Won { 0.022 } else { 0.06 }
 
     let t = s.clock.to_f32() * kit.STEP
     let feet = g.hero.at.level()
