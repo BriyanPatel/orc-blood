@@ -157,6 +157,8 @@ test('a figure with bones: the engine\'s own card, and none of the rules for sti
   // Two files that differ only in the way they face give the same sheet: the front is the figure's own.
   const back = make('back.glb', '--back');
   assert.deepEqual([back.code, back.json.figure.faces, back.json.size], [0, '-z', json.size]);
+  // An actor takes +z for the front, so a file that looks the other way has to be told of.
+  assert.ok(back.json.hints.some((h) => h.where === 'front' && /front = kit\.vec3\(0\.0, 0\.0, -1\.0\)/.test(h.what)), JSON.stringify(back.json.hints));
   const [one, two] = ['strider.png', 'back.glb.png'].map((f) => fs.readFileSync(path.join(at, f)).length);
   assert.ok(Math.abs(one - two) < one * 0.02, `${one} and ${two} bytes`);
   const unbound = make('unbound.glb', '--unbound');
@@ -215,7 +217,7 @@ test('a figure from anywhere: whatever the engine takes is no fault, and it is d
 
   // Turned an eighth of the way round its feet point between two axes: that its front is assumed stands in both answers.
   const askew = changed('askew.glb', (j) => { const s = j.scenes[j.scene ?? 0]; j.nodes.push({ children: s.nodes, rotation: [0, Math.sin(Math.PI / 8), 0, Math.cos(Math.PI / 8)] }); s.nodes = [j.nodes.length - 1]; });
-  const assumed = (r) => r.json.unchecked.some((u) => /\+z is assumed/.test(u));
+  const assumed = (r) => r.json.unchecked.some((u) => /\+z is assumed.*front = kit\.vec3/.test(u));
   assert.deepEqual([askew.code, askew.json.figure.faces, assumed(askew), assumed(tiny)], [0, '', true, false], JSON.stringify(askew.json));
 
   // Bones without a single one: the engine says so, and nothing else is said.

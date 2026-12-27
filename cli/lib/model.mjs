@@ -168,8 +168,11 @@ export async function model(argv) {
     lines.push(`${facts.triangles} triangles, ${facts.materials} materials${facts.paintedCorners ? ', painted corners' : ''}, ${facts.pictures.length} pictures, ${facts.openEdges} open edges, left and right ${Math.round(facts.alike['left and right'] * 100)}% alike`);
     lines.push(`parts: ${facts.parts.slice(0, 12).map((p) => `${p.name} (${p.triangles})`).join(', ')}${facts.parts.length > 12 ? `, and ${facts.parts.length - 12} more` : ''}`);
     if (sheet) lines.push(`sheet: ${sheet}`);
-    unchecked.push(card ? `whether the front on the sheet is its front, and whether it is what you wanted: look at it${card.faces ? '' : '. Its feet don\'t show which way it faces, so +z is assumed, as in the kit. If the sheet shows another side as its front, turn it in its file, or by as much in the game'}` : 'whether the front looks to -z and whether it is what you wanted: look at the sheet');
+    unchecked.push(card ? `whether the front on the sheet is its front, and whether it is what you wanted: look at it${card.faces ? '' : '. Its feet don\'t show which way it faces, so +z is assumed, as in the kit. If the sheet shows another side as its front, say so on its actor, for example: fox.front = kit.vec3(0.0, 0.0, -1.0)'}` : 'whether the front looks to -z and whether it is what you wanted: look at the sheet');
   }
+  // An actor takes +z for the front, whatever the feet say: without a word it would walk backwards, or to the side.
+  const front = { '-z': '0.0, 0.0, -1.0', '+x': '1.0, 0.0, 0.0', '-x': '-1.0, 0.0, 0.0' }[card?.faces];
+  if (front) hints.push({ where: 'front', what: `it seems to face ${card.faces}, and an actor takes +z for its front: without a word it goes ${card.faces === '-z' ? 'backwards' : 'sideways'}. Where the game makes the actor, write for example: fox.front = kit.vec3(${front})`, fix: 'If its front is +z after all, leave it out.' });
   if (card) {
     const some = (all, most) => `${all.slice(0, most).join(', ') || 'none'}${all.length > most ? `, and ${all.length - most} more` : ''}`;
     lines.push(`a figure, ${card.tall} tall, its lowest place at ${card.lowest}. ${card.faces ? `It seems to face ${card.faces}, so that is the front on the sheet` : 'Which way it faces can\'t be read from its feet: +z is assumed, and is the front on the sheet'}. The kit gives it its size and turns it`);
