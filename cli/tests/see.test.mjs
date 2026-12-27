@@ -75,7 +75,7 @@ test('a shader with a mistake: the line in the game\'s own file', async () => {
 test('a missing file and a crash are told, with what to do', async () => {
   const [ask, crash] = [await g.orc('see', 'ask', '--json'), await g.orc('see', 'crash', '--json')];
   assert.equal(ask.code, 1);
-  assert.ok(says(ask.json, null, /assets\/not\/there\.png/));
+  assert.ok(says(ask.json, /^assets\/not\/there\.png$/, /asks for this file, and it is not there/), JSON.stringify(ask.json.problems));
   assert.equal(crash.code, 1);
   assert.ok(says(crash.json, null, /stopped inside orc_step/));
 });
