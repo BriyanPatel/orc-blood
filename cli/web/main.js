@@ -262,25 +262,30 @@ function live({ game, host, module, words }, cover) {
   // Nothing is stepped or drawn before the files are there that the game wants at once, and what is made of them.
   // Otherwise the scene comes piece by piece, and somebody walks before there is a floor. What it wants later holds
   // nothing up. No picture is asked for here, so it goes on in a hidden page as well.
+  /** Waits for all that is on its way. False when it gave up on something that doesn't come. */
   const settled = async () => {
-    let any = false;
     // Somebody on a slow line waits as long as something comes.
     for (coming.news = performance.now(); running && performance.now() - coming.news < PATIENCE; await new Promise((done) => { setTimeout(done, 30); })) {
-      any = background() || any;
+      background();
       const why = game.problem();
       if (why) throw Error(why);
-      if (answered === asked && workers.every((w) => !w.busy)) break;
+      if (answered === asked && workers.every((w) => !w.busy)) return true;
     }
-    return any;
+    return false;
   };
   (async () => {
-    await settled();
+    let all = await settled();
     // The first picture takes long, because all shaders are made for it. It is made behind the curtain, and neither the
     // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
+    // Whoever has waited in vain once doesn't wait a second time.
     for (let i = 0; running && i < 8; i++) {
       paint(0);
       await host.device.queue.onSubmittedWorkDone().catch(() => {});
-      if (!await settled()) break;
+      if (!running) return;
+      const more = background(), why = game.problem();
+      if (why) throw Error(why);
+      if (!all || !more) break;
+      all = await settled();
     }
     if (!running) return;
     cover.end();

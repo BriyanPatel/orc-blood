@@ -286,6 +286,8 @@ test('the game begins when its files are there and what is made of them, and wha
       await other.goto(o.url);
       if (wait) { assert.ok(await until(() => other.locator('#loading').isVisible(), 5000)); await other.clock.runFor(19000); assert.equal(await other.evaluate(() => window.first ?? null), null); await other.clock.runFor(2500); }
       assert.match(await first(other) ?? '', /files 0/);
+      // Well under another 20 seconds: nobody waits twice for the same file.
+      assert.ok(await until(async () => await other.locator('#loading').count() === 0, 8000), 'the curtain is gone, too');
       await other.close();
     }
   } finally { await browser.close(); await o.end(); g.end(); }

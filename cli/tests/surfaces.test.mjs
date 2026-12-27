@@ -79,6 +79,17 @@ test('the first picture a player sees has the file that only the picture asked f
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForFunction(() => !document.querySelector('#loading'), null, { timeout: 60000, polling: 20 });
     assert.deepEqual([sent, await page.evaluate(() => document.querySelector('#stop').hidden)], [['assets/engine/surfaces/stone.glb'], true]);
+
+    // When it never comes, the game begins without it after 20 seconds, and not after 40.
+    const other = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    await other.clock.install();
+    await other.route('**/stone.glb', () => {});
+    await other.goto(`http://127.0.0.1:${server.address().port}/`);
+    await other.waitForFunction(() => /place/.test(document.querySelector('#words').innerText), null, { timeout: 60000 });
+    await other.waitForTimeout(500);
+    assert.equal(await other.locator('#loading').count(), 1, 'it waits for the file');
+    await other.clock.runFor(21000);
+    await other.waitForFunction(() => !document.querySelector('#loading'), null, { timeout: 8000 });
   } finally { await browser?.close(); server.close(); server.closeAllConnections(); }
 });
 
