@@ -16,8 +16,8 @@
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
 // The packed points of a JPEG or PNG, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
 // a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
-// is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, what stands
-// behind the end. A picture that isn't built as it has to be is read whole, and such a .glb is refused.
+// is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, colours
+// and bones of corners, what stands behind the end. A picture that isn't built as it has to be is read whole, and such a .glb is refused.
 // A grant is for a page of ours that has to say one of those words, and never for what goes into a repo. It stands in a private file of its own,
 // ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json (chmod 600, or it is refused), and nothing uses it that doesn't name it:
 //   { "NAME": { "folder": "/the/one/folder", "texts": { "index.html": { "Zorb Quest": 3, "https://zorb.example/": 1 } }, "names": ["pictures/zorb.webp"] } }
@@ -164,70 +164,121 @@ function lookText(where, bytes, allowed, places) {
   look(where, bytes.toString('utf8'), true, allowed, words, places);
   if (bytes.toString('utf8').includes('\ufffd')) look(where, bytes.toString('latin1'));
 }
-/** Where the packed points of a picture lie: [from, to] each. None when anything about it is odd. */
+/** Where the packed points of a picture lie: [from, to] each. None when anything about it is odd: then all of it is read. */
 function pointsOf(b) {
-  const out = [];
-  if (b[0] === 0xff && b[1] === 0xd8) {
-    for (let i = 2, frame = false; i + 2 <= b.length;) {
-      const m = b[i + 1];
-      if (b[i] !== 0xff) return [];
-      if (m === 0xff) { i += 1; continue; }
-      if (m === 0xd9) return out;
-      if (m < 0xc0 || (m >= 0xd0 && m <= 0xd8) || i + 4 > b.length) return [];
-      const next = i + 2 + b.readUInt16BE(i + 2);
-      if (next < i + 4 || next > b.length || (m === 0xda && !frame)) return [];
-      if (m <= 0xc2) frame = true;
-      i = next;
-      if (m !== 0xda) continue;
-      // To the next mark: FF 00 is a point's own byte, and FF D0 to FF D7 only count the pieces.
-      do { i = b.indexOf(0xff, i); if (i < 0 || i + 1 >= b.length) return []; if (b[i + 1] !== 0 && (b[i + 1] < 0xd0 || b[i + 1] > 0xd7)) break; i += 2; } while (true);
-      out.push([next, i]);
+  if (b[0] === 0xff && b[1] === 0xd8) return pointsOfJpeg(b);
+  return b.toString('latin1', 0, 8) === '\x89PNG\r\n\x1a\n' ? pointsOfPng(b) : [];
+}
+function pointsOfJpeg(b) {
+  const out = [], had = new Set();
+  for (let i = 2, colours = 0; i + 2 <= b.length;) {
+    const m = b[i + 1];
+    if (b[i] !== 0xff) return [];
+    if (m === 0xff) { i += 1; continue; }
+    if (m === 0xd9) return out;
+    if (m < 0xc0 || (m >= 0xd0 && m <= 0xd8) || i + 4 > b.length) return [];
+    const long = b.readUInt16BE(i + 2), next = i + 2 + long;
+    if (long < 2 || next > b.length) return [];
+    had.add(m);
+    if (m >= 0xc0 && m <= 0xc2) {
+      if (colours || long < 11) return [];
+      colours = b[i + 9];
+      if (![8, 12].includes(b[i + 4]) || !b.readUInt16BE(i + 5) || !b.readUInt16BE(i + 7) || colours < 1 || colours > 4 || long !== 8 + 3 * colours) return [];
     }
-    return [];
+    if (m === 0xda && (!had.has(0xc4) || !had.has(0xdb) || b[i + 4] < 1 || b[i + 4] > colours || long !== 6 + 2 * b[i + 4])) return [];
+    i = next;
+    if (m !== 0xda) continue;
+    // To the next mark: FF 00 is a point's own byte, and FF D0 to FF D7 only count the pieces.
+    do { i = b.indexOf(0xff, i); if (i < 0 || i + 1 >= b.length) return []; if (b[i + 1] !== 0 && (b[i + 1] < 0xd0 || b[i + 1] > 0xd7)) break; i += 2; } while (true);
+    out.push([next, i]);
   }
-  if (b.toString('latin1', 0, 8) !== '\x89PNG\r\n\x1a\n' || b.toString('latin1', 12, 16) !== 'IHDR') return [];
+  return [];
+}
+/** Only when they unpack to exactly the points that the picture says it has, with nothing left over and nothing in them that isn't packed. */
+function pointsOfPng(b) {
+  const out = [];
+  let size = 0;
   for (let i = 8; i + 12 <= b.length;) {
-    const next = i + 12 + b.readUInt32BE(i), what = b.toString('latin1', i + 4, i + 8);
-    if (next > b.length) return [];
+    const long = b.readUInt32BE(i), next = i + 12 + long, what = b.toString('latin1', i + 4, i + 8);
+    if (next > b.length || !/^[A-Za-z]{4}$/.test(what) || (i === 8) !== (what === 'IHDR')) return [];
+    if (what === 'IHDR') {
+      const wide = b.readUInt32BE(i + 8), high = b.readUInt32BE(i + 12), one = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[b[i + 17]] * b[i + 16];
+      if (long !== 13 || !(one > 0) || b[i + 18] || b[i + 19] || b[i + 20]) return [];
+      size = high * (1 + Math.ceil(wide * one / 8));
+      if (!wide || !high || size > UNPACKED) return [];
+    }
     if (what === 'IDAT') out.push([i + 8, next - 4]);
-    if (what === 'IEND') return out;
+    if (what === 'IEND') {
+      if (long || !out.length) return [];
+      const packed = Buffer.concat(out.map(([from, to]) => b.subarray(from, to)));
+      let points;
+      try { const { buffer, engine } = zlib.inflateSync(packed, { maxOutputLength: size + 1, info: true }); if (engine.bytesWritten !== packed.length) return []; points = buffer; } catch { return []; }
+      if (points.length !== size) return [];
+      // What a packer finds too noisy it writes down as it is, behind its length and the same length turned round.
+      for (let k = 0; k + 4 < packed.length; k++) if ((packed[k] ^ packed[k + 2]) === 255 && (packed[k + 1] ^ packed[k + 3]) === 255) { const n = packed.readUInt16LE(k); if (n && k + 4 + n <= packed.length && points.includes(packed.subarray(k + 4, k + 4 + n))) return []; }
+      return out;
+    }
     i = next;
   }
   return [];
 }
-/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, the corners and triangles of its shapes: [from, to] each.
- *  Null when the file isn't built as it has to be. */
+/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, those corners and triangles of its shapes that can be nothing
+ *  else: [from, to] each. All other numbers are read like everything else. Null when the file isn't built as it has to be. */
 function modelOf(b) {
-  const NUMBER = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 }, MANY = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
   const need = (ok) => { if (!ok) throw new Error('odd'); }, whole = (...n) => need(n.every((x) => Number.isInteger(x) && x >= 0));
+  const listOf = (x) => { need(x === undefined || Array.isArray(x)); return x ?? []; }, thing = (x) => { need(x && typeof x === 'object' && !Array.isArray(x)); return x; };
+  const oneOf = (list, n) => { whole(n); need(n < listOf(list).length); return thing(list[n]); };
   try {
-    const long = b.readUInt32LE(12), begin = 20 + long + 8, j = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(20, 20 + long)));
+    const long = b.readUInt32LE(12), begin = 20 + long + 8, j = thing(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(20, 20 + long))));
     need(b.readUInt32LE(4) === 2 && b.readUInt32LE(8) === b.length && b.toString('latin1', 16, 20) === 'JSON');
     const pictures = [], numbers = [], spans = [];
     if (20 + long === b.length) return { pictures, numbers };
     const size = b.readUInt32LE(20 + long);
-    need(b.toString('latin1', begin - 4, begin) === 'BIN\0' && begin + size <= b.length);
-    const viewOf = (n) => { const v = j.bufferViews[n], from = v.byteOffset ?? 0; whole(from, v.byteLength); need((v.buffer ?? 0) === 0 && from + v.byteLength <= size); return { ...v, from: begin + from, to: begin + from + v.byteLength }; };
-    for (const m of j.images ?? []) if (m.bufferView !== undefined) { const v = viewOf(m.bufferView); pictures.push([v.from, v.to]); }
-    const seen = new Set();
-    const take = (n, corners) => {
-      const a = j.accessors[n];
-      // What is packed or patched is read like everything else.
-      if (a.bufferView === undefined || a.sparse || j.bufferViews[a.bufferView].extensions) return;
-      const v = viewOf(a.bufferView), one = NUMBER[a.componentType] * MANY[a.type], step = v.byteStride ?? one, from = v.from + (a.byteOffset ?? 0), to = from + step * (a.count - 1) + one;
-      whole(a.byteOffset ?? 0, a.count, step); need(a.count > 0 && one > 0 && step >= one && to <= v.to);
-      if (corners !== undefined) {
-        need(a.type === 'SCALAR' && [5121, 5123, 5125].includes(a.componentType));
-        for (let i = from; i < to; i += step) need(b.readUIntLE(i, one) < corners);
-      } else if (a.componentType === 5126) for (let i = from; i < to; i += step) for (let k = 0; k < one; k += 4) need(Number.isFinite(b.readFloatLE(i + k)));
-      if (seen.has(n)) return;
-      seen.add(n);
-      spans.push([from, to]);
-      if (step === one) numbers.push([from, to]); else for (let i = from; i < to; i += step) numbers.push([i, i + one]);
+    need(b.toString('latin1', begin - 4, begin) === 'BIN\0' && begin + size <= b.length && oneOf(j.buffers, 0).uri === undefined);
+    const viewOf = (n) => { const v = oneOf(j.bufferViews, n), from = v.byteOffset ?? 0; whole(from, v.byteLength); need((v.buffer ?? 0) === 0 && from + v.byteLength <= size); return { ...v, from: begin + from, to: begin + from + v.byteLength }; };
+    for (const m of listOf(j.images)) if (thing(m).bufferView !== undefined) {
+      const v = viewOf(m.bufferView);
+      need(v.byteStride === undefined && m.mimeType === (b[v.from] === 0xff && b[v.from + 1] === 0xd8 ? 'image/jpeg' : b.toString('latin1', v.from + 1, v.from + 4) === 'PNG' ? 'image/png' : null));
+      pictures.push([v.from, v.to]);
+    }
+    /** Where the numbers of an accessor lie, or null for what is packed, patched or not there. */
+    const placeOf = (a, one, target) => {
+      if (a.bufferView === undefined || a.sparse !== undefined || oneOf(j.bufferViews, a.bufferView).extensions !== undefined) return null;
+      const v = viewOf(a.bufferView), at = a.byteOffset ?? 0, step = v.byteStride ?? one, from = v.from + at, to = from + step * (a.count - 1) + one;
+      whole(at, a.count); need(a.count > 0 && to <= v.to && (from - begin) % Math.min(one, 4) === 0 && (v.target === undefined || v.target === target));
+      need(v.byteStride === undefined || (target === 34962 && Number.isInteger(step) && step >= one && step >= 4 && step <= 252 && step % 4 === 0));
+      return { from, to, step, one };
     };
-    for (const p of (j.meshes ?? []).flatMap((m) => m.primitives)) {
-      for (const n of [p.attributes, ...(p.targets ?? [])].flatMap((x) => Object.values(x))) take(n);
-      if (p.indices !== undefined) take(p.indices, j.accessors[p.attributes.POSITION].count);
+    // What each kind of number has to be like. A text read as such numbers is hardly ever like that: four small letters are over 1e19.
+    const near = (most) => (v) => v.every((x) => Math.abs(x) <= most), unit = (x, y, z) => { const l = Math.hypot(x, y, z); return l === 0 || Math.abs(l - 1) < 0.05; };
+    const LIKE = { POSITION: ['VEC3', 3, near(1e5)], NORMAL: ['VEC3', 3, (v) => unit(...v)], TANGENT: ['VEC4', 4, (v) => unit(v[0], v[1], v[2]) && Math.abs(v[3]) === 1] }, UV = ['VEC2', 2, near(1e3)];
+    const known = new Map();
+    const proven = (n, name) => {
+      const a = oneOf(j.accessors, n), key = `${n} ${name}`, [type, many, like] = Object.hasOwn(LIKE, name) ? LIKE[name] : /^TEXCOORD_\d$/.test(name) ? UV : [];
+      if (known.has(key)) return known.get(key);
+      const p = type && a.type === type && a.componentType === 5126 ? placeOf(a, many * 4, 34962) : null;
+      let ok = !!p;
+      if (p) {
+        for (let i = p.from; i < p.to; i += p.step) { const v = Array.from({ length: many }, (_, k) => b.readFloatLE(i + 4 * k)); need(v.every(Number.isFinite)); ok &&= like(v); }
+        spans.push([p.from, p.to]);
+        if (ok) if (p.step === p.one) numbers.push([p.from, p.to]); else for (let i = p.from; i < p.to; i += p.step) numbers.push([i, i + p.one]);
+      }
+      known.set(key, ok);
+      return ok;
+    };
+    for (const p of listOf(j.meshes).flatMap((m) => listOf(thing(m).primitives))) {
+      const all = Object.entries(thing(thing(p).attributes)), corners = Object.hasOwn(p.attributes, 'POSITION') ? oneOf(j.accessors, p.attributes.POSITION).count : null;
+      let sure = false;
+      for (const [name, n] of all) { need(corners === null || oneOf(j.accessors, n).count === corners); const ok = proven(n, name); if (name === 'POSITION') sure = ok; }
+      if (p.indices === undefined) continue;
+      const a = oneOf(j.accessors, p.indices), one = { 5121: 1, 5123: 2, 5125: 4 }[a.componentType];
+      need(a.type === 'SCALAR' && one);
+      const at = placeOf(a, one, 34963);
+      if (!at) continue;
+      spans.push([at.from, at.to]);
+      if (corners !== null) for (let i = at.from; i < at.to; i += one) need(b.readUIntLE(i, one) < corners);
+      // Three for each triangle, and each one a corner that is really there.
+      if (sure && (p.mode ?? 4) === 4 && a.count % 3 === 0) numbers.push([at.from, at.to]);
     }
     need(!pictures.some(([a, z]) => spans.some(([from, to]) => from < z && a < to)));
     return { pictures, numbers };
