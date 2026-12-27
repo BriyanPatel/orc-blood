@@ -1,0 +1,221 @@
+/// The world of the example, and how it is drawn: a pass for the sun's shadow and one onto the screen.
+namespace game
+
+struct World {
+    kind: figure.Body
+    all: Vec<figure.Figure>
+    steps: u32 = 0
+    /// What they look at.
+    light: model.Vec3 = model.Vec3 {}
+    waves: bool = false
+    camera: kit.Camera
+    c: render.Commands
+    sun: sun.Sun
+    crew: figure.Crew
+    strider: u32
+    width: u32 = 0
+    height: u32 = 0
+    level: u32
+}
+
+// Object numbers: ours to 99, the sun's from 900, the figures' from 960.
+priv const FRAME: u32 = 1
+priv const FRAME_LAYOUT: u32 = 2
+priv const FRAME_GROUP: u32 = 3
+priv const DEPTH: u32 = 4
+priv const BOXES: u32 = 5
+priv const BOX: u32 = 6
+priv const SKIN_SHADOW: u32 = 10
+priv const SKIN_LIT: u32 = 11
+priv const BOX_SHADOW: u32 = 12
+priv const BOX_LIT: u32 = 13
+priv const SKY: u32 = 14
+priv const MOST_BOXES: u32 = 64
+
+priv fn box_slots() -> Vec<render.VertexSlot> {
+    [
+        render.VertexSlot { stride: 24, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3)] }
+        render.VertexSlot { stride: 64, per_instance: true, attrs: [(2, 0, .F32x4), (3, 16, .F32x4), (4, 32, .F32x4), (5, 48, .F32x4)] }
+    ]
+}
+
+fn World.new(level: u32) -> World fails { figure.Trouble } {
+    let kind = figure.of(strider())?
+    let c = render.Commands.new()
+    let light = sun.Sun.new(900, if level == 0 { .Low } else if level == 1 { .Medium } else { .High }, mut c)
+    let crew = figure.Crew.new(960, mut c)
+    let number = crew.add(kind, mut c) ?? 0
+    c.buffer(FRAME, 64, render.UNIFORM)
+    c.layout(FRAME_LAYOUT, [.Uniform])
+    c.group(FRAME_GROUP, FRAME_LAYOUT, [(.Uniform, FRAME)])
+    // a box, 36 corners with normals, and room for where the boxes stand
+    let b = std.bytes.Bytes.new()
+    let m = kit.box_mesh()
+    for i in m.indices { for x in m.corners[i.to_u64()] { b.push_u32_le(x.to_bits()) } }
+    c.buffer(BOX, b.len(), render.VERTEX)
+    c.write_buffer(BOX, 0, b.view_of())
+    c.buffer(BOXES, MOST_BOXES.to_u64() * 64, render.VERTEX)
+    let joints = figure.wgsl(2)
+    let passes: Vec<(u32, str, Vec<u32>, Vec<render.VertexSlot>, bool)> = [
+        (SKIN_SHADOW, "${sun.CAST_WGSL}\n$joints\n$SKIN_IN\n$SKIN_CAST", [FRAME_LAYOUT, light.cast_layout(), crew.layout()], crew.slots(), false)
+        (SKIN_LIT, "${sun.WGSL}\n$joints\n$HEAD\n$SKIN_IN\n$SKIN_VS\n$LIT", [FRAME_LAYOUT, light.layout(), crew.layout()], crew.slots(), true)
+        (BOX_SHADOW, "${sun.CAST_WGSL}\n$BOX_IN\n$BOX_CAST", [FRAME_LAYOUT, light.cast_layout()], box_slots(), false)
+        (BOX_LIT, "${sun.WGSL}\n$HEAD\n$BOX_IN\n$BOX_VS\n$LIT", [FRAME_LAYOUT, light.layout()], box_slots(), true)
+    ]
+    for (id, code, layouts, slots, lit) in move passes {
+        c.shader(id + 20, code)
+        c.pipeline(id, render.Pipeline { shader: id + 20, layouts, slots, targets: if lit { [.Screen] } else { [] }, depth: .Some(if lit { .Greater } else { .Less }), depth_bias: if lit { 0 } else { 2 }, cull: 0, has_fragment: lit })
+    }
+    c.shader(SKY + 20, "${sun.WGSL}\n$HEAD\n$SKY_WGSL")
+    c.pipeline(SKY, render.Pipeline { shader: SKY + 20, layouts: [FRAME_LAYOUT, light.layout()], targets: [.Screen], depth: .Some(.GreaterEqual), depth_write: false, cull: 0 })
+    let w = World { kind, all: [], camera: kit.camera(kit.vec3(3.6, 2.6, 5.4), kit.vec3(0.0, 1.0, 0.0), 42.0), c, sun: light, crew, strider: number, level }
+    for i in 0..3u64 { w.all.push(figure.Figure.new(w.kind)) ; w.all[i].size = [1.0f32, 0.8, 0.55][i] }
+    w.step(false)
+    w
+}
+
+/// One sixtieth of a second. `waves`: the lantern goes up.
+fn World.step(mut w: World, waves: bool) {
+    w.steps += 1
+    w.waves = waves
+    let t: f32 = w.steps.to_f32() / 60.0
+    w.light = model.Vec3 { x: (t * 0.9).sin() * 2.2, y: 1.7 + (t * 1.7).sin() * 0.5, z: (t * 0.6).cos() * 2.0 + 0.6 }
+    let (neck, chest) = (w.kind.joint("neck"), w.kind.joint("chest"))
+    let (arm, hand) = (w.kind.joint("arm.R"), w.kind.joint("hand.R"))
+    for i in 0..w.all.len() {
+        // the first two walk round, the third stands in the middle and carries the lantern
+        if i < 2 {
+            let a: f32 = t * (if i == 0 { 0.45f32 } else { 0.62 }) + i.to_f32() * 2.4
+            let far: f32 = if i == 0 { 2.1 } else { 1.35 }
+            w.all[i].at = model.Vec3 { x: a.sin() * far, y: 0.0, z: a.cos() * far }
+            w.all[i].turn = figure.facing(model.Vec3 { x: a.cos(), y: 0.0, z: -(a.sin()) })
+            let _ = w.all[i].play(w.kind, "walk", 0.25)
+        } else {
+            let _ = w.all[i].play(w.kind, "stand", 0.25)
+            if waves { w.all[i].point(arm, hand, w.light, 2.6) } else { w.all[i].look_away(arm) }
+        }
+        w.all[i].look(chest, w.light, 0.35)
+        w.all[i].look(neck, w.light, 1.1)
+        w.all[i].step(w.kind, 0.016666667)
+    }
+}
+
+/// A box: where its middle is, seen through a place, how large, its colour, and how much it shines by itself.
+priv fn put_box(mut b: std.bytes.Bytes, place: model.Affine, middle: model.Vec3, size: model.Vec3, eye: kit.Vec3, color: [f32; 3], glow: f32) {
+    let a = place.times(model.Trs { move_by: middle, scale: size }.to_affine())
+    a.m[3] -= eye.x
+    a.m[7] -= eye.y
+    a.m[11] -= eye.z
+    for x in a.m { b.push_u32_le(x.to_bits()) }
+    for x in [color[0], color[1], color[2], glow] { b.push_u32_le(x.to_bits()) }
+}
+priv fn v3(x: f32, y: f32, z: f32) -> model.Vec3 { model.Vec3 { x, y, z } }
+
+fn World.draw(mut w: World, width: u32, height: u32) {
+    if width == 0 || height == 0 { return }
+    if w.width != width || w.height != height {
+        if w.width > 0 { w.c.free(DEPTH) }
+        w.c.texture(DEPTH, width, height, 1, 1, .Depth32, render.TARGET)
+        w.width = width
+        w.height = height
+    }
+    let eye = w.camera.at
+    let boxes = std.bytes.Bytes.new()
+    let world = model.Affine.identity()
+    put_box(mut boxes, world, v3(0.0, -0.1, 0.0), v3(9.0, 0.2, 9.0), eye, [0.34, 0.42, 0.3], 0.0)
+    put_box(mut boxes, world, w.light, v3(0.12, 0.12, 0.12), eye, [1.0, 0.8, 0.35], 1.0)
+    // the lantern hangs from the hand: a handle and a body, made for a figure that stands upright and faces +z
+    let hand = w.all[2].holds(w.kind, w.kind.joint("hand.R"))
+    put_box(mut boxes, hand, v3(0.0, -0.16, 0.0), v3(0.02, 0.3, 0.02), eye, [0.1, 0.1, 0.12], 0.0)
+    put_box(mut boxes, hand, v3(0.0, -0.4, 0.0), v3(0.17, 0.22, 0.17), eye, [1.0, 0.55, 0.2], 0.7)
+    w.c.write_buffer(BOXES, 0, boxes.view_of())
+    let many = (boxes.len() / 64).to_u32()
+
+    let m = std.bytes.Bytes.new()
+    for x in w.camera.matrix(width.to_f32() / height.to_f32()) { m.push_u32_le(x.to_bits()) }
+    w.c.write_buffer(FRAME, 0, m.view_of())
+    w.crew.clear(v3(eye.x, eye.y, eye.z))
+    for f in w.all { let _ = w.crew.put(w.strider, w.kind, f) }
+    w.crew.send(mut w.c)
+
+    let ahead = w.camera.ahead
+    let day = sun.Day { to_sun: render.vec3(0.6, 0.75, 0.35), shade: 0.4, haze: 90.0 }
+    for t in w.sun.step(day, render.vec3(eye.x, eye.y, eye.z), render.vec3(ahead.x, ahead.y, ahead.z), w.steps.to_f32() / 60.0, w.steps, 1, mut w.c) {
+        w.sun.begin(t, mut w.c)
+        w.c.use_group(0, FRAME_GROUP)
+        w.c.use_pipeline(SKIN_SHADOW)
+        w.c.use_group(2, w.crew.group())
+        w.crew.draw(mut w.c)
+        w.c.use_pipeline(BOX_SHADOW)
+        w.c.vertices(0, BOX, 0)
+        w.c.vertices(1, BOXES, 0)
+        w.c.draw(36, many, 0, 0)
+        w.c.end_pass()
+    }
+    w.c.pass(2, [render.ColorTarget { texture: 0, clear: .Some([0.0, 0.0, 0.0, 1.0]) }], .Some(render.DepthTarget { texture: DEPTH, clear: .Some(0.0) }))
+    w.c.use_group(0, FRAME_GROUP)
+    w.c.use_group(1, w.sun.group())
+    w.c.use_pipeline(SKIN_LIT)
+    w.c.use_group(2, w.crew.group())
+    w.crew.draw(mut w.c)
+    w.c.use_pipeline(BOX_LIT)
+    w.c.vertices(0, BOX, 0)
+    w.c.vertices(1, BOXES, 0)
+    w.c.draw(36, many, 0, 0)
+    w.c.use_pipeline(SKY)
+    w.c.draw(3, 1, 0, 0)
+    w.c.end_pass()
+}
+
+priv const SKIN_IN: str = r#"
+struct Corner { @location(0) at: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) joints: vec4u, @location(4) weights: vec4f, @builtin(instance_index) instance: u32 }
+"#
+priv const SKIN_CAST: str = r#"
+@vertex fn vs(v: Corner) -> @builtin(position) vec4f { return shadow_place(posed(v.instance, v.at, v.normal, v.joints, v.weights).place); }
+"#
+priv const BOX_IN: str = r#"
+struct Corner { @location(0) at: vec3f, @location(1) normal: vec3f, @location(2) x: vec4f, @location(3) y: vec4f, @location(4) z: vec4f, @location(5) color: vec4f }
+fn box_place(v: Corner) -> vec3f { let p = vec4f(v.at, 1.0); return vec3f(dot(v.x, p), dot(v.y, p), dot(v.z, p)); }
+"#
+priv const BOX_CAST: str = r#"
+@vertex fn vs(v: Corner) -> @builtin(position) vec4f { return shadow_place(box_place(v)); }
+"#
+priv const HEAD: str = r#"
+@group(0) @binding(0) var<uniform> view: mat4x4f;
+struct Point { @builtin(position) clip: vec4f, @location(0) rel: vec3f, @location(1) normal: vec3f, @location(2) color: vec4f }
+fn on_screen(c: vec3f) -> vec4f { let v = c / (1.0 + max(c.r, max(c.g, c.b)) * 0.5); return vec4f(pow(clamp(v, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2)), 1.0); }
+"#
+priv const SKIN_VS: str = r#"
+@vertex fn vs(v: Corner) -> Point {
+  let p = posed(v.instance, v.at, v.normal, v.joints, v.weights);
+  return Point(view * vec4f(p.place, 1.0), p.place, p.normal, vec4f(0.52, 0.30, 0.20, 0.0));
+}
+"#
+priv const BOX_VS: str = r#"
+@vertex fn vs(v: Corner) -> Point {
+  let p = box_place(v);
+  let n = v.normal / vec3f(length(vec3f(v.x.x, v.y.x, v.z.x)), length(vec3f(v.x.y, v.y.y, v.z.y)), length(vec3f(v.x.z, v.y.z, v.z.z)));
+  return Point(view * vec4f(p, 1.0), p, vec3f(dot(v.x.xyz, n), dot(v.y.xyz, n), dot(v.z.xyz, n)), v.color);
+}
+"#
+priv const LIT: str = r#"
+@fragment fn fs(p: Point) -> @location(0) vec4f {
+  let n = normalize(p.normal);
+  let view_way = normalize(-p.rel);
+  let s = Surface(p.color.rgb, 0.65, 0.0, n, 1.0, 0.0);
+  let lit = sun.sun_light.rgb * sun_shadow(p.rel, n, p.clip.xy);
+  let c = direct_light(s, view_way, sun.to_sun.xyz, lit) + ambient_light(s, view_way) + p.color.rgb * p.color.a * 1.5;
+  return on_screen(add_fog(c, p.rel));
+}
+"#
+priv const SKY_WGSL: str = r#"
+struct Sky { @builtin(position) clip: vec4f, @location(0) at: vec2f }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Sky { let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0; return Sky(vec4f(p, 0.0, 1.0), p); }
+@fragment fn fs(p: Sky) -> @location(0) vec4f {
+  // from the rows of the camera's matrix back to the way through this pixel
+  let r = vec3f(view[0].x, view[1].x, view[2].x);
+  let u = vec3f(view[0].y, view[1].y, view[2].y);
+  let f = vec3f(view[0].w, view[1].w, view[2].w);
+  return on_screen(sky_light(normalize(f + r * (p.at.x / dot(r, r)) + u * (p.at.y / dot(u, u)))));
+}
+"#

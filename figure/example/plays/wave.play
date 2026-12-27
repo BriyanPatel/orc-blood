@@ -1,0 +1,9 @@
+# The one in the middle points its lantern at the light, and lets it hang again.
+wait 1.5s
+expect waving = false
+expect hand.cm < 70
+hold wave 90
+expect waving = true
+expect hand.cm > 75
+wait 1.5s
+expect hand.cm < 70

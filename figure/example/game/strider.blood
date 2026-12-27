@@ -1,0 +1,96 @@
+/// A creature made on the spot, so that the example needs no file: soft limbs round a skeleton, and two clips. A game loads a .glb instead:
+/// `figure.load(bytes)`.
+namespace game
+
+/// Name, the joint it hangs on, its place in the model, and the joint that its limb goes to, with the limb's radius at both ends.
+priv struct Bone { name: str, up: Option<u64>, at: model.Vec3, to: Option<u64>, thick: f32, thin: f32 }
+priv fn bone(name: str, up: Option<u64>, x: f32, y: f32, z: f32, to: Option<u64>, thick: f32, thin: f32) -> Bone { Bone { name: name.clone(), up, at: model.Vec3 { x, y, z }, to, thick, thin } }
+
+priv const RINGS: u32 = 7
+priv const SIDES: u32 = 10
+priv const TURN: f32 = 6.2831855
+
+fn strider() -> model.Model {
+    let bones = [
+        bone("hips", .None, 0.0, 1.0, 0.0, .Some(1), 0.17, 0.2), bone("chest", .Some(0), 0.0, 1.45, 0.06, .Some(2), 0.21, 0.09), bone("neck", .Some(1), 0.0, 1.75, 0.12, .Some(3), 0.08, 0.07)
+        bone("head", .Some(2), 0.0, 2.02, 0.2, .Some(4), 0.15, 0.05), bone("snout", .Some(3), 0.0, 1.97, 0.55, .None, 0.0, 0.0)
+        bone("arm.L", .Some(1), 0.23, 1.5, 0.05, .Some(6), 0.07, 0.055), bone("hand.L", .Some(5), 0.33, 1.05, 0.1, .None, 0.0, 0.0)
+        bone("arm.R", .Some(1), -0.23, 1.5, 0.05, .Some(8), 0.07, 0.055), bone("hand.R", .Some(7), -0.33, 1.05, 0.1, .None, 0.0, 0.0)
+        bone("thigh.L", .Some(0), 0.12, 0.95, 0.0, .Some(10), 0.11, 0.075), bone("shin.L", .Some(9), 0.13, 0.5, 0.08, .Some(11), 0.075, 0.05), bone("foot.L", .Some(10), 0.13, 0.06, 0.0, .None, 0.0, 0.0)
+        bone("thigh.R", .Some(0), -0.12, 0.95, 0.0, .Some(13), 0.11, 0.075), bone("shin.R", .Some(12), -0.13, 0.5, 0.08, .Some(14), 0.075, 0.05), bone("foot.R", .Some(13), -0.13, 0.06, 0.0, .None, 0.0, 0.0)
+        bone("tail", .Some(0), 0.0, 1.0, -0.12, .Some(16), 0.1, 0.03), bone("tip", .Some(15), 0.0, 0.85, -0.85, .None, 0.0, 0.0)
+    ]
+    let (nodes, joints, bind, reach): (Vec<model.Node>, Vec<u64>, Vec<model.Affine>, Vec<model.Box3>) = ([], [], [], [])
+    let (verts, skin, indices): (Vec<f32>, Vec<u8>, Vec<u32>) = ([], [], [])
+    for i in 0..bones.len() {
+        let b = bones[i]
+        let from = if b.up is .Some(p) { bones[p].at } else { model.Vec3 {} }
+        nodes.push(model.Node { name: b.name.clone(), parent: b.up, rest: model.Trs { move_by: b.at.minus(from) }, mesh: .None, skin: .None, first_morph: 0, extras: "" })
+        joints.push(i)
+        bind.push(model.Trs { move_by: b.at.negated() }.to_affine())
+        reach.push(model.Box3 {})
+        let .Some(to) = b.to else { continue }
+        limb(b, bones[to].at, i, b.up ?? i, to, mut verts, mut skin, mut indices)
+    }
+    nodes.push(model.Node { name: "skin", parent: .None, rest: model.Trs {}, mesh: .Some(0), skin: .Some(0), first_morph: 0, extras: "" })
+    let n = verts.len() / model.VERT_FLOATS
+    let part = model.Primitive { first_index: 0, index_count: indices.len(), first_vertex: 0, vertex_count: n, material: .None, bounds: model.Box3 {} }
+    let hide = model.Mesh { name: "skin", verts, skin, indices, tangents: [], uv1: [], colors: [], morphs: [], primitives: [part] }
+    model.Model { nodes, meshes: [hide], skins: [model.Skin { joints, inverse_bind: bind, reach }], clips: [walk(), stand()], materials: [], textures: [], images: [], morph_count: 0 }
+}
+
+/// A tube with round ends from one joint to the next. Near its beginning it bends with the joint it hangs on, so nothing breaks there.
+priv fn limb(b: Bone, end: model.Vec3, own: u64, up: u64, to: u64, mut verts: Vec<f32>, mut skin: Vec<u8>, mut indices: Vec<u32>) {
+    let first = (verts.len() / model.VERT_FLOATS).to_u32()
+    let along = end.minus(b.at)
+    let way = along.normalized()
+    let side = way.cross(if way.y.abs() > 0.9 { model.Vec3 { z: 1.0 } } else { model.Vec3 { y: 1.0 } }).normalized()
+    let other = way.cross(side)
+    for r in 0..RINGS {
+        // the first and the last ring close the ends
+        let t: f32 = (r.to_f32() - 1.0) / (RINGS - 3).to_f32()
+        let thick = b.thick + (b.thin - b.thick) * std.f32.clamp(t, 0.0, 1.0)
+        let (wide, mid) = if r == 0 { (0.0f32, b.at.minus(way.times(b.thick * 0.8))) } else if r == RINGS - 1 { (0.0f32, end.plus(way.times(b.thin * 0.8))) } else { (thick, b.at.plus(along.times(t))) }
+        let lean: f32 = if r == 0 { -1.0 } else if r == RINGS - 1 { 1.0 } else { 0.0 }
+        for s in 0..SIDES {
+            let a: f32 = s.to_f32() / SIDES.to_f32() * TURN
+            let out = side.times(a.cos()).plus(other.times(a.sin()))
+            let (p, n) = (mid.plus(out.times(wide)), if lean == 0.0 { out } else { way.times(lean) })
+            for x in [p.x, p.y, p.z, n.x, n.y, n.z, 0.0, 0.0] { verts.push(x) }
+            let with_up: u32 = if r <= 1 && up != own { 32767 } else { 0 }
+            let with_to: u32 = if r + 2 >= RINGS { 26000 } else { 0 }
+            for j in [own, up, to, 0u64] { skin.push(j.to_u8()) }
+            for w in [65535 - with_up - with_to, with_up, with_to, 0u32] { skin.push((w & 255).to_u8()) ; skin.push((w >> 8).to_u8()) }
+        }
+    }
+    for r in 0..RINGS - 1 { for s in 0..SIDES {
+        let (a, b2) = (first + r * SIDES + s, first + r * SIDES + (s + 1) % SIDES)
+        for i in [a, a + SIDES, b2, b2, a + SIDES, b2 + SIDES] { indices.push(i) }
+    } }
+}
+
+priv const KEYS: u64 = 13
+/// A clip in which joints turn to and fro about an axis: joint, axis, by how much, when, and how much they are turned all the time.
+priv fn clip(name: str, length: f64, parts: [(u64, model.Vec3, f32, f32, f32)], bobs: f32) -> model.Clip {
+    let (times, values, tracks): (Vec<f32>, Vec<f32>, Vec<model.Track>) = ([], [], [])
+    for k in 0..KEYS { times.push(k.to_f32() / (KEYS - 1).to_f32() * length.to_f32()) }
+    for (node, axis, much, when, always) in parts {
+        tracks.push(model.Track { node, path: .Turn, step: false, first_key: 0, keys: KEYS, first_value: values.len() })
+        for k in 0..KEYS {
+            let half: f32 = (always + much * (((k % (KEYS - 1)).to_f32() / (KEYS - 1).to_f32() + when) * TURN).sin()) * 0.5
+            for x in [axis.x * half.sin(), axis.y * half.sin(), axis.z * half.sin(), half.cos()] { values.push(x) }
+        }
+    }
+    tracks.push(model.Track { node: 0, path: .Move, step: false, first_key: 0, keys: KEYS, first_value: values.len() })
+    for k in 0..KEYS { for x in [0.0f32, 0.97 + bobs * (((k % (KEYS - 1)).to_f32() / (KEYS - 1).to_f32()) * TURN * 2.0).cos(), 0.0] { values.push(x) } }
+    model.Clip { name: name.clone(), length, loops: true, times, values, tracks, bounds: model.Box3 {} }
+}
+priv const ACROSS: model.Vec3 = model.Vec3 { x: 1.0, y: 0.0, z: 0.0 }
+priv const UP: model.Vec3 = model.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+priv fn walk() -> model.Clip {
+    clip("walk", 0.9, [
+        (9, ACROSS, -0.55, 0.0, -0.1), (10, ACROSS, 0.45, 0.3, 0.5), (12, ACROSS, -0.55, 0.5, -0.1), (13, ACROSS, 0.45, 0.8, 0.5)
+        (5, ACROSS, 0.5, 0.0, 0.0), (7, ACROSS, 0.5, 0.5, 0.0), (1, UP, 0.12, 0.5, 0.0), (15, UP, 0.35, 0.2, 0.0)
+    ], 0.03)
+}
+priv fn stand() -> model.Clip { clip("stand", 3.0, [(1, ACROSS, 0.02, 0.0, 0.0), (5, ACROSS, 0.05, 0.1, 0.0), (7, ACROSS, 0.05, 0.3, 0.0), (15, UP, 0.2, 0.0, 0.0)], 0.006) }

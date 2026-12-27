@@ -3,5 +3,5 @@
 Package {
     name: "figure"
     caps: []
-    deps: [Dep { name: "model" }]
+    deps: [Dep { name: "model" }, Dep { name: "render" }]
 }

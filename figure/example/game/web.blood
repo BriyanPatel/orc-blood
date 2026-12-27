@@ -1,0 +1,69 @@
+/// What the page and the `orc` command call; cli/CONTRACT.md says what each one means.
+namespace game
+
+priv struct Box { world: Option<World>, problem: str }
+priv fn give(mut out: [u8], bytes: [u8]) -> u32 { if bytes.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, bytes) } ; bytes.len().to_u32() }
+
+@export("orc_abi")
+pub fn orc_abi() -> u32 { 1 }
+@export("orc_about")
+pub fn orc_about(mut out: [u8]) -> u32 { give(mut out, std.bytes.of_str(r#"{"name":"Striders","mouse":"none","actions":[{"name":"wave","keys":["Space"]}]}"#)) }
+@export("orc_new")
+pub fn orc_new(_seed: u64, level: u32) -> u64 {
+    std.hot.box_new(match try World.new(level) { .Ok(w) => Box { world: .Some(move w), problem: "" }, .Err(t) => Box { world: .None, problem: "${t.what} ${t.fix}" } })
+}
+@export("orc_free")
+pub fn orc_free(h: u64) { let _ = std.hot.box_take<Box>(h) }
+@export("orc_step")
+pub fn orc_step(h: u64, held: u32, _look_x: f32, _look_y: f32, _point_x: f32, _point_y: f32, _wheel: f32) {
+    let b = std.hot.box_take<Box>(h)
+    if move std.mem.replace(mut b.world, .None) is .Some(w) { w.step(held & 1 != 0) ; b.world = .Some(move w) }
+    std.hot.box_put(h, move b)
+}
+@export("orc_draw")
+pub fn orc_draw(h: u64, width: u32, height: u32, _between: f32) {
+    let b = std.hot.box_take<Box>(h)
+    if move std.mem.replace(mut b.world, .None) is .Some(w) { w.draw(width, height) ; b.world = .Some(move w) }
+    std.hot.box_put(h, move b)
+}
+@export("orc_commands")
+pub fn orc_commands(h: u64, mut out: [u8]) -> u32 {
+    let b = std.hot.box_take<Box>(h)
+    let n = if b.world is .Some(w) { give(mut out, w.c.bytes()) } else { 0u32 }
+    std.hot.box_put(h, move b)
+    n
+}
+@export("orc_clear")
+pub fn orc_clear(h: u64) {
+    let b = std.hot.box_take<Box>(h)
+    if move std.mem.replace(mut b.world, .None) is .Some(w) { w.c.clear() ; b.world = .Some(move w) }
+    std.hot.box_put(h, move b)
+}
+@export("orc_numbers")
+pub fn orc_numbers(h: u64, mut out: [u8]) -> u32 {
+    let b = std.hot.box_take<Box>(h)
+    let text = if b.world is .Some(w) {
+        let hand = w.all[2].place(w.kind.joint("hand.R"))
+        "state playing\nsteps ${w.steps}\nwaving ${w.waves}\nhand.cm ${(hand.m[7] * 100.0).round().to_i32()}\n"
+    } else { "state lost\n" }
+    std.hot.box_put(h, move b)
+    give(mut out, std.bytes.of_str(text))
+}
+@export("orc_camera")
+pub fn orc_camera(h: u64, mut out: [f32]) -> u32 {
+    let b = std.hot.box_take<Box>(h)
+    if b.world is .Some(w) {
+        let c = w.camera
+        let v = [c.at.x, c.at.y, c.at.z, c.ahead.x, c.ahead.y, c.ahead.z, c.up.x, c.up.y, c.up.z, c.lens, c.near]
+        if out.len() >= 11 { for i in 0..11u64 { out[i] = v[i] } }
+    }
+    std.hot.box_put(h, move b)
+    11
+}
+@export("orc_problem")
+pub fn orc_problem(h: u64, mut out: [u8]) -> u32 {
+    let b = std.hot.box_take<Box>(h)
+    let text = b.problem.clone()
+    std.hot.box_put(h, move b)
+    give(mut out, std.bytes.of_str(text))
+}

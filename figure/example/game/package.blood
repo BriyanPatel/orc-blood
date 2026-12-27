@@ -1,0 +1,7 @@
+/// The example for figure: three made-up striders that walk round, look at a light, and one that carries a lantern.
+Package {
+    name: "game"
+    caps: []
+    deps: [Dep { name: "figure" }, Dep { name: "model" }, Dep { name: "render" }, Dep { name: "sun" }, Dep { name: "kit" }]
+    ffi: Ffi { symbols: ["orc_*"] }
+}

@@ -1,0 +1,196 @@
+/// Draws many figures. It keeps their meshes and all their joints on the card; the pipelines, the light and the pictures stay yours.
+///
+///     let crew = figure.Crew.new(960, mut c)                       // figure.OBJECTS object numbers from 960 on are its own
+///     let foxes = crew.add(fox, mut c)                             // once for each kind
+///     // your pipelines: slots crew.slots(), and crew.layout() as one more group; before your vertex shader comes figure.wgsl(GROUP):
+///     //   let p = posed(instance, corner, normal, joints, weights);     // place and normal, from the camera on, in metres
+///
+///     // each picture:
+///     crew.clear(eye)
+///     for f in all { crew.put(foxes, fox, f) }
+///     crew.send(mut c)                                             // before the first pass
+///     // in every pass, the shadow's too: your pipeline and groups, and then
+///     c.use_group(GROUP, crew.group())
+///     crew.draw(mut c)                                             // or one by one, with d.material: for d in crew.parts() { crew.draw_part(d, mut c) }
+///
+/// Of a vertex: 0 its place, 1 the normal, 2 the uv, 3 four joints, 4 their weights. Meshes that hang stiffly on a joint, such as a hat, come along
+/// with the figure. Morph targets are not drawn.
+namespace figure
+
+/// So many object numbers it keeps for itself, and so many kinds they are enough for.
+pub const OBJECTS: u32 = 128
+pub const MOST_KINDS: u64 = 40
+
+/// One draw: a part of a figure with one material.
+@derive(Copy)
+pub struct Part {
+    /// The material's number in `body.model.materials`; none when the file gives none.
+    pub material: Option<u64>
+    /// Which figure, counted as they were put in since `clear`, and its kind.
+    pub who: u64
+    pub kind: u32
+    priv first_index: u32
+    priv count: u32
+    priv joints: u32
+}
+
+/// A block of joints that a part of the mesh asks for: those of a skin, or the one node that a stiff mesh hangs on.
+@derive(Copy)
+priv enum Block { Skin(u64), Node(u64) }
+priv struct Kind { mark: u64, blocks: Vec<Block>, joints: u32, parts: Vec<Part> }
+
+pub struct Crew {
+    priv first: u32
+    priv kinds: Vec<Kind>
+    /// Three rows of four for each joint of each figure.
+    priv rows: Vec<f32>
+    priv parts: Vec<Part>
+    priv eye: model.Vec3
+    priv many: u64
+    /// How many joints the buffer has room for.
+    priv room: u32
+}
+
+pub fn Crew.new(first: u32, mut c: render.Commands) -> Crew {
+    c.layout(first, [.Storage])
+    let w = Crew { first, kinds: [], rows: [], parts: [], eye: model.Vec3 {}, many: 0, room: 0 }
+    w.widen(64, mut c)
+    w
+}
+pub fn Crew.layout(w: Crew) -> u32 { w.first }
+/// Set it after `send`: with more figures it is another group behind the same number.
+pub fn Crew.group(w: Crew) -> u32 { w.first + 2 }
+pub fn Crew.slots(w: Crew) -> Vec<render.VertexSlot> {
+    [
+        render.VertexSlot { stride: 32, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2)] }
+        render.VertexSlot { stride: model.SKIN_BYTES.to_u32(), per_instance: false, attrs: [(3, 0, .U8x4), (4, 4, .Unorm16x4)] }
+    ]
+}
+
+priv fn Crew.widen(mut w: Crew, joints: u32, mut c: render.Commands) {
+    if w.room > 0 { c.free(w.first + 2) ; c.free(w.first + 1) }
+    w.room = joints
+    c.buffer(w.first + 1, joints.to_u64() * 48, render.STORAGE)
+    c.group(w.first + 2, w.first, [(.Storage, w.first + 1)])
+}
+
+/// Brings a kind's mesh to the card and gives its number. None when there is nothing to draw in it, or when there are `MOST_KINDS` already.
+pub fn Crew.add(mut w: Crew, b: Body, mut c: render.Commands) -> Option<u32> {
+    let m = b.model
+    if w.kinds.len() >= MOST_KINDS { return .None }
+    let (verts, skin, indices) = (std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let kind = w.kinds.len().to_u32()
+    let k = Kind { mark: b.mark, blocks: [], joints: 0, parts: [] }
+    let (corners, first) = (0u32, 0u32)
+    for i in 0..m.nodes.len() {
+        let .Some(which) = m.nodes[i].mesh else { continue }
+        let mesh = m.meshes[which]
+        let n = (mesh.verts.len() / model.VERT_FLOATS).to_u32()
+        if n == 0 { continue }
+        let at = k.joints
+        if m.nodes[i].skin is .Some(s) {
+            k.blocks.push(.Skin(s))
+            k.joints += m.skins[s].joints.len().to_u32()
+            skin.push_bytes(mesh.skin)
+        } else {
+            k.blocks.push(.Node(i))
+            k.joints += 1
+            for _ in 0..n { for x in [0u32, 0x0000ffff, 0] { skin.push_u32_le(x) } }
+        }
+        for v in mesh.verts { verts.push_u32_le(v.to_bits()) }
+        for x in mesh.indices { indices.push_u32_le(x + corners) }
+        for p in mesh.primitives {
+            if p.index_count > 0 { k.parts.push(Part { material: p.material, who: 0, kind, first_index: first + p.first_index.to_u32(), count: p.index_count.to_u32(), joints: at }) }
+        }
+        corners += n
+        first += mesh.indices.len().to_u32()
+    }
+    if k.parts.is_empty() { return .None }
+    let id = w.first + 3 + kind * 3
+    for (n, bytes, what) in [(0u32, verts.view_of(), render.VERTEX), (1u32, skin.view_of(), render.VERTEX), (2u32, indices.view_of(), render.INDEX)] {
+        c.buffer(id + n, bytes.len(), what)
+        c.write_buffer(id + n, 0, bytes)
+    }
+    w.kinds.push(move k)
+    .Some(kind)
+}
+
+/// Begins a picture's figures. `eye`: where the camera is; everything is sent relative to it, so that a far away place is as sharp as a near one.
+pub fn Crew.clear(mut w: Crew, eye: model.Vec3) {
+    w.rows.clear()
+    w.parts.clear()
+    w.eye = eye
+    w.many = 0
+}
+/// One more figure, as it stands now. False when the kind isn't there or is another body's.
+pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure) -> bool {
+    if kind.to_u64() >= w.kinds.len() || w.kinds[kind.to_u64()].mark != b.mark || f.mark != b.mark { return false }
+    let base = (w.rows.len() / 12).to_u32()
+    let stands = f.stands()
+    let e = w.eye
+    stands.m[3] -= e.x
+    stands.m[7] -= e.y
+    stands.m[11] -= e.z
+    for block in w.kinds[kind.to_u64()].blocks {
+        match block {
+            .Skin(s) => { for k in 0..b.model.skins[s].joints.len() { for x in stands.times(f.places[b.model.skins[s].joints[k]].times(b.model.skins[s].inverse_bind[k])).m { w.rows.push(x) } } }
+            .Node(n) => { for x in stands.times(f.places[n]).m { w.rows.push(x) } }
+        }
+    }
+    for p in w.kinds[kind.to_u64()].parts { let q = p ; q.who = w.many ; q.joints += base ; w.parts.push(q) }
+    w.many += 1
+    true
+}
+/// Brings the joints to the card.
+pub fn Crew.send(mut w: Crew, mut c: render.Commands) {
+    let need = (w.rows.len() / 12).to_u32()
+    if need == 0 { return }
+    if need > w.room { w.widen(std.num.max(need, w.room * 2), mut c) }
+    let b = std.bytes.Bytes.with_capacity(w.rows.len() * 4)
+    for x in w.rows { b.push_u32_le(x.to_bits()) }
+    c.write_buffer(w.first + 1, 0, b.view_of())
+}
+
+pub fn Crew.parts(w: Crew) -> [Part] from { w } { w.parts.view_of() }
+pub fn Crew.draw_part(w: Crew, p: Part, mut c: render.Commands) {
+    let id = w.first + 3 + p.kind * 3
+    c.vertices(0, id, 0)
+    c.vertices(1, id + 1, 0)
+    c.indices(id + 2, 0)
+    c.draw_indexed(p.count, 1, p.first_index, 0, p.joints)
+}
+pub fn Crew.draw(w: Crew, mut c: render.Commands) { for p in w.parts { w.draw_part(p, mut c) } }
+
+/// Frees everything it made. Don't use it afterwards.
+pub fn Crew.free(mut w: Crew, mut c: render.Commands) {
+    for i in [2u32, 1, 0] { c.free(w.first + i) }
+    for k in 0..w.kinds.len().to_u32() { for i in 0..3u32 { c.free(w.first + 3 + k * 3 + i) } }
+    w.kinds = []
+    w.room = 0
+}
+
+/// To go before your vertex shader. `group`: which one the joints are in there.
+pub fn wgsl(group: u32) -> str { WGSL.replace("GROUP", "$group") }
+priv const WGSL: str = r#"
+// All figures' joints, three rows of four each; the instance says where a figure's part begins.
+@group(GROUP) @binding(0) var<storage, read> figure_joints: array<vec4f>;
+struct Posed { place: vec3f, normal: vec3f }
+// `instance`: @builtin(instance_index). `place` is relative to the camera.
+fn posed(instance: u32, corner: vec3f, normal: vec3f, joints: vec4u, weights: vec4f) -> Posed {
+  var a = vec4f(0.0);
+  var b = vec4f(0.0);
+  var c = vec4f(0.0);
+  for (var k = 0u; k < 4u; k++) {
+    let at = (instance + joints[k]) * 3u;
+    a += figure_joints[at] * weights[k];
+    b += figure_joints[at + 1u] * weights[k];
+    c += figure_joints[at + 2u] * weights[k];
+  }
+  let p = vec4f(corner, 1.0);
+  // a normal is stretched the other way round than a place, and a mirror doesn't turn it inside
+  let n = vec3f(dot(cross(b.xyz, c.xyz), normal), dot(cross(c.xyz, a.xyz), normal), dot(cross(a.xyz, b.xyz), normal));
+  let whole = dot(a.xyz, cross(b.xyz, c.xyz));
+  let long = length(n);
+  return Posed(vec3f(dot(a, p), dot(b, p), dot(c, p)), select(vec3f(0.0, 1.0, 0.0), n * select(-1.0, 1.0, whole >= 0.0) / long, long > 1e-20));
+}
+"#

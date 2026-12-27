@@ -216,7 +216,7 @@ test "a short clip over a joint is seen in full, and asking for it in every step
     // taken away and wanted again, it goes on; asked for anew, it begins
     let _ = f.play_over(b, "lift", j(2), 0.1)
     for _ in 0..20 { f.step(b, DT) }
-    f.stop_over(j(2), 0.5)
+    f.stop_over(j(2), 0.8)
     f.step(b, DT)
     let _ = f.play_over(b, "lift", j(2), 0.1)
     f.step(b, DT)

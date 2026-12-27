@@ -1,6 +1,6 @@
 # figure
 
-Figures with a skeleton, out of any `.glb`. This package poses them; drawing comes with the next one.
+Figures with a skeleton, out of any `.glb`: posed, drawn, and with a shadow. `example/` shows all of it: three made-up creatures that walk, look at a light, and one that carries a lantern (`figure/example/build.sh`).
 
 ```blood
 let fox = figure.load(bytes) catch { t => { say("${t.what} ${t.fix}") ; return } }
@@ -30,8 +30,22 @@ let lantern = f.holds(fox, hand)                           // where a thing in i
 | A thing in a hand | `holds(body, joint)`: put it there as it would be at rest, upright and facing +z |
 | Steps that keep up with the ground | `set_speed(speed / the clip's own)` |
 
+**Drawing.** `Crew` keeps the meshes and all joints on the graphics card. Your pipelines, light and pictures stay yours; the head of `crew.blood` shows how it goes together:
+
+```blood
+let crew = figure.Crew.new(960, mut c)
+let foxes = crew.add(fox, mut c) ?? 0
+// each picture
+crew.clear(eye)
+for f in all { let _ = crew.put(foxes, fox, f) }
+crew.send(mut c)
+// in the sun's shadow pass and in your own: your pipeline, then
+c.use_group(GROUP, crew.group())
+crew.draw(mut c)
+```
+
 - **Every rig works.** The joints' own axes, which each program lays differently, never matter: all is measured against the resting model, whose front is +z, as glTF asks.
 - **Mirrored, squashed and tiny skeletons** are no matter either.
 - **Names that aren't there** do nothing, or give `false`; never a crash, and never another joint. `body.clips()` and `body.joints()` list what there is.
 - **The same on every computer:** the same steps give the same bits on Apple's chips, x86-64 and in WebAssembly. A test holds that.
-- **What it can't take, it says,** with what to do about it: no skeleton, a mesh that isn't bound to it, more than 256 joints, a damaged file. Cameras, lights, extra extensions, missing normals or names are no trouble.
+- **What it can't take, it says,** with what to do about it: no skeleton, a mesh that isn't bound to it, more than 256 joints, a damaged file. Cameras, lights, extra extensions, missing normals or names are no trouble. A vertex goes with at most four joints; morph targets are read and not drawn yet.

@@ -1,0 +1,76 @@
+namespace figure
+
+/// The commands of a stream: code, object, and the rest of the words.
+priv fn commands(b: [u8]) -> Vec<(u32, u32, Vec<u32>)> {
+    let r = std.bytes.Reader.new(b)
+    let out: Vec<(u32, u32, Vec<u32>)> = []
+    while r.u32_le() is .Some(code) {
+        let words = r.u32_le() ?? 0
+        let first = if words > 0 { r.u32_le() ?? 0 } else { 0 }
+        let more: Vec<u32> = []
+        for _ in 1..words { more.push(r.u32_le() ?? 0) }
+        out.push((code, first, move more))
+    }
+    out
+}
+/// The creature with a stiff hat on its lamp, and a second material.
+priv fn hatted() -> model.Model {
+    let m = heron(crooked())
+    let hat = m.meshes[0].clone()
+    hat.skin = []
+    m.meshes.push(move hat)
+    m.nodes.push(model.Node { name: "hat", parent: .Some(4), rest: model.Trs {}, mesh: .Some(1), skin: .None, first_morph: 0, extras: "" })
+    m
+}
+
+test "what the card gets for a joint is what the model computes, from the camera on" {
+    let b = of(hatted())?
+    let f = Figure.new(b)
+    let _ = f.play(b, "sway", 0.0)
+    f.at = v3(1000.0, 5.0, -2000.0)
+    f.turn = facing(v3(1.0, 0.0, 1.0))
+    f.size = 2.0
+    for _ in 0..20 { f.step(b, DT) }
+    let c = render.Commands.new()
+    let w = Crew.new(960, mut c)
+    assert w.add(b, mut c) == .Some(0)
+    w.clear(v3(999.0, 4.0, -2001.0))
+    assert w.put(0, b, f) && w.put(0, b, f) && !w.put(1, b, f)
+    w.send(mut c)
+    // six joints a figure: five of the skin, and the hat's node
+    assert w.rows.len() == 2 * 6 * 12 && w.parts().len() == 4 && w.parts()[3].who == 1 && w.parts()[3].joints == 11 && w.parts()[1].first_index == 3
+    // the claw's corner, bound to it, through the rows, against where the claw is
+    let at = 3 * 12
+    let corner = b.model.meshes[0].verts
+    let p = v3(corner[8], corner[9], corner[10])
+    let got = model.Vec3 { x: w.rows[at] * p.x + w.rows[at + 1] * p.y + w.rows[at + 2] * p.z + w.rows[at + 3], y: w.rows[at + 4] * p.x + w.rows[at + 5] * p.y + w.rows[at + 6] * p.z + w.rows[at + 7], z: w.rows[at + 8] * p.x + w.rows[at + 9] * p.y + w.rows[at + 10] * p.z + w.rows[at + 11] }
+    assert close(got.plus(v3(999.0, 4.0, -2001.0)), spot(f.place(j(3))))
+}
+
+test "nothing is made twice or drawn before it is there, however many come" {
+    let b = of(hatted())?
+    let other = of(heron(STRAIGHT))?
+    let f = Figure.new(b)
+    let c = render.Commands.new()
+    let w = Crew.new(960, mut c)
+    let a = w.add(b, mut c) ?? 99
+    let _ = w.add(other, mut c)
+    for many in [1u64, 30, 3, 200, 0] {
+        w.clear(v3(0.0, 0.0, 0.0))
+        for _ in 0..many { assert w.put(a, b, f) }
+        assert !w.put(a, other, Figure.new(other)) && !w.put(1, b, f) && w.parts().len() == many * 2
+        w.send(mut c)
+        w.draw(mut c)
+    }
+    w.free(mut c)
+    let there: Vec<u32> = []
+    let room = 0u32
+    for (code, id, more) in commands(c.bytes()) {
+        let at = there.view_of().find_index { x => x == id }
+        if code == 1 || code == 9 || code == 10 { assert at.is_none() && id >= 960 && id < 960 + OBJECTS ; there.push(id) ; if code == 1 && id == 961 { room = more[0] } }
+        if code == 2 { assert at.is_some() ; if at is .Some(i) { let _ = there.remove(i) catch { _ => 0 } } }
+        if code == 3 { assert at.is_some() ; if id == 961 { assert more[0] + more[1] <= room } }
+        if code == 15 || code == 16 { let what = if code == 15 { more[0] } else { id } ; assert there.view_of().find_index({ x => x == what }).is_some() }
+    }
+    assert there.is_empty()
+}

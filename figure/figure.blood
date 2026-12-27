@@ -111,7 +111,10 @@ priv fn Figure.lay_over(mut f: Figure, b: Body, clip: str, from: Joint, fade: f6
     if k == f.over.len() || f.over[k].from != from.node { f.over.insert(k, Layer { from: from.node, mask: b.model.branch(from.node), shows: 0.0 }) catch { _ => return false } }
     let other = if f.over[k].newest() is .Some(v) { v.clip != i } else { true }
     // a short clip has to be seen in full before it goes
-    f.over[k].begin(i, if b.model.clips[i].loops { sound(fade) } else { std.num.min(sound(fade), b.model.clips[i].length * 0.4) }, again)
+    let takes = if b.model.clips[i].loops { sound(fade) } else { std.num.min(sound(fade), b.model.clips[i].length * 0.4) }
+    f.over[k].begin(i, takes, again)
+    // one that was being taken away comes back as fast as is asked for now
+    if f.over[k].going == .Stopped { f.over[k].fade = takes }
     if other || again || f.over[k].going == .Stopped { f.over[k].going = .Stays }
     true
 }
