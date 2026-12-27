@@ -171,6 +171,18 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
     await page.touchscreen.tap(100, 100);
     assert.ok(await until(begun, 10000));
     assert.equal(await page.locator('#stop').isVisible(), false);
+
+    // The card is lost while the notice is there: that is what stays to be read, also after a tap.
+    const lost = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
+    await lost.addInitScript(() => { const own = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevice = async function device(...a) { const d = await own.apply(this, a); Object.defineProperty(d, 'lost', { value: new Promise((done) => { window.lose = () => done({ reason: 'unknown', message: 'gone' }); }) }); return d; }; });
+    await lost.goto(o.url);
+    assert.ok(await until(async () => /keyboard/.test(await lost.locator('#stop').innerText()), 5000));
+    await lost.evaluate(() => window.lose());
+    assert.ok(await until(async () => /stopped responding/.test(await lost.locator('#stop').innerText()), 5000));
+    await lost.touchscreen.tap(100, 100);
+    await new Promise((done) => { setTimeout(done, 500); });
+    assert.match(await lost.locator('#stop').innerText(), /stopped responding/);
+    assert.equal(await lost.locator('#loading').count(), 0);
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
@@ -209,18 +221,57 @@ test('the game begins when its files are there and what is made of them, and wha
     assert.equal(await page.evaluate(() => window.first ?? window.orcTook ?? null), null, 'no picture yet');
     go();
     assert.match(await first(page), /place 0(\.0)? files 1 jobs 2 steps 0/);
-    assert.equal(await page.locator('#loading').count(), 0);
+    assert.ok(await until(async () => await page.locator('#loading').count() === 0));
     await new Promise((done) => { setTimeout(done, 300); });
     assert.match(await page.locator('#words').innerText(), /place 0(\.0)? /, 'the key was pressed for a game that was not there yet');
 
-    // A file that fails is an answer; one that never comes holds the game up for 20 seconds and no longer.
+    // The first picture takes the card a second, for all its shaders: the curtain stays, a tap is dropped, nobody is told.
+    const late = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    await late.addInitScript(watch);
+    await late.addInitScript(() => { const own = GPUQueue.prototype.onSubmittedWorkDone; let n = 0; GPUQueue.prototype.onSubmittedWorkDone = function done() { return n++ ? own.call(this) : own.call(this).then(() => new Promise((go) => { setTimeout(go, 1000); })); }; let took; window.longest = 0; Object.defineProperty(window, 'orcTook', { get: () => took, set: (t) => { took = t; window.longest = Math.max(window.longest, t.between, t.work); } }); });
+    await late.goto(o.url);
+    assert.match(await first(late), /steps 0/);
+    assert.equal(await late.locator('#loading').count(), 1, 'the first picture is not done yet');
+    await late.keyboard.press('ArrowRight');
+    assert.ok(await until(() => late.evaluate(() => window.orcTook?.between > 0)));
+    assert.match(await late.locator('#words').innerText(), /place 0(\.0)? /);
+    assert.ok(await late.evaluate(() => window.longest) < 900, 'the long first picture is told to nobody');
+    await late.close();
+
+    // A slow line: a byte now and then, 45 seconds in all. As long as something comes, the game waits for it.
+    let line = null;
+    const slow = http.createServer((ask, answer) => { http.request(o.url + ask.url.slice(1), { headers: { host: new URL(o.url).host } }, (r) => { answer.writeHead(r.statusCode, r.headers); if (ask.url.startsWith('/assets/')) { answer.flushHeaders(); line = answer; r.resume(); } else r.pipe(answer); }).end(); });
+    await new Promise((done) => { slow.listen(0, '127.0.0.1', done); });
+    try {
+      const p = await browser.newPage({ viewport: { width: 640, height: 360 } });
+      await p.addInitScript(watch);
+      await p.clock.install();
+      await p.goto(`http://127.0.0.1:${slow.address().port}/`);
+      assert.ok(await until(async () => line && await p.locator('#loading').isVisible()));
+      const widths = [];
+      for (const piece of ['r', 'e', 'd']) {
+        await new Promise((done) => { line.write(piece, done); });
+        await new Promise((done) => { setTimeout(done, 150); });
+        await p.clock.runFor(15000);
+        assert.equal(await p.evaluate(() => window.first ?? null), null, `still waiting after "${piece}"`);
+        widths.push(await p.evaluate(() => parseFloat(document.querySelector('#loading div div').style.width)));
+      }
+      line.end('\n');
+      assert.deepEqual(widths, [25, 50, 75], 'the line moves with what has arrived of a file');
+      await new Promise((done) => { setTimeout(done, 150); });
+      await p.clock.runFor(1000);
+      assert.match(await first(p) ?? '', /files 1 jobs 2 steps 0/);
+      await p.close();
+    } finally { slow.close(); slow.closeAllConnections(); }
+
+    // A file that fails is an answer; one that never comes, not a byte of it, holds the game up for 20 seconds and no longer.
     for (const [how, wait] of [[(r) => r.abort(), 0], [() => {}, 21000]]) {
       const other = await browser.newPage({ viewport: { width: 640, height: 360 } });
       await other.addInitScript(watch);
       if (wait) await other.clock.install();
       await other.route('**/assets/**', how);
       await other.goto(o.url);
-      if (wait) { await other.clock.runFor(19000); assert.equal(await other.evaluate(() => window.first ?? null), null); await other.clock.runFor(2500); }
+      if (wait) { assert.ok(await until(() => other.locator('#loading').isVisible(), 5000)); await other.clock.runFor(19000); assert.equal(await other.evaluate(() => window.first ?? null), null); await other.clock.runFor(2500); }
       assert.match(await first(other) ?? '', /files 0/);
       await other.close();
     }

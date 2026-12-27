@@ -40,9 +40,19 @@ async function open() {
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
   return { game, host, module, words: new Words(document.querySelector('#words')) };
 }
-async function file(path) {
+/** `heard` is called with each piece that arrives, and with how much of the file is there, 0 to 1. */
+async function file(path, heard = null) {
   const answer = await fetch(`assets/${path.split('/').map(encodeURIComponent).join('/')}`).catch(() => null);
-  if (answer?.ok) return new Uint8Array(await answer.arrayBuffer());
+  if (answer?.ok && !(heard && answer.body)) return new Uint8Array(await answer.arrayBuffer());
+  if (answer?.ok) {
+    // A host that packs a file says its packed size, and here it comes unpacked: so it is never quite there before it is.
+    const parts = [], from = answer.body.getReader(), size = Number(answer.headers.get('content-length')) || Infinity;
+    let got = 0;
+    try {
+      for (let r; !(r = await from.read()).done;) { parts.push(r.value); got += r.value.length; heard(Math.min(got / size, 0.95)); }
+      return new Uint8Array(await new Blob(parts).arrayBuffer());
+    } catch { /* it broke off on the way: then it didn't come */ }
+  }
   note({ kind: 'file', text: `assets/${path} didn't come` });
   return null;
 }
@@ -69,10 +79,10 @@ function curtain(name) {
   page.style.cssText = 'position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;padding:16px;text-align:center;background:#07080c;color:#c9ced8;font-size:22px;letter-spacing:.06em';
   track.style.cssText = 'width:min(240px,60vw);height:2px;background:#ffffff1c';
   line.style.cssText = 'height:100%;width:0;background:#c9ced8';
-  document.body.append(page);
+  stopped.before(page);      // whatever stops the game has to be seen over it
   return { show: (part) => { line.style.width = `${Math.round(part * 100)}%`; }, end: () => page.remove() };
 }
-const PATIENCE = 20000;      // milliseconds; then the game begins with what is there
+const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, words }) {
@@ -107,14 +117,15 @@ function live({ game, host, module, words }) {
     const w = new Worker('worker.js', { type: 'module' });
     w.postMessage({ module });
     w.busy = 0;
-    w.onmessage = ({ data }) => { w.busy -= 1; if (data.error) wrong(Error(data.error)); else if (running) game.jobDone(data.result); };
+    w.onmessage = ({ data }) => { w.busy -= 1; heard(); if (data.error) wrong(Error(data.error)); else if (running) game.jobDone(data.result); };
     w.onerror = (e) => wrong(Error(e.message || 'a background worker failed'));
     return w;
   });
-  let asked = 0, answered = 0;
+  let asked = 0, answered = 0, news = performance.now();
+  const there = new Map(), heard = (i, part) => { news = performance.now(); if (part !== undefined) there.set(i, part); };
   const background = () => {
     // One that doesn't come is an answer, too.
-    for (const { i, path } of game.wants()) { asked += 1; file(path).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
+    for (const { i, path } of game.wants()) { asked += 1; file(path, (part) => heard(i, part)).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; heard(i, 1); }); }
     for (;;) {
       const free = workers.filter((w) => w.busy < 2).sort((a, b) => a.busy - b.busy)[0], job = free && game.job();
       if (!job) return;
@@ -139,6 +150,12 @@ function live({ game, host, module, words }) {
     if (between > 0 && between < PAUSE && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
     if (!document.hidden) paused = false;
   };
+  const fit = () => {
+    const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(innerWidth * scale)), height = Math.max(1, Math.round(innerHeight * scale));
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    return [width, height];
+  };
+  const paint = (between) => { host.run(game.draw(...fit(), between)); words.show(game.words(), innerWidth, innerHeight); };
   const frame = (now) => {
     if (!running) return;
     try {
@@ -159,13 +176,8 @@ function live({ game, host, module, words }) {
       background();
       const why = game.problem();
       if (why) throw Error(why);
-      const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(innerWidth * scale)), height = Math.max(1, Math.round(innerHeight * scale));
-      if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-      host.run(game.draw(width, height, owed));
-      cover?.end();
-      cover = null;
+      paint(owed);
       measure(between);
-      words.show(game.words(), innerWidth, innerHeight);
     } catch (e) { return wrong(e); }
     requestAnimationFrame(frame);
   };
@@ -173,16 +185,23 @@ function live({ game, host, module, words }) {
   // Nothing is stepped or drawn before the files are there that the game wants at once, and what is made of them.
   // Otherwise the scene comes piece by piece, and somebody walks before there is a floor. What it wants later holds
   // nothing up. No picture is asked for here, so it goes on in a hidden page as well.
-  let cover = curtain(game.about.name);
+  const cover = curtain(game.about.name);
   (async () => {
-    for (const began = performance.now(); running && performance.now() - began < PATIENCE; await new Promise((done) => { setTimeout(done, 30); })) {
+    // Somebody on a slow line waits as long as something comes.
+    for (heard(); running && performance.now() - news < PATIENCE; await new Promise((done) => { setTimeout(done, 30); })) {
       background();
       const why = game.problem();
       if (why) throw Error(why);
       if (answered === asked && workers.every((w) => !w.busy)) break;
-      cover.show(asked ? answered / asked : 0);
+      cover.show(asked ? [...there.values()].reduce((a, b) => a + b, 0) / asked : 0);
     }
     if (!running) return;
+    // The first picture takes long, because all shaders are made for it. It is made behind the curtain, and neither the
+    // game's clock nor orc_took hears of it.
+    paint(0);
+    await host.device.queue.onSubmittedWorkDone().catch(() => {});
+    if (!running) return;
+    cover.end();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
     none();
     look.fill(0);
@@ -223,4 +242,4 @@ if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
   window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
-} else open().then(async (o) => { await keyboard(o.game.about); live(o); }).catch((e) => { note(plain(e)); stop('This game can’t start here', e.message); });
+} else open().then(async (o) => { await keyboard(o.game.about); if (running) live(o); }).catch((e) => { note(plain(e)); stop('This game can’t start here', e.message); });

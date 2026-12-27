@@ -43,7 +43,7 @@ export async function visit(folder, keys = []) {
         const why = await stopped();
         if (why) { wrong('the page', `the game stops at once: ${why.replaceAll('\n', ' ')}`, 'Look at it with: orc see'); return null; }
         if (problems.length) { await wait(500); return null; }      // what is wrong seldom comes alone
-        const look = await page.evaluate(() => { const c = document.querySelector('canvas'); return c.width > 300 || c.height > 150; }) ? await desk.colours(await desk.bare()) : { colours: 1 };
+        const look = await page.evaluate(() => { const c = document.querySelector('canvas'); return !document.querySelector('#loading') && (c.width > 300 || c.height > 150); }) ? await desk.colours(await desk.bare()) : { colours: 1 };
         if (look.colours > 1) break;
         await wait(200);
       }
