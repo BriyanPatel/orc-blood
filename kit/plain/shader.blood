@@ -422,14 +422,16 @@ fn slope_at(p: vec2f, finest: f32) -> vec2f {
   var steep = 0.055;
   var turn = 0.4;
   // the wind pushes the long ones along, and bends them so that no wave is straight
-  let bent = p + (vec2f(cloudy(vec3f(p * 0.13, 1.0)), cloudy(vec3f(p * 0.13, 9.0))) - 0.5) * 5.0;
+  let bend = (vec2f(cloudy(vec3f(p * 0.13, 1.0)), cloudy(vec3f(p * 0.13, 9.0))) - 0.5) * 0.55;
   for (var i = 0; i < 9; i++) {
     let way = vec2f(cos(turn), sin(turn));
     let k = 6.2832 / long;
-    let phase = dot(bent, way) * k + frame.more.w * sqrt(9.8 * k) * 0.8 + f32(i) * 1.7;
+    // by a part of its own length: more would wind the short ones up into rings
+    let phase = dot(p + bend * long, way) * k + frame.more.w * sqrt(9.8 * k) * 0.8 + f32(i) * 1.7;
     sum += way * cos(phase) * steep * smoothstep(finest * 1.5, finest * 5.0, long);
-    turn += 2.15;
-    long *= 0.62;
+    // every length has a wind of its own near the first, a few run across
+    turn = 0.4 + sin(f32(i) * 2.4 + 1.0) * select(0.75, 1.9, i % 3 == 2);
+    long *= 0.67;
     steep *= 0.96;
   }
   return sum * frame.sea.w * 1.6;
