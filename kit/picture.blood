@@ -135,7 +135,7 @@ pub struct Picture {
 }
 
 pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], lamps: [], sprites: [], words: Words.new() } }
-/// The strongest eight near the camera count, four on the low level.
+/// The sixteen that count most for what the camera sees are used, twelve on the medium level and four on low.
 pub fn Picture.lamp(mut p: Picture, at: Vec3, color: Color, reach: f32, bright: f32) { p.lamps.push(Lamp { at, color, reach, bright }) }
 
 pub fn Picture.add(mut p: Picture, thing: Thing) { p.things.push(thing) }
