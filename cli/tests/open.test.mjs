@@ -32,7 +32,7 @@ test('a window only for a person who sits there', () => {
   const at = { asked: false, tty: true, env: { DISPLAY: ':0' }, platform: 'linux' };
   assert.deepEqual(opener(at), { program: 'xdg-open' });
   assert.deepEqual(opener({ ...at, env: {}, platform: 'darwin' }), { program: 'open' });
-  for (const less of [{ asked: true }, { tty: false }, { env: {} }, { env: { DISPLAY: ':0', CI: '1' } }, { env: { DISPLAY: ':0', SSH_CONNECTION: 'x' } }, { env: { DISPLAY: ':0', ORC_NO_BROWSER: '1' } }, { platform: 'darwin', tty: false }, { platform: 'darwin', env: { ORC_NO_BROWSER: '1' } }]) assert.ok(opener({ ...at, ...less }).why, JSON.stringify(less));
+  for (const less of [{ asked: true }, { json: true }, { json: true, platform: 'darwin' }, { tty: false }, { env: {} }, { env: { DISPLAY: ':0', CI: '1' } }, { env: { DISPLAY: ':0', SSH_CONNECTION: 'x' } }, { env: { DISPLAY: ':0', ORC_NO_BROWSER: '1' } }, { platform: 'darwin', tty: false }, { platform: 'darwin', env: { ORC_NO_BROWSER: '1' } }]) assert.ok(opener({ ...at, ...less }).why, JSON.stringify(less));
 });
 
 test('the line to copy works where orc is on the path and where it isn\'t', () => {
@@ -47,8 +47,11 @@ test('the line to copy works where orc is on the path and where it isn\'t', () =
 });
 
 test('it serves this game to this computer and nothing else, opens nothing by itself, and ends cleanly', async () => {
-  const g = game();
+  const g = game(({ write }) => write('elsewhere/secret.txt', 'secret'));
   try {
+    fs.symlinkSync(g.file('elsewhere'), g.file('assets/linked'));
+    fs.symlinkSync(g.file('elsewhere/secret.txt'), g.file('assets/secret.txt'));
+    fs.symlinkSync('/etc', g.file('assets/etc'));
     const o = await start(g), second = await start(g, g.at);
     assert.match(o.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
     assert.notEqual(o.url, second.url, 'two at once have an address each');
@@ -60,9 +63,16 @@ test('it serves this game to this computer and nothing else, opens nothing by it
     assert.equal((await ask(`${o.url}game.wasm`)).type, 'application/wasm');
     for (const f of fs.readdirSync(path.join(import.meta.dirname, '../web'))) assert.notEqual((await ask(o.url + f)).type, 'application/octet-stream', `${f} has a type of its own`);
     assert.equal((await ask(`${o.url}assets/colours.txt`)).text, 'red\n');
-    for (const p of ['workspace.blood', '..%2f..%2fetc%2fpasswd', 'assets/..%2fworkspace.blood', 'assets/../../workspace.blood', 'game/game.blood', '%E0%A4%A']) assert.ok((await ask(o.url + p)).code >= 400, p);
+    for (const p of ['workspace.blood', '..%2f..%2fetc%2fpasswd', 'assets/..%2fworkspace.blood', 'assets/../../workspace.blood', 'game/game.blood', '%E0%A4%A', 'assets/linked/secret.txt', 'assets/secret.txt', 'assets/etc/passwd']) assert.ok((await ask(o.url + p)).code >= 400, p);
     assert.equal((await ask(o.url, { headers: { host: 'example.com' } })).code, 403, 'a foreign name that leads here');
     assert.equal((await ask(o.url, { method: 'POST' })).code, 405);
+    const page = (site, mode, dest) => ({ headers: { 'sec-fetch-site': site, 'sec-fetch-mode': mode, 'sec-fetch-dest': dest } });
+    for (const p of ['', 'assets/colours.txt', 'orc-events']) {
+      assert.equal((await ask(o.url + p, { headers: { origin: 'https://example.com' } })).code, 403, `another page reads /${p}`);
+      for (const r of [page('cross-site', 'no-cors', 'image'), page('same-site', 'cors', 'empty'), page('cross-site', 'navigate', 'iframe')]) assert.equal((await ask(o.url + p, r)).code, 403);
+    }
+    assert.equal((await ask(o.url, page('cross-site', 'navigate', 'document'))).code, 200, 'a link in a chat leads to the game');
+    assert.deepEqual([(await ask(`${o.url}orc-events`, { method: 'HEAD' })).code, (await ask(o.url, { method: 'HEAD' })).text], [405, '']);
     assert.equal((await g.orc('play', 'win')).code, 0, 'the other commands go on beside it');
     assert.deepEqual(await o.end(), [0, null]);
     assert.deepEqual(await second.end('SIGTERM'), [0, null]);
@@ -102,7 +112,12 @@ test('a change is built and the page begins anew; one that doesn\'t build is tol
     assert.ok(await until(async () => (await page.locator('pre').allInnerTexts())[0]?.includes('missing')), o.said());
     assert.match((await page.locator('pre').innerText()), /game\/game\.blood:2/);
     assert.equal(await page.title(), 'Another name');
+    // It builds, and can't begin: that doesn't take the running game's place either.
     change('\npub fn bad() -> u32 { missing }', '');
+    change('pub fn c_abi() -> u32 { 1 }', 'pub fn c_abi() -> u32 { 9 }', 'game/web.blood');
+    assert.ok(await until(async () => (await page.locator('pre').allInnerTexts())[0]?.includes('version 9')), o.said());
+    assert.equal(await page.title(), 'Another name');
+    change('pub fn c_abi() -> u32 { 9 }', 'pub fn c_abi() -> u32 { 1 }', 'game/web.blood');
     assert.ok(await until(async () => await page.locator('pre').count().catch(() => 1) === 0), o.said());
     const built = o.said().match(/building/g).length;
     fs.writeFileSync(g.file('assets/colours.txt'), 'blue and green\n');
@@ -150,6 +165,11 @@ test('a game that doesn\'t build is not opened', async () => {
     const { code, json } = await g.orc('open', '--json');
     assert.equal(code, 1);
     assert.match(json.problems[0].where, /bad\.blood:2/);
+    fs.writeFileSync(g.file('game/bad.blood'), 'namespace game\n');
+    fs.writeFileSync(g.file('game/web.blood'), g.read('game/web.blood').toString().replace('-> u32 { 1 }', '-> u32 { 9 }'));
+    const old = await g.orc('open', '--json');
+    assert.equal(old.code, 1, 'a game that can\'t begin is a fault of the game and not of orc');
+    assert.match(old.json.problems[0].what, /version 9/);
     assert.equal((await g.orc('open', '--port', '80', '--json')).code, 2);
   } finally { g.end(); }
 });
