@@ -8,7 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const guard = path.join(import.meta.dirname, 'guard.mjs'), hooks = path.join(import.meta.dirname, '../.githooks'), base = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-test-'));
-const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x\nred fox';
+const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x\nred fox\nonly in texts: q8y\nOnly in text:quillfeather';
 let bad = 0, many = 0;
 // Put together here, so that the guard doesn't find them in this very file.
 const at = (a, b) => `${a}@${b}`, folder = ['', 'Users', 'somebody', 'x'].join('/'), key = `gh${'p'}_${'a'.repeat(36)}`;
@@ -27,7 +27,7 @@ function repo(files, { mail = ME, name = 'a', message = 'one', then } = {}) {
 }
 function want(name, r, code, text) {
   many += 1;
-  const said = r.stdout + r.stderr, ok = r.status === code && (!text || said.includes(text)) && !/castle|zorgblatt|z\u00f6rgbl|Q7x/i.test(said.normalize('NFC'));      // it never says the word
+  const said = r.stdout + r.stderr, ok = r.status === code && (!text || said.includes(text)) && !/castle|zorgblatt|z\u00f6rgbl|Q7x|q8y|quillfeather/i.test(said.normalize('NFC'));      // it never says the word
   if (!ok) { bad += 1; console.log(`FAIL ${name}: exit ${r.status}, wanted ${code}${text ? ` with "${text}"` : ''}\n${said}`); } else console.log(`ok   ${name}`);
 }
 const both = (name, files, code, text, o) => { const r = repo(files, o); want(`${name}, before the commit`, r.staged, code, text); want(`${name}, in the history`, r.all, code, text); };
@@ -194,6 +194,21 @@ try {
   { const q = repo({ 'a.md': 'x' }); fs.writeFileSync(path.join(q.dir, 'tools-list'), 'x'); fs.mkdirSync(path.join(q.dir, 'tools')); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), '{'); q.git('add', 'tools'); q.git('commit', '-qm', 'broken'); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), '{}'); q.git('add', 'tools'); want('mending a list that couldn\'t be read', q.run('--staged'), 0); }
   for (const other of ['banana.png', 'x/a.png', 'a.png.txt', 'a.png/b', '\u00fca.png', 'my-a.png']) both(`a notice for ${other} is none for a.png`, { ...pic, ...listed('a.png', { from: 'somebody', licence: 'MIT' }), 'THIRD-PARTY-NOTICES.md': `\`${other}\`: MIT` }, 1, 'its path isn\'t in');
   both('a notice at the end of a sentence', { ...pic, ...listed('a.png', { from: 'somebody', licence: 'MIT' }), 'THIRD-PARTY-NOTICES.md': 'MIT is the licence of banana.png and a.png.' }, 0);
+
+  // The mark `only in texts`: lines 6 and 7
+  both('a marked word in a text', { 'a.blood': 'let q8y = 1' }, 1, 'line 6 of the list');
+  both('a marked long word in a text, in capitals', { 'a.md': 'QuillFeather' }, 1, 'line 7 of the list');
+  both('a marked word as a file name', { 'q8y.md': 'x' }, 1, 'line 6 of the list');
+  both('a marked word as the name of a file that is no text', { 'q8y.bin': Buffer.from([1, 0]), ...listed('q8y.bin') }, 1, 'line 6 of the list');
+  both('a marked word as somebody\'s name', { 'a.md': 'x' }, 1, 'line 6 of the list', { name: 'q8y' });
+  both('a marked word written into a picture', pic8('tEXt', Buffer.from('k\0by q8y')), 1, 'line 6 of the list');
+  want('a marked word in an old message', repo({ 'a.md': 'x' }, { message: 'for q8y' }).all, 1, 'line 6 of the list');
+  fs.writeFileSync(path.join(r.dir, 'm'), 'for q8y'); want('a marked word in the next message', r.run('--message', 'm'), 1, 'line 6 of the list');
+  { const q = repo({ 'a.md': 'x' }); q.git('branch', 'q8y'); want('a marked word as a branch', q.run(), 1, 'line 6 of the list'); q.git('branch', '-D', 'q8y'); q.git('tag', '-a', 'v1', '-m', 'for q8y'); want('a marked word in a tag', q.run(), 1, 'line 6 of the list'); }
+  built('a marked word in a script', { 'a.js': 'let q8y = 1' }, 1, 'line 6 of the list');
+  for (const [n, c] of [['between zeros', Buffer.from('\0\x01\0q8y\0quillfeather\0')], ['among readable ones', Buffer.from('\0\xffa (q8y) and quillfeather\0', 'latin1')], ['with two bytes a letter', Buffer.from('\0q8y\0 quillfeather', 'utf16le')], ['packed', zlib.gzipSync('by q8y\nand quillfeather')]]) both(`marked words ${n}`, { 'a.bin': c, ...listed('a.bin') }, 0);
+  both('one without the mark beside them', { 'a.bin': Buffer.from('\0q8y\0Q7x\0'), ...listed('a.bin') }, 1, 'line 4 of the list');
+  want('a mark without a word', spawnSync('node', [guard, '--need-words'], { cwd: r.dir, env: { ...r.env, ORC_BLOOD_PRIVATE_WORDS: 'zorgblatt\nonly in texts: ' }, encoding: 'utf8' }), 2, 'line 2 of the list');
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);
 process.exit(bad ? 1 : 0);

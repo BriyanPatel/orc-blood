@@ -11,6 +11,8 @@
 // It is never in the repo, and a finding says only which line of it was met.
 // A WORD UNDER FIVE LETTERS IS FOUND ONLY AS IT IS WRITTEN THERE, and only standing alone, or half the code would be a find.
 // So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
+// `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
+// packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
 // It can't see what is drawn in a picture, spoken in a sound, encrypted, or written in base64. A person or an agent looks.
 // Exit code: 0 clean, 1 something found, 2 it couldn't look.
 import { execFileSync } from 'node:child_process';
@@ -67,13 +69,18 @@ const list = same(process.env.ORC_BLOOD_PRIVATE_WORDS || (fs.existsSync(home) ? 
 // Between the parts of a phrase may be a space, a hyphen, an underscore, a dot, a slash or nothing. Capitals don't
 // matter, except in a word under five letters: that one has to stand alone and be written the same.
 const GAP = '[\\s_./\\\\-]{0,4}';
-const words = list.split(/\r?\n/).map((w, i) => [i + 1, w.trim()]).filter(([, w]) => w && !w.startsWith('#')).map(([n, w]) => {
+const MARK = /^only in texts?\s*:\s*/i, marked = new Set();
+const words = list.split(/\r?\n/).map((w, i) => [i + 1, w.trim()]).filter(([, w]) => w && !w.startsWith('#')).map(([n, given]) => {
+  const w = given.replace(MARK, '');
+  if (w !== given) marked.add(n);
+  if (!w) stop(`line ${n} of the list of private words has a mark and no word behind it`);
   const parts = w.split(/[\s_-]+/).filter(Boolean).map((p) => p.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join(GAP);
   if (w.length >= 5) return [n, new RegExp(parts, 'giu')];
   // Between other bytes a short one counts where a program keeps its texts: between zeros or line ends, or behind its own length.
   const long = `\\x${Buffer.byteLength(w).toString(16).padStart(2, '0')}`;
   return [n, new RegExp(`(?<![\\p{L}\\p{N}])${parts}(?![\\p{L}\\p{N}])`, 'gu'), new RegExp(`(?<=^|[\\0\\t\\n\\r])${parts}(?=$|[\\0\\t\\n\\r])|(?<=${long})${parts}(?![\\p{L}\\p{N}])`, 'gu')];
 });
+const everywhere = words.filter(([n]) => !marked.has(n));
 if (!words.length) {
   if (has('--need-words')) stop('no list of private words. Put it into ~/.config/orc-blood/private-words.txt, one word or phrase a line, or into ORC_BLOOD_PRIVATE_WORDS. One under five letters is found only as it is written: list zorb, Zorb and ZORB.');
   notChecked.push('private words (there is no list here)');
@@ -96,25 +103,25 @@ const asShown = (s) => s.replace(/&(?:#0*([1-9]\d{0,6});?|#x0*([1-9a-f][0-9a-f]{
   const n = ten ? Number(ten) : sixteen ? parseInt(sixteen, 16) : 0;
   return name ? NAMED[name.toLowerCase()] ?? all : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
 });
-function look(where, given, isText = true, allowed = []) {
+function look(where, given, isText = true, allowed = [], list = words) {
   const shown = same(asShown(given));
-  lookOnce(where, given, isText, allowed);
+  lookOnce(where, given, isText, allowed, list);
   // All of it once more. What was told already is told once; leaving anything out here would leave a way through.
-  if (shown !== same(given)) lookOnce(where, shown, isText, allowed);
+  if (shown !== same(given)) lookOnce(where, shown, isText, allowed, list);
 }
-function lookOnce(where, given, isText, allowed) {
+function lookOnce(where, given, isText, allowed, list) {
   const text = same(given), place = (i) => (isText ? `${where}:${text.slice(0, i).split('\n').length}` : where);
   for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !(what === MAIL && allowed.includes(m[0]))) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
-  for (const [n, re] of words) for (const m of text.matchAll(re)) { say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
+  for (const [n, re] of list) for (const m of text.matchAll(re)) { say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
 }
 // Readable pieces only: between them random bytes would look like short words.
 const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join('\n');
 const word = (where, n) => say(where, `private word, line ${n} of the list`, 'Say it another way');
 function lookAmong(where, s) {
-  look(where, pieces(s), false);
+  look(where, pieces(s), false, [], everywhere);
   // Besides: a phrase over several short lines, and a short word with nothing readable around it.
   const lines = same((s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} \t\n\r]{4,}/gu) ?? []).join('\0')), whole = same(s);
-  for (const [n, re, alone] of words) if (lines.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n);
+  for (const [n, re, alone] of everywhere) if (lines.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n);
 }
 function lookText(where, bytes, allowed) {
   look(where, bytes.toString('utf8'), true, allowed);
@@ -128,7 +135,7 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where) {
     const s = bytes.toString('utf8');
     lookAmong(where, s);
     // One byte a letter. Only the longer words: whatever has only English letters was found above, and here noise is full of letters.
-    if (s.includes('\ufffd')) { const old = same(pieces(bytes.toString('latin1'))); for (const [n, re, alone] of words) if (!alone && old.search(re) >= 0) word(where, n); }
+    if (s.includes('\ufffd')) { const old = same(pieces(bytes.toString('latin1'))); for (const [n, re, alone] of everywhere) if (!alone && old.search(re) >= 0) word(where, n); }
     // Two bytes a letter, either half first, beginning at an even or an odd place.
     for (const from of [0, 1]) {
       const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1)));
