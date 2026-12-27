@@ -10,6 +10,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import zlib from 'node:zlib';
 import { bringsLibrary } from '../lib/browser.mjs';
+import { inLine } from '../lib/line.mjs';
 import { PARTS, bloodEnv, fetchPart, installs, judgeLlvm, pins, wrongWith } from '../lib/tools.mjs';
 import { unzip } from '../lib/unzip.mjs';
 
@@ -100,6 +101,20 @@ let base;
 before(async () => { await new Promise((r) => { server.listen(0, '127.0.0.1', r); }); base = `http://127.0.0.1:${server.address().port}`; });
 after(() => { server.close(); server.closeAllConnections(); });
 const quiet = () => {};
+
+test('a folder that may not be written to: said in plain words, and nothing is orc\'s fault', { skip: process.getuid?.() === 0 }, async () => {
+  const at = temp(), locked = path.join(at, 'locked');
+  fs.mkdirSync(locked, { mode: 0o555 });
+  for (const home of [locked, path.join(locked, 'below')]) {
+    const r = spawnSync(process.execPath, [ORC, 'doctor', '--install', '--json'], { encoding: 'utf8', env: { ...process.env, ORC_HOME: home } }), [p] = JSON.parse(r.stdout).problems;
+    assert.equal(r.status, 2);
+    assert.match(p.what, /orc may not write into .*locked.* \(EACCES\)/);
+    assert.match(p.fix, /sandbox.*ORC_HOME/);
+    assert.equal(r.stderr, '');
+  }
+  // Every command that builds or draws goes through the line, orc model and orc doctor in a folder of orc's own.
+  await assert.rejects(inLine(locked, 'a test', () => assert.fail('it must not begin')), (e) => e.name === 'Stopped' && /may not write into/.test(e.message));
+});
 
 test('fetching: what comes whole is there, and what doesn\'t leaves nothing behind and says why', async () => {
   const at = temp(), to = path.join(at, 'tool');

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { inLine } from './line.mjs';
-import { stopped } from './say.mjs';
+import { mayWrite, stopped } from './say.mjs';
 import { unzip } from './unzip.mjs';
 
 export const BLOOD = '0.0.23';
@@ -123,7 +123,7 @@ export async function fetchPart(folder, part, { url, sha }, tell, patience = 600
 }
 /** Brings what is missing or damaged, side by side; with `again` everything. Gives a problem for each that didn't work. */
 export function bringAll(tell, again = false) {
-  fs.mkdirSync(HOME, { recursive: true });
+  mayWrite(HOME);
   return inLine(HOME, 'orc doctor --install', async () => {
     const parts = Object.keys(PARTS).filter((p) => again || wrong(p)), done = await Promise.allSettled(parts.map((p) => fetchPart(folderOf(p), PARTS[p], pins[p], tell)));
     return done.flatMap((r, i) => (r.status === 'fulfilled' ? [] : [{ where: parts[i], what: r.reason.message, fix: r.reason.fix ?? 'Run the same command again.' }]));
@@ -181,7 +181,7 @@ export function runBlood(args, { cwd, wasm = false } = {}) {
   if (!pins) throw stopped(`orc knows no Blood for ${systemName}`, 'Use Linux on x86-64 or a Mac with Apple silicon.', 'system');
   for (const part of wasm ? ['blood', 'llvm'] : ['blood']) { const w = wrong(part); if (w) throw stopped(`${PARTS[part].name} ${w}`, 'Run: orc doctor --install', part); }
   const env = bloodEnv({ wasm });
-  fs.mkdirSync(env.BLOOD_CACHE_DIR, { recursive: true });
+  mayWrite(env.BLOOD_CACHE_DIR);
   return new Promise((done, fail) => {
     const child = spawn(programOf('blood'), args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     const parts = { out: [], err: [] };

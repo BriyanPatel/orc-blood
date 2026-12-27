@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { wholeGame } from './aside.mjs';
-import { tell } from './say.mjs';
+import { mayWrite, tell } from './say.mjs';
 
 const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 /** Whether the process that wrote this still lives. An empty or broken file is nobody's. */
@@ -32,7 +32,7 @@ const clear = (file) => {
  *  hands over is called at the first Ctrl+C or kill instead of the end, to save what is there. The second one ends at once. */
 export async function inLine(folder, name, work) {
   const line = path.join(folder, '.orc/line'), works = path.join(line, 'works');
-  fs.mkdirSync(line, { recursive: true });
+  mayWrite(line);
   const tickets = () => fs.readdirSync(line).filter((f) => /^\d+$/.test(f)).sort((a, b) => a - b);
   let mine, me;
   do { mine = String(Number(tickets().at(-1) ?? 0) + 1); me = `${process.pid} ${mine} ${name}`; } while (!claim(path.join(line, mine), me));

@@ -17,6 +17,15 @@ export class Stopped extends Error {
 }
 export const stopped = (what, fix, where) => new Stopped(what, fix, where);
 
+/** Makes a folder and looks whether something can be written there, by writing: a sandbox often says yes and then refuses.
+ *  An agent mostly works in one that lets it write only into the game's folder, and orc has a folder of its own elsewhere. */
+export function mayWrite(folder) {
+  const probe = path.join(folder, `.try-${process.pid}-${Math.random().toString(36).slice(2)}`);
+  try { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(probe, ''); fs.unlinkSync(probe); } catch (e) {
+    if (['ENOSPC', 'EDQUOT'].includes(e.code)) throw stopped(`there is no room on the disk for what orc writes into ${folder} (${e.code})`, 'Make room and run the same command again.', 'the disk');
+    throw stopped(`orc may not write into ${folder} (${e.code})`, 'If an agent runs this in a sandbox, let it run orc outside of it. The folder for orc\'s tools can also be another one, if it stays there: name it in ORC_HOME, the same one every time.', 'a closed folder');
+  }
+}
 export const quoted = (f) => (/^[\w./-]+$/.test(f) ? f : `'${f.replaceAll('\'', '\'\\\'\'')}'`);
 /** How this very command is called on this computer, for a line that somebody copies. */
 export function me(env = process.env) {
