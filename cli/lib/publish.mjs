@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { Game } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { judge } from './check.mjs';
@@ -48,7 +49,11 @@ function writeFolder(game, to, bytes, about) {
   const assets = filesIn(path.join(game, 'assets'));
   for (const f of assets) put(`assets/${f}`, fs.readFileSync(path.join(game, 'assets', f)));
 
-  const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } }, credits = read(path.join(game, 'CREDITS.md')), engine = (f) => read(path.join(game, 'engine', f)) ?? read(path.join(CLI, '..', f)), blood = (f) => read(path.join(folderOf('blood'), f)), parts = [];
+  const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } }, credits = read(path.join(game, 'CREDITS.md')), engine = (f) => {
+    // The page comes from this orc and the packages from the game's own copy: where the two differ, both count.
+    const [ours, theirs] = [read(path.join(CLI, '..', f)), read(path.join(game, 'engine', f))];
+    return ours && theirs && ours !== theirs ? `${ours}\n\n--- As it came with the game's copy of the engine ---\n\n${theirs}` : ours ?? theirs;
+  }, blood = (f) => read(path.join(folderOf('blood'), f)), parts = [];
   if (credits) parts.push([`${about.name}: who made it`, credits]);
   else hints.push({ where: 'CREDITS.md', what: `nobody says who made the game${assets.length ? ` and its ${assets.length} files in assets/` : ''}`, fix: 'Write it into CREDITS.md in the game\'s folder, with the licence of everything that is by others. It comes first on the page of licences.' });
   const own = [['The engine, ORC BLOOD: MIT or Apache 2.0, as you like. MIT', engine('LICENSE-MIT')], ['The engine: Apache 2.0', engine('LICENSE-APACHE')], ['What the engine has from others', engine('THIRD-PARTY-NOTICES.md')], [`Blood ${BLOOD}, the language, whose library is in the game: MIT`, blood('LICENSE')], ['What Blood has from others', blood('THIRD-PARTY-NOTICES.md')], ['Unicode\'s tables, in Blood\'s library', blood('UNICODE-LICENSE.txt')]];
@@ -60,14 +65,35 @@ function writeFolder(game, to, bytes, about) {
   return hints;
 }
 
-/** Nothing of this computer goes along: folders of whoever made it, and the user's name in them. */
-function privacy(folder) {
-  const problems = [], home = os.homedir(), marks = [home, ...(home.length > 6 ? [home.replaceAll('/', '\\')] : [])], any = /(?:\/home\/|\/Users\/|[A-Za-z]:\\Users\\)[A-Za-z0-9._-]+/;
-  for (const f of filesIn(folder)) {
-    const text = fs.readFileSync(path.join(folder, f), 'latin1');
-    if (marks.some((m) => text.includes(m)) || any.test(text)) problems.push({ where: f, what: 'the name of a folder on somebody\'s computer stands in it', fix: 'Everybody who plays could read it. Take it out of the game, or export the file anew without it.' });
+const PRIVATE = [
+  ['the name of a folder on somebody\'s computer', /(?<![\w.-])(?:\/home|\/users|[a-z]:[\\/]{1,2}users)[\\/]{1,2}[\w.-]{2,}/i],
+  ['a private key', /-----BEGIN [A-Z ]{0,40}PRIVATE KEY/],
+  ['a key to some service', /gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}|npm_[A-Za-z0-9]{36}|xox[abeoprs]-[A-Za-z0-9-]{10}|AIza[A-Za-z0-9_-]{30}|(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20}/],
+];
+const MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/i;
+/** What can be read in a file: its bytes as text, letters of two bytes, and the packed words inside a PNG. */
+function readable(b) {
+  const out = [b.toString('latin1'), b.toString('utf16le'), b.subarray(1).toString('utf16le')], open = (x) => { try { return zlib.inflateSync(x, { maxOutputLength: 1 << 24 }).toString('latin1'); } catch { return ''; } };
+  if (b.length > 8 && b.readUInt32BE(0) === 0x89504e47) for (let at = 8; at + 12 <= b.length;) {
+    const long = b.readUInt32BE(at), kind = b.toString('latin1', at + 4, at + 8), data = b.subarray(at + 8, at + 8 + long), zero = data.indexOf(0);
+    if (kind === 'zTXt') out.push(open(data.subarray(zero + 2)));
+    if (kind === 'iTXt' && data[zero + 1] === 1) out.push(open(data.subarray(data.indexOf(0, data.indexOf(0, zero + 3) + 1) + 1)));
+    if (kind === 'IEND') break;
+    at += 12 + long;
   }
-  return problems;
+  if (b[0] === 0x1f && b[1] === 0x8b) try { out.push(zlib.gunzipSync(b, { maxOutputLength: 1 << 26 }).toString('latin1')); } catch { /* it only looks packed */ }
+  return out;
+}
+/** Nothing of this computer goes along: folders of whoever made it, keys. It says where, and never repeats what. */
+function privacy(folder) {
+  const problems = [], hints = [], home = os.homedir();
+  for (const f of filesIn(folder)) {
+    const texts = readable(fs.readFileSync(path.join(folder, f)));
+    for (const [what, re] of PRIVATE) if (texts.some((t) => re.test(t) || (re === PRIVATE[0][1] && home.length > 4 && t.includes(home)))) problems.push({ where: f, what: `${what} stands in it`, fix: 'Everybody who plays could read it. Take it out of the game, or export the file anew without it.' });
+    // On the page of licences addresses belong to the notices.
+    if (f !== 'licences.html' && MAIL.test(texts[0]) && !/\.(png|jpe?g|glb|wasm|ttf|woff2?)$/i.test(f)) hints.push({ where: f, what: 'there is a mail address in it', fix: 'Everybody who plays can read it. Take it out.' });
+  }
+  return { problems, hints };
 }
 
 /** Puts the new files in place and takes away those that orc wrote the last time and that are gone now. What somebody else
@@ -87,16 +113,21 @@ export async function publish(argv) {
   const { named, plain } = options(argv, { out: true });
   if (plain.length) throw stopped(`publish takes no "${plain[0]}"`, 'Another folder: orc publish --out FOLDER');
   const game = findGame(), to = path.resolve(named.out ?? path.join(game, 'publish')), stage = path.join(game, '.orc/publish'), record = path.join(game, '.orc/published.json');
+  const inside = path.relative(game, to).split(path.sep), name = named.out ?? 'publish/', another = 'Name another one with --out, or leave --out away.';
+  if (inside.every((p) => p === '..' || p === '')) throw stopped(`${name} is the game's own folder, or one around it`, another);
+  if (inside[0] !== '..' && !path.isAbsolute(inside[0]) && (inside[0].startsWith('.') || ['game', 'engine', 'assets', 'plays'].includes(inside[0].toLowerCase()))) throw stopped(`${name} is a part of the game itself`, another);
+  const there = fs.lstatSync(to, { throwIfNoEntry: false });
+  if (there?.isSymbolicLink()) throw stopped(`${name} is a link to somewhere else`, 'Name the folder itself.');
   // Only a folder of our own is written into.
-  if (fs.existsSync(to) && (!fs.statSync(to).isDirectory() || (fs.readdirSync(to).length && !['index.html', 'game.wasm', 'licences.html'].every((f) => fs.existsSync(path.join(to, f)))))) throw stopped(`${named.out ?? 'publish/'} is there and holds something else`, 'Name another folder with --out, or clear it yourself.');
-  if (`${game}${path.sep}`.startsWith(`${to}${path.sep}`)) throw stopped('that is the game\'s own folder', 'Name another one with --out.');
+  if (there && (!there.isDirectory() || (fs.readdirSync(to).length && !['index.html', 'game.wasm', 'licences.html'].every((f) => fs.existsSync(path.join(to, f)))))) throw stopped(`${name} is there and holds something else`, 'Name another folder with --out, or clear it yourself.');
   return inLine(game, 'orc publish', async () => {
     const { answer, made } = await judge(game, false);
     if (answer.verdict !== 'pass') return { ...answer, lines: [...answer.lines, 'Nothing was published: first the game has to be without a fault.'] };
     const { about } = new Game(made.module);
     fs.rmSync(stage, { recursive: true, force: true });
     const hints = writeFolder(game, stage, made.bytes, about), files = filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size })), total = files.reduce((n, f) => n + f.bytes, 0);
-    const problems = privacy(stage);
+    const own = privacy(stage), { problems } = own;
+    hints.push(...own.hints);
     for (const f of files) if (f.bytes > 25e6) hints.push({ where: f.file, what: `it is ${MB(f.bytes)}`, fix: 'Some hosts take no file over 25 MB. Make it smaller, or ask your host.' });
     if (total > 30e6) hints.push({ where: 'the folder', what: `it is ${MB(total)}`, fix: 'Whoever plays has to wait for it. Smaller pictures and models help most.' });
     const seen = problems.length ? null : await visit(stage, about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8));

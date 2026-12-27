@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { launch } from './browser.mjs';
 import { filesIn } from './project.mjs';
+import { stopped } from './say.mjs';
 import { Stage } from './stage.mjs';
 
 // What every web host knows. It doesn't know .wasm, .glb and the like, and the page has to live with that.
@@ -25,16 +26,18 @@ export async function visit(folder, keys = []) {
     answer.writeHead(200, { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream' });
     answer.end(body);
   });
-  let browser = null, late = null;
+  const desk = Object.assign(new Stage(), { serves: false }), blocked = (e) => stopped(`the finished page can't be opened on this computer: ${(e.code ?? e.message).split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the visit');
+  let late = null;
   try {
-    browser = await launch();
-    await new Promise((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', done); });
-    const home = `http://127.0.0.1:${server.address().port}`, page = await browser.newPage({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 1 });
+    const browser = desk.browser = await launch();
+    desk.server = server;
+    await new Promise((done, fail) => { server.once('error', (e) => fail(blocked(e))); server.listen(0, '127.0.0.1', done); });
+    const home = `http://127.0.0.1:${server.address().port}`, page = desk.page = await browser.newPage({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 1 });
     page.on('request', (r) => { if (!/^(data|blob):/.test(r.url()) && !r.url().startsWith(home)) wrong('the page', `it asks another place: ${new URL(r.url()).host}`, 'Bring what it needs into the folder. A game must work without anybody else\'s server, and tell nobody who plays.'); });
     page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) wrong('the page', m.text().split('\n')[0], 'Look at it with: orc see'); });
     page.on('pageerror', (e) => wrong('the page', e.message, 'Look at it with: orc see'));
-    const began = performance.now(), desk = Object.assign(new Stage(), { browser, server, page, serves: false }), play = async () => {
-      await page.goto(home + PLACE);
+    const began = performance.now(), play = async () => {
+      await page.goto(home + PLACE).catch((e) => { throw blocked(e); });
       const stopped = () => page.evaluate(() => { const s = document.querySelector('#stop'); return s.hidden ? null : s.innerText; });
       for (;;) {
         const why = await stopped();
@@ -56,8 +59,6 @@ export async function visit(folder, keys = []) {
     return { problems, seconds, asked: [...asked].sort(), bytes };
   } finally {
     clearTimeout(late);
-    server.close();
-    server.closeAllConnections();
-    await Promise.race([browser?.close().catch(() => {}), wait(5000)]);
+    await desk.close();
   }
 }

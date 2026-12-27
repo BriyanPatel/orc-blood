@@ -10,7 +10,7 @@ const params = new URLSearchParams(location.search), tool = params.has('tool');
 const problems = [];
 let running = true, workers = [];
 
-function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) problems.push(p); }
+function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
 /** Ends the game with a sentence for whoever plays. */
 function stop(title, text) {
   if (!running) return;
