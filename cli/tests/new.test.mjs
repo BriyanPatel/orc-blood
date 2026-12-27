@@ -20,6 +20,10 @@ put('starters/tiny/game/package.blood', 'Package { name: "game", caps: [], deps:
 put('packages/fetches/package.blood', 'Package { name: "fetches", deps: [Dep { name: "image", source: .Blood, caps: [] }] }');
 put('package.lock', 'Lock { }');
 put('starters/more/game/package.blood', 'Package { name: "game", caps: [], deps: [Dep { name: "fetches" }] }');
+put('workspace.blood', 'Workspace { members: ["packages/*", "kit", "beside", "gone/*"] }');
+put('beside/package.blood', 'Package { name: "beside" }');
+put('starters/wide/game/package.blood', 'Package { name: "game", caps: [], deps: [Dep { name: "beside" }] }');
+put('starters/tiny/CREDITS.md', '# Credits\n\nTiny was made by the engine\'s people. MIT.\n');
 put('starters/tiny/plays/win.play', 'expect state = won');
 put('starters/lost/game/package.blood', 'Package { name: "game", deps: [Dep { name: "gone" }] }');
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'cli/CONTRACT.md', 'docs/first-page.md']) put(f, 'text');
@@ -33,11 +37,23 @@ test('a new game has the starter, the packages it needs and theirs, sums and AGE
   assert.equal(code, 0, JSON.stringify(json));
   assert.deepEqual(json.engine, ['kit', 'plain']);
   const all = fs.readdirSync(path.join(at, 'my-game'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(path.join(at, 'my-game'), path.join(e.parentPath, e.name))).sort();
-  assert.deepEqual(all, ['.gitignore', 'AGENTS.md', 'engine/LICENSE-APACHE', 'engine/LICENSE-MIT', 'engine/THIRD-PARTY-NOTICES.md', 'engine/cli/CONTRACT.md', 'engine/docs/blood.md', 'engine/docs/first-page.md', 'engine/kit/README.md', 'engine/kit/example/game/package.blood', 'engine/kit/package.blood', 'engine/kit/vec.blood', 'engine/plain/a.wgsl', 'engine/plain/package.blood', 'engine/sums.json', 'game/package.blood', 'plays/win.play', 'workspace.blood']);
+  assert.deepEqual(all, ['.gitignore', 'AGENTS.md', 'CREDITS.md', 'engine/LICENSE-APACHE', 'engine/LICENSE-MIT', 'engine/THIRD-PARTY-NOTICES.md', 'engine/cli/CONTRACT.md', 'engine/docs/blood.md', 'engine/docs/first-page.md', 'engine/kit/README.md', 'engine/kit/example/game/package.blood', 'engine/kit/package.blood', 'engine/kit/vec.blood', 'engine/plain/a.wgsl', 'engine/plain/package.blood', 'engine/sums.json', 'game/package.blood', 'plays/win.play', 'workspace.blood']);
   assert.match(read('workspace.blood'), /members: \["game", "engine\/kit", "engine\/plain"\]/);
   assert.match(read('AGENTS.md'), /^# my-game: for agents/);
   assert.equal(Object.keys(JSON.parse(read('engine/sums.json')).files).length, 12)
   assert.equal(read('engine/kit/README.md').trim(), '# Kit\n\nSee `engine/plain`.');
+});
+
+test('credits: whose the starter is stays, whose the game is nobody guesses', () => {
+  const mine = fs.readFileSync(path.join(at, 'my-game/CREDITS.md'), 'utf8');
+  assert.match(mine, /^# Credits of my-game\n/);
+  assert.match(mine, /Nobody has written it here yet/);
+  assert.match(mine, /The starter `tiny` of the ORC BLOOD engine\. Tiny was made by the engine's people\. MIT\./);
+  assert.ok(!mine.includes(os.userInfo().username));
+});
+
+test('a package in a folder of its own is found by the workspace', () => {
+  assert.deepEqual(orc('widest', '--from', 'wide').json.engine, ['beside']);
 });
 
 test('a package that uses a fetched one brings the lock along, and only then', () => {
@@ -72,7 +88,7 @@ test('a path is taken as it is said, an odd name and a link are not, and nothing
 test('five at once make one game, whole', async () => {
   const codes = await Promise.all(Array.from({ length: 5 }, () => new Promise((done) => { spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'same', '--from', 'tiny'], { cwd: at, stdio: 'ignore', env: { ...process.env, ORC_REPO: repo } }).on('close', done); })));
   assert.deepEqual(codes.sort(), [0, 2, 2, 2, 2]);
-  assert.deepEqual(fs.readdirSync(path.join(at, 'same')).sort(), ['.gitignore', 'AGENTS.md', 'engine', 'game', 'plays', 'workspace.blood']);
+  assert.deepEqual(fs.readdirSync(path.join(at, 'same')).sort(), ['.gitignore', 'AGENTS.md', 'CREDITS.md', 'engine', 'game', 'plays', 'workspace.blood']);
   assert.ok(!fs.readdirSync(at).some((f) => f.startsWith('.same')));
 });
 

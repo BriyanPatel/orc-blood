@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
+import { NOBODY } from '../lib/new.mjs';
 import { folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
 import { game, says } from './kit.mjs';
@@ -34,10 +35,13 @@ test('a game without a fault: the folder, its licences, and what others put ther
     assert.ok(json.firstVisit.files.includes('game.wasm') && !json.firstVisit.files.includes('licences.html'));
 
     fs.writeFileSync(g.file('publish/CNAME'), 'example.com');
+    assert.ok(!(json.hints ?? []).some((h) => h.where === 'CREDITS.md'));
+    fs.writeFileSync(g.file('CREDITS.md'), NOBODY);
     fs.rmSync(g.file('assets/extra.txt'));
     const again = await g.orc('publish', '--json');
     assert.equal(again.code, 0, JSON.stringify(again.json.problems));
     assert.deepEqual(again.json.leftAlone, ['CNAME']);
+    assert.ok(says({ problems: again.json.hints }, /CREDITS\.md/, /doesn't say yet who made/));
     assert.ok(!files(g).includes('assets/extra.txt'), 'what the game has no more is gone');
     assert.ok(files(g).includes('CNAME'));
 

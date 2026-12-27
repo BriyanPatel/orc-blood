@@ -8,6 +8,7 @@ import { Game } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { judge } from './check.mjs';
 import { inLine } from './line.mjs';
+import { NOBODY } from './new.mjs';
 import { filesIn, findGame, short } from './project.mjs';
 import { options, stopped } from './say.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
@@ -56,7 +57,8 @@ function writeFolder(game, to, bytes, about) {
     return ours && theirs && ours !== theirs ? `${ours}\n\n--- As it came with the game's copy of the engine ---\n\n${theirs}` : ours ?? theirs;
   }, blood = (f) => read(path.join(folderOf('blood'), f)), parts = [];
   if (credits) parts.push([`${about.name}: who made it`, credits]);
-  else hints.push({ where: 'CREDITS.md', what: `nobody says who made the game${assets.length ? ` and its ${assets.length} files in assets/` : ''}`, fix: 'Write it into CREDITS.md in the game\'s folder, with the licence of everything that is by others. It comes first on the page of licences.' });
+  if (credits?.includes(NOBODY)) hints.push({ where: 'CREDITS.md', what: 'it doesn\'t say yet who made the game', fix: 'Write the name you want to be known by, or that you want none, and name every file in assets/ that is by others.' });
+  if (!credits) hints.push({ where: 'CREDITS.md', what: `nobody says who made the game${assets.length ? ` and its ${assets.length} files in assets/` : ''}`, fix: 'Write it into CREDITS.md in the game\'s folder, with the licence of everything that is by others. It comes first on the page of licences.' });
   const own = [['The engine, ORC BLOOD: MIT or Apache 2.0, as you like. MIT', engine('LICENSE-MIT')], ['The engine: Apache 2.0', engine('LICENSE-APACHE')], ['What the engine has from others', engine('THIRD-PARTY-NOTICES.md')], [`Blood ${BLOOD}, the language, whose library is in the game: MIT`, blood('LICENSE')], ['What Blood has from others', blood('THIRD-PARTY-NOTICES.md')], ['Unicode\'s tables, in Blood\'s library', blood('UNICODE-LICENSE.txt')]];
   for (const [title, text] of own) { if (!text) throw stopped(`the licence for "${title}" is not to be found`, 'Bring engine/ back from Git, or run: orc doctor --install --again'); parts.push([title, text]); }
   // Packages that Blood fetched. Its own are in its repository and under its licence, above.

@@ -26,7 +26,9 @@ function packages() {
     if (fs.existsSync(own)) { const name = /name:\s*"([^"]+)"/.exec(bare(fs.readFileSync(own, 'utf8')))?.[1]; if (name) out.set(name, folder); }
     for (const e of fs.readdirSync(folder, { withFileTypes: true })) if (e.isDirectory() && !e.name.startsWith('.')) walk(path.join(folder, e.name), deep + 1);
   };
-  for (const top of ['packages', 'kit']) walk(path.join(REPO, top), 0);
+  // Every folder in which the engine's workspace has packages.
+  const list = path.join(REPO, 'workspace.blood'), members = fs.existsSync(list) ? [...bare(fs.readFileSync(list, 'utf8')).matchAll(/"([\w-]+)(?:\/[^"]*)?"/g)].map((m) => m[1]).filter((d) => fs.existsSync(path.join(REPO, d))) : [];
+  for (const top of new Set(['packages', 'kit', ...members])) walk(path.join(REPO, top), 0);
   return out;
 }
 const needs = (folder) => [...bare(fs.readFileSync(path.join(folder, 'package.blood'), 'utf8')).matchAll(/Dep\s*\{([^}]*)\}/g)].filter((m) => !/source:/.test(m[1])).map((m) => /name:\s*"([^"]+)"/.exec(m[1])?.[1]).filter(Boolean);
@@ -39,6 +41,9 @@ const own = (folder) => {
 /** The docs of the engine name places in its own repository. In a game the same things lie in engine/. */
 const forGames = (text) => text.replace(/\n## Checks\n[\s\S]*?(?=\n## |$)/, '\n').replace(/ — run `node docs\/check-snippets\.mjs`[^.\n]*/, '').replaceAll('`kit/plain`', '`engine/plain`').replaceAll('`cli/CONTRACT.md`', '`engine/cli/CONTRACT.md`');
 const FORBIDDEN = 'Use letters, digits, - and _.';
+
+/** Stands in a new game's CREDITS.md until somebody writes who made it. `orc publish` looks for it. */
+export const NOBODY = 'Nobody has written it here yet. Write the name you want to be known by; everybody who plays can read it.';
 
 /** Puts a game together in `stage`: what lies in `from`, the engine's packages it needs, and what an agent reads. */
 export function assemble(from, stage, name) {
@@ -71,6 +76,9 @@ export function assemble(from, stage, name) {
   const fetches = [path.join(from, 'game'), ...engine.values()].some((f) => /source:/.test(bare(fs.readFileSync(path.join(f, 'package.blood'), 'utf8'))));
   if (fetches) write('package.lock', read('package.lock'));
   write('AGENTS.md', read('docs/AGENTS.template.md').replace(/^# AGENTS\.md$/m, `# ${name}: for agents`));
+  // The game is somebody's own from now on, and orc doesn't guess whose. What the starter brings stays named.
+  const credits = path.join(from, 'CREDITS.md'), began = fs.existsSync(credits) ? fs.readFileSync(credits, 'utf8').replace(/^#.*\n+/, '').trim() : 'A starter of the ORC BLOOD engine.';
+  write('CREDITS.md', `# Credits of ${name}\n\n## Who made this game\n${NOBODY}\n\n## What is by others\nNothing yet. For each file in \`assets/\` that somebody else made: the file, who made it, where it is from, and its licence.\n\n## What it began from\nThe starter \`${path.basename(from)}\` of the ORC BLOOD engine. ${began}\n`);
   write('.gitignore', '/.orc/\n/publish/\n.blood/\n');
   return { names, commit };
 }
