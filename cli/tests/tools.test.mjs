@@ -108,8 +108,11 @@ test('fetching: what comes whole is there, and what doesn\'t leaves nothing behi
     assert.deepEqual(fs.readdirSync(at), [], name);
   }
   await assert.rejects(fetchPart(to, PART, { url: 'http://127.0.0.1:1/x.tar.gz', sha }, quiet, 300), /can't be reached/);
-  await fetchPart(to, PART, { url: `${base}/fine.tar.gz`, sha }, quiet);
+  const told = [];
+  await fetchPart(to, PART, { url: `${base}/fine.tar.gz`, sha }, (l) => told.push(l));
   assert.equal(wrongWith(to, PART, sha), null);
+  assert.equal(told[0], 'fetching Tool 1, small');
+  assert.ok(told.length > 1 && told.slice(1).every((l) => /^ {2}Tool 1: \d+%$/.test(l)), 'four come at once, so each line says which it speaks of');
   assert.equal(spawnSync(path.join(to, 'bin/tool'), { encoding: 'utf8' }).stdout, 'works\n');
   assert.match(wrongWith(to, PART, 'other'), /another version/);
   fs.writeFileSync(path.join(to, 'more'), 'cut');

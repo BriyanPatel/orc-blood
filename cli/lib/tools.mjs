@@ -59,7 +59,7 @@ export function wrongWith(folder, { programs = [], needs = [] }, sha) {
 }
 export const wrong = (part) => wrongWith(folderOf(part), PARTS[part], pins[part].sha);
 
-async function download(url, file, sha, tell, patience) {
+async function download(url, file, sha, tell, patience, name) {
   const host = new URL(url).host, stop = new AbortController();
   let late;
   // Not a limit for the whole file: a slow line may take its time, a dead one may not.
@@ -70,13 +70,14 @@ async function download(url, file, sha, tell, patience) {
     const answer = await fetch(url, { redirect: 'follow', signal: stop.signal });
     if (!answer.ok) throw stopped(`${url} answered ${answer.status}`, 'Try again later. If it stays so, the file was taken away at its source.');
     const size = Number(answer.headers.get('content-length')) || 0;
-    let got = 0, told = 0;
+    let got = 0, told = 0, spoke = Date.now();
     await pipeline(Readable.fromWeb(answer.body), new Transform({
       transform(bytes, _, next) {
         moves();
         sum.update(bytes);
         got += bytes.length;
-        if (size && got / size >= told + 0.25) { told = Math.floor(got / size * 4) / 4; tell(`  ${host}: ${Math.round(told * 100)}%`); }
+        // Every quarter, and on a slow line twice a minute, so that nobody takes it for dead.
+        if (size && (got / size >= told + 0.25 || Date.now() - spoke > 30000)) { told = Math.floor(got / size * 4) / 4; spoke = Date.now(); tell(`  ${name}: ${Math.floor(got / size * 100)}%`); }
         next(null, bytes);
       },
     }), fs.createWriteStream(file), { signal: stop.signal });
@@ -103,7 +104,7 @@ export async function fetchPart(folder, part, { url, sha }, tell, patience = 600
   try {
     tell(`fetching ${part.name}, ${part.size}`);
     const packed = path.join(stage, 'packed'), out = path.join(stage, 'out');
-    await download(url, packed, sha, tell, patience);
+    await download(url, packed, sha, tell, patience, part.name);
     fs.mkdirSync(out);
     if (url.endsWith('.zip')) await unzip(packed, out, part.wanted).catch((e) => { throw stopped(`${part.name} can't be unpacked: ${e.message}`, 'Make room on the disk and run the same command again.'); });
     else {
