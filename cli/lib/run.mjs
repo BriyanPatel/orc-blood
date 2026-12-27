@@ -17,7 +17,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
   const done = (verdict, more) => {
     problems.push(...files.problems());
     if (!problems.length && verdict === 'void') return { steps: one?.steps ?? 0, watched, inputs, verdict, ...more, problems: [{ where: name, what: 'this play has no expect or until line, so it can\'t pass or fail', fix: 'Say in it what has to be true, for example: expect state = won. If it is only for looking, use it with orc see.' }] };
-    return { steps: one?.steps ?? 0, watched, inputs, problems, verdict: problems.length ? 'fail' : verdict, ...more };
+    return { steps: one?.steps ?? 0, watched, inputs, problems, files: [...new Set([...one?.files ?? [], ...two?.files ?? []])], verdict: problems.length ? 'fail' : verdict, ...more };
   };
   const where = () => at(player.play.orders[Math.min(player.order, player.play.orders.length - 1)]?.line);
   /** Whether both games still say the same. The second one was drawn, so this finds a picture that changes the game. */

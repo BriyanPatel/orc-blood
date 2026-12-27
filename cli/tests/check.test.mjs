@@ -72,7 +72,7 @@ test('files, unit tests and an empty picture', async () => {
     await broken(({ swap }) => swap('game/game_tests.blood', 'g.over == 1', 'g.over == 2')),
     await broken(({ swap }) => { swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', 'if g.steps >= 30 { g.put(17, [6, 1, 0, 0]) }'); }),
   ];
-  assert.ok(says(file.json, null, /assets\/Colours\.txt/), JSON.stringify(file.json.problems));
+  assert.deepEqual(file.json.problems.filter((p) => /Colours/.test(p.where)).map((p) => p.fix), ['There is assets/colours.txt. Give both the same name.'], JSON.stringify(file.json.problems));
   const linked = game();
   try {
     (await import('node:fs')).symlinkSync(linked.file('plays'), linked.file('assets/sub'));

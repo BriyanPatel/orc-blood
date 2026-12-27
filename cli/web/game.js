@@ -264,7 +264,7 @@ export class Game {
   }
   jobDone(result) { this.i.send('orc_job_done', result, this.h); }
   /** The tools' way with files and jobs: everything that is wanted is there before the next step. `read(path)` gives
-   *  bytes or null, at once or as a promise. */
+   *  bytes or null, at once or as a promise. True when there was anything to do. */
   async settle(read) {
     for (let round = 0; ; round++) {
       let busy = false;
@@ -274,7 +274,7 @@ export class Game {
         if (!this.helper || this.forgets) this.helper = new Instance(this.module);
         this.jobDone(runJob(this.helper, job));
       }
-      if (!busy) return;
+      if (!busy) return round > 0;
       if (round > 1000) throw new GameError('the game hands out work without end', 'A finished job must not lead to the same job again.');
     }
   }

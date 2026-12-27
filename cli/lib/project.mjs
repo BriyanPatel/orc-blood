@@ -102,6 +102,14 @@ export async function build(game) {
   return wrong.length ? { problems: wrong, bytes } : { module, bytes, problems: [] };
 }
 
+/** Every file a game may ask for: its name to the place where it lies. Its own are in assets/. Those whose name begins with
+ *  engine/ are the engine's pictures of surfaces, from the game's copy of the engine; on the web both lie below assets/. */
+const SURFACES = 'engine/plain/surfaces';
+export const assetsOf = (game) => new Map([
+  ...filesIn(path.join(game, 'assets')).filter((f) => !f.startsWith('engine/')).map((f) => [f, path.join(game, 'assets', f)]),
+  ...filesIn(path.join(game, SURFACES)).filter((f) => /\.(glb|png|jpe?g)$/.test(f)).map((f) => [`engine/surfaces/${f}`, path.join(game, SURFACES, f)]),
+]);
+
 /** The page of a game with its name and the size of each file that it will load: { 'game.wasm': bytes, 'assets/..': bytes }. */
 export function pageOf(page, name, sizes, more = '') {
   const html = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -109,27 +117,28 @@ export function pageOf(page, name, sizes, more = '') {
   if (out === page) throw stopped('the page has no title to write the game\'s name into', 'This is a fault of orc. Please report it.');
   return out;
 }
-export const sizesOf = (game, wasm) => ({ 'game.wasm': wasm.length, ...Object.fromEntries(filesIn(path.join(game, 'assets')).map((f) => [`assets/${f}`, fs.statSync(path.join(game, 'assets', f), { throwIfNoEntry: false })?.size ?? 0])) });
+export const sizesOf = (game, wasm) => ({ 'game.wasm': wasm.length, ...Object.fromEntries([...assetsOf(game)].map(([f, at]) => [`assets/${f}`, fs.statSync(at, { throwIfNoEntry: false })?.size ?? 0])) });
 
-/** Reads what the game asks for from assets/. Capitals count here, also on a Mac, because they do on the web. */
+/** Reads what the game asks for. Capitals count here, also on a Mac, because they do on the web. */
 export function reader(game) {
-  const names = new Set(filesIn(path.join(game, 'assets')));
+  const names = assetsOf(game);
   const missing = [];
   return {
     missing,
     names,
     read(name) {
-      if (names.has(name)) return new Uint8Array(fs.readFileSync(path.join(game, 'assets', name)));
+      if (names.has(name)) return new Uint8Array(fs.readFileSync(names.get(name)));
       if (!missing.includes(name)) missing.push(name);
       return null;
     },
     problems() {
       return missing.map((name) => {
+        if (name.startsWith('engine/')) { const all = [...names.keys()].filter((n) => n.startsWith('engine/')); return { where: `assets/${name}`, what: 'names that begin with engine/ are the engine\'s own, and it has no such file', fix: all.length ? `It has: ${all.slice(0, 12).join(', ')}${all.length > 12 ? `, and ${all.length - 12} more` : ''}.` : 'This engine brings none. Give a file of your own another name.' }; }
         // One of the folders on the way may be the link, and not the file itself.
         const parts = ['assets', ...name.split('/')], link = parts.some((_, i) => fs.lstatSync(path.join(game, ...parts.slice(0, i + 1)), { throwIfNoEntry: false })?.isSymbolicLink());
         if (link) return { where: `assets/${name}`, what: 'the game asks for this file, and it lies behind a link', fix: 'Put the file itself there. Links are not followed, because what they lead to is not a part of the game.' };
         if (name.startsWith('assets/') && names.has(name.slice(7))) return { where: name, what: 'the game asks for it as if there were a second folder assets/ in assets/', fix: `Names begin below assets/: write "${name.slice(7)}".` };
-        const near = [...names].find((n) => n.toLowerCase() === name.toLowerCase()) ?? [...names].find((n) => path.posix.basename(n) === path.posix.basename(name));
+        const near = [...names.keys()].find((n) => n.toLowerCase() === name.toLowerCase()) ?? [...names.keys()].find((n) => path.posix.basename(n) === path.posix.basename(name));
         return { where: `assets/${name}`, what: 'the game asks for this file, and it is not there', fix: near ? `There is assets/${near}. Give both the same name.` : 'Put the file there, or take its name out of the game.' };
       });
     },

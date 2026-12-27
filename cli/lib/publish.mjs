@@ -10,7 +10,7 @@ import { judge } from './check.mjs';
 import { inLine } from './line.mjs';
 import { NOBODY } from './new.mjs';
 import { oneFile, SIGN } from './onefile.mjs';
-import { filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
+import { assetsOf, filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
 import { options, stopped } from './say.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
@@ -55,8 +55,9 @@ function writeFolder(game, to, bytes, about) {
   for (const f of filesIn(web)) if (f !== 'index.html') put(f, fs.readFileSync(path.join(web, f)));
   put('index.html', named);
   put('game.wasm', bytes);
+  // All of the engine's surfaces, too: which of them a later level wants, nobody here can know, and a visitor loads only what is asked for.
+  for (const [f, at] of assetsOf(game)) put(`assets/${f}`, fs.readFileSync(at));
   const assets = filesIn(path.join(game, 'assets'));
-  for (const f of assets) put(`assets/${f}`, fs.readFileSync(path.join(game, 'assets', f)));
 
   const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } }, credits = read(path.join(game, 'CREDITS.md')), engine = (f) => {
     // The page comes from this orc and the packages from the game's own copy: where the two differ, both count.
@@ -135,7 +136,7 @@ export async function publish(argv) {
   // Only a folder of our own is written into.
   if (!one && there && (!there.isDirectory() || (fs.readdirSync(to).length && !['index.html', 'game.wasm', 'licences.html'].every((f) => fs.existsSync(path.join(to, f)))))) throw stopped(`${name} is there and holds something else`, 'Name another folder with --out, or clear it yourself.');
   return inLine(game, 'orc publish', async () => {
-    const { answer, made } = await judge(game, false);
+    const { answer, made, asked } = await judge(game, false);
     if (answer.verdict !== 'pass') return { ...answer, lines: [...answer.lines, 'Nothing was published: first the game has to be without a fault.'] };
     const { about, sounds } = new Game(made.module), whose = uncredited(game);
     if (whose.length) return { ...answer, verdict: 'fail', problems: whose, lines: [...answer.lines, 'Nothing was published: first CREDITS.md has to say whose the files in assets/ are.'] };
@@ -143,14 +144,21 @@ export async function publish(argv) {
     const hints = [...(answer.hints ?? []), ...writeFolder(game, stage, made.bytes, about)], files = filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size })), total = files.reduce((n, f) => n + f.bytes, 0);
     const own = privacy(stage), { problems } = own;
     hints.push(...own.hints);
-    const keys = about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8), more = files.some((f) => f.file.startsWith('assets/') && WHOSE.test(f.file)) ? ['whether what CREDITS.md says of the files in assets/ is true, and whether their licences allow this game'] : [];
+    const keys = about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8), more = files.some((f) => /^assets\/(?!engine\/)/.test(f.file) && WHOSE.test(f.file)) ? ['whether what CREDITS.md says of the files in assets/ is true, and whether their licences allow this game'] : [];
     if (one) {
       // What is private is looked for above, in the folder: packed into the page nobody could read it any more.
       const alone = path.join(game, '.orc/one-file'), page = path.join(alone, 'index.html'), lines = [...answer.lines];
       let bytes = 0;
+      const shown = named.out ?? short(game, to);
       try {
         if (!problems.length) {
           fs.mkdirSync(alone, { recursive: true });
+          // Here everybody loads everything. So of the engine's surfaces only those come along that the game is known to want.
+          const surfaces = files.map((f) => f.file.replace(/^assets\//, '')).filter((f) => f.startsWith('engine/'));
+          if (surfaces.some((f) => !asked.has(f))) for (const f of (await visit(stage, keys)).asked) asked.add(f.replace(/^assets\//, ''));
+          const none = surfaces.filter((f) => !asked.has(f));
+          for (const f of none) fs.rmSync(path.join(stage, 'assets', f));
+          if (none.length) hints.push({ where: shown, what: `${none.length} of the engine's surfaces are left out, because neither the first visit nor a kept play wanted them: ${none.map((f) => path.basename(f, path.extname(f))).join(', ')}`, fix: 'If a later level uses one, keep a play that gets there: orc check plays it, and then it comes along. Without it the plain pattern is shown.' });
           fs.writeFileSync(page, oneFile(stage));
           problems.push(...(await visit(alone, keys, [], 'index.html')).problems);
         }
@@ -159,7 +167,6 @@ export async function publish(argv) {
         fs.mkdirSync(path.dirname(to), { recursive: true });
         fs.copyFileSync(page, to);
       } finally { for (const f of [stage, alone]) fs.rmSync(f, { recursive: true, force: true }); }
-      const shown = named.out ?? short(game, to);
       if (bytes > 16e6) hints.push({ where: shown, what: `it is ${MB(bytes)}, and all of it has to come before the game begins`, fix: 'Smaller pictures and models help most. Or use the folder: orc publish' });
       lines.push(`${shown}: the whole game in one file, ${MB(bytes)}; opened by itself, without a web host, it showed its first picture`, 'A double click opens it. Whose work is in it stands in it, too: put #licences behind its address.', 'Nothing is online yet.');
       return { verdict: 'pass', file: shown, name: about.name, bytes, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'the page or host that will show it: some allow no scripts inside a page'], lines };

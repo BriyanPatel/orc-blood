@@ -1,0 +1,46 @@
+// The engine's own pictures of surfaces: a game asks for engine/surfaces/NAME.glb, and they lie in its copy of the engine.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { after, test } from 'node:test';
+import { game, says } from './kit.mjs';
+
+const BLOOD = 'game/game.blood', lie = ({ write }) => { for (const n of ['stone', 'sand', 'moss']) write(`engine/plain/surfaces/${n}.glb`, `the picture of ${n}`); write('engine/plain/surfaces/README.md', 'not for a game'); };
+const wants = (...names) => ({ swap }) => swap(BLOOD, 'wants: ["colours.txt"]', `wants: [${['colours.txt', ...names].map((n) => `"${n}"`).join(', ')}]`);
+/** The shape stands further to the right once a second file is there. */
+const shows = ({ swap }) => swap(BLOOD, '* between - g.eye()', '* between - g.eye() + (if g.got > 1 { 0.5 } else { 0.0 })');
+const late = ({ swap }) => swap(BLOOD, 'if g.peeks { g.x += 0.25 }', 'if g.wants.len() == 1 { g.wants.push("engine/surfaces/stone.glb") }');
+const games = [], made = (...changes) => { const g = game((c) => { for (const f of [lie, ...changes]) f(c); }); games.push(g); return g; };
+after(() => { for (const g of games) g.end(); });
+
+test('what a game asks for below engine/ comes from its copy of the engine, in the plays and on the page', async () => {
+  const { code, json } = await made(wants('engine/surfaces/stone.glb')).orc('check', '--json');
+  assert.equal(code, 0, JSON.stringify(json.problems));
+});
+
+test('a name that the engine doesn\'t have, and a folder of the game that nobody would ever read', async () => {
+  const [none, own] = await Promise.all([made(wants('engine/surfaces/ston.glb')).orc('check', '--json'), made(({ write }) => write('assets/engine/surfaces/stone.glb', 'mine')).orc('check', '--quick', '--json')]);
+  assert.equal(none.code, 1);
+  assert.match(says(none.json, /^assets\/engine\/surfaces\/ston\.glb$/, /the engine's own, and it has no such file/)?.fix ?? '', /^It has: engine\/surfaces\/moss\.glb, engine\/surfaces\/sand\.glb, engine\/surfaces\/stone\.glb\.$/, JSON.stringify(none.json.problems));
+  assert.equal(own.code, 1);
+  assert.ok(says(own.json, /^assets\/engine$/, /the engine's own/), JSON.stringify(own.json.problems));
+});
+
+test('a file that only the picture itself asks for is in that picture', async () => {
+  const [first, only, without] = [made(shows, wants('engine/surfaces/stone.glb')), made(shows, late), made(shows)], small = ['see', '--at', '10', '--size', '320x180', '--no-words', '--json'];
+  const said = await Promise.all([first, only, without].map((g) => g.orc(...small)));
+  assert.deepEqual(said.map((r) => [r.code, r.json.numbers.files]), [[0, 2], [0, 2], [0, 1]], JSON.stringify(said.map((r) => r.json.problems)));
+  const [a, b, c] = [first, only, without].map((g) => g.read('.orc/see/picture.png'));
+  assert.ok(a.equals(b), 'the same as if it had been there from the start');
+  assert.ok(!a.equals(c), 'and the file does show');
+});
+
+test('published: the folder has every surface, the one file only those that the game is known to want', async () => {
+  const g = made(wants('engine/surfaces/stone.glb')), [folder, one] = await Promise.all([g.orc('publish', '--json'), g.orc('publish', '--one-file', '--json')]);
+  assert.deepEqual([folder.code, one.code], [0, 0], JSON.stringify([folder.json.problems, one.json.problems]));
+  assert.deepEqual(folder.json.files.map((f) => f.file).filter((f) => f.startsWith('assets/')), ['assets/colours.txt', 'assets/engine/surfaces/moss.glb', 'assets/engine/surfaces/sand.glb', 'assets/engine/surfaces/stone.glb']);
+  assert.ok(folder.json.firstVisit.files.includes('assets/engine/surfaces/stone.glb') && !folder.json.firstVisit.files.includes('assets/engine/surfaces/moss.glb'));
+  assert.ok(!folder.json.hints.some((h) => /surfaces/.test(h.what)));
+  assert.deepEqual([...g.read('publish.html').toString().matchAll(/data-file="([^"]+)"/g)].map((m) => m[1]).sort(), ['assets/colours.txt', 'assets/engine/surfaces/stone.glb', 'game.wasm']);
+  assert.match(one.json.hints.find((h) => /surfaces/.test(h.what))?.what ?? '', /^2 of the engine's surfaces are left out, .*: moss, sand$/);
+  assert.ok(fs.existsSync(g.file('publish/assets/engine/surfaces/moss.glb')));
+});

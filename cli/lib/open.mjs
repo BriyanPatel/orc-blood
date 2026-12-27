@@ -8,7 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { Game } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { inLine } from './line.mjs';
-import { asProblem, build, filesIn, findGame, isGameError, pageOf, sizesOf } from './project.mjs';
+import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, sizesOf } from './project.mjs';
 import { options, print, stopped, tell } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
 
@@ -82,7 +82,7 @@ function serve(game, now, port) {
     if (name === 'orc-reload.js') return send(200, TYPES['.js'], RELOAD);
     if (name === 'game.wasm') return send(200, TYPES['.wasm'], now.wasm);
     // Only what is in these two lists: no way leads out of them.
-    const file = filesIn(web).includes(name) ? path.join(web, name) : name.startsWith('assets/') && filesIn(path.join(game, 'assets')).includes(name.slice(7)) ? path.join(game, name) : null;
+    const file = filesIn(web).includes(name) ? path.join(web, name) : name.startsWith('assets/') ? assetsOf(game).get(name.slice(7)) : null;
     if (!file) return send(404, 'text/plain', 'there is no such file');
     let body;
     try { body = fs.readFileSync(file); } catch { return send(404, 'text/plain', 'the file is just gone'); }

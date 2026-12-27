@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { CLI, launch } from './browser.mjs';
-import { filesIn } from './project.mjs';
+import { assetsOf, filesIn, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 
 export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
@@ -12,11 +12,11 @@ export const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eva
 
 /** `files`: what is asked for below assets/ and doesn't lie in the game: { name: bytes }. */
 function serve(game, wasm, files = {}) {
-  const web = path.join(CLI, 'web'), pages = new Set(fs.readdirSync(web)), assets = new Set(game ? filesIn(path.join(game, 'assets')) : []);
+  const web = path.join(CLI, 'web'), pages = new Set(fs.readdirSync(web)), assets = game ? assetsOf(game) : new Map();
   const server = http.createServer((ask, answer) => {
     let name;
     try { name = decodeURIComponent(new URL(ask.url, 'http://x').pathname).slice(1) || 'index.html'; } catch { name = ''; }
-    const body = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(path.join(game, name)) : null;
+    const body = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(assets.get(name.slice(7))) : null;
     answer.writeHead(body === null ? 404 : 200, { 'content-type': name === 'blank' ? 'text/html' : TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store' });
     answer.end(body);
   });
@@ -101,6 +101,9 @@ export class Stage {
       const key = `${p.kind} ${p.text}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      // Why a file isn't there is said in the same words as for a play, so orc check says it once.
+      const name = p.kind === 'file' && this.game ? /^assets\/(.*) didn't come$/.exec(p.text)?.[1] : null, files = name && reader(this.game);
+      if (files && !files.read(name)) { out.push({ kind: p.kind, ...files.problems()[0] }); continue; }
       const where = p.kind === 'shader' ? sourceOf(this.game, p.near) ?? `a shader, line ${p.line}` : undefined;
       out.push({ kind: p.kind, ...(where && { where }), what: `${p.text}${p.near ? `, in: ${p.near}` : ''}`, fix: p.fix ?? FIXES[p.kind] ?? 'Look at the page\'s own messages.' });
     }

@@ -54,7 +54,7 @@ const coming = {
   heard(name, bytes = 0) { this.news = performance.now(); this.got.set(name, (this.got.get(name) ?? 0) + bytes); },
   /** 0 to 1, and never back. Before the game says what it wants, everything in the folder counts. */
   part() {
-    const all = this.wanted ? ['game.wasm', ...this.wanted] : this.sizes ? Object.keys(this.sizes) : ['game.wasm'], known = (n) => this.sizes?.[n] > 0;
+    const all = this.wanted ? ['game.wasm', ...this.wanted] : this.sizes ? Object.keys(this.sizes).filter((n) => !n.startsWith('assets/engine/')) : ['game.wasm'], known = (n) => this.sizes?.[n] > 0;
     let there = 0, whole = 0;
     // One that isn't in the folder, or is empty, weighs next to nothing and takes nothing from the others.
     for (const n of all) { const size = known(n) ? this.sizes[n] : 1; whole += size; there += this.done.has(n) ? size : known(n) ? Math.min(this.got.get(n) ?? 0, size * 0.99) : 0; }
@@ -299,7 +299,9 @@ function driven({ game, host, words, module }) {
     },
     async draw() {
       const width = canvas.width = innerWidth, height = canvas.height = innerHeight;
-      const drawn = host.run(game.draw(width, height, 1));
+      // The picture itself may be the first to want a file. Then the same moment is drawn again, as it is with that file.
+      let drawn = host.run(game.draw(width, height, 1));
+      for (let i = 0; i < 8 && await settle(); i++) drawn = host.run(game.draw(width, height, 1));
       words.show(game.words(), width, height);
       await document.fonts.ready;      // a font comes only once a word uses it
       await host.done();

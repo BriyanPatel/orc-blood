@@ -75,6 +75,8 @@ export function rules(game, quick = false) {
   if (!/caps:\s*\[\s*\]/.test(manifest)) wrong('game/package.blood', 'the game may reach for files, a clock or the network, and in the browser there is nobody to answer', 'Write: caps: []');
   if (!/name:\s*"game"/.test(manifest)) wrong('game/package.blood', 'the package has another name', 'Write: name: "game". orc builds the package of that name.');
 
+  if (fs.lstatSync(path.join(game, 'assets/engine'), { throwIfNoEntry: false })) wrong('assets/engine', 'names that begin with engine/ are the engine\'s own, so nobody would ever get what lies there', 'Give the folder another name, here and in the game.');
+
   if (sums) problems.push(...hand);
   else if (!problems.some((p) => p.where === 'engine/sums.json') && fs.existsSync(path.join(game, 'engine'))) notes.push('whether engine/ was changed by hand: it has no sums.json');
   if (quick && unjudged(game)) notes.push('what the last upgrade was to check: it was ended before that was done. orc check without --quick does the same. The engine from before comes back with: orc upgrade --back');
@@ -147,7 +149,8 @@ export async function judge(game, quick) {
   if (fit?.hint) hints.unshift(fit.hint);
   if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips and joints, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
   let made = null;
-  const answer = (unchecked) => ({ made, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], lines } });
+  const asked = new Set();      // the files that a play or the first pictures wanted
+  const answer = (unchecked) => ({ made, asked, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], lines } });
   const never = ['how it looks and whether it is fun: look with orc see, and let somebody play', 'speed: everything here is drawn in software', 'other browsers than Chromium'];
   const rest = (why) => [`files, shaders, sounds, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
 
@@ -188,6 +191,7 @@ export async function judge(game, quick) {
   // The same mistake shows in every play: say it once.
   const told = new Set(problems.map((x) => `${x.where} ${x.what}`));
   ran.forEach((r, i) => {
+    for (const f of r.files ?? []) asked.add(f);
     if (r.verdict === 'void') r.problems[0].what += ', and it is one of those that passed once';
     add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
     for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
