@@ -241,3 +241,34 @@ test "a scene that is far too heavy again and again is no stutter" {
     // it goes back to such a step at most twice, and twice down each time
     assert downs <= 4
 }
+
+test "a quiet title doesn't cost the game its picture" {
+    let p = pace(2, 8)
+    // twenty seconds in which the chip nearly sleeps and seems full on the next step, though nothing is late
+    for _ in 0..1200u64 { assert !(p.step > 3) ; let _ = p.took(16.667, if p.step >= 3 { 15.0 } else { 12.0 }) }
+    // then the game wakes it
+    let pictures = 0u32
+    while p.step < 6 && pictures < 100000 { let _ = p.took(16.667, 9.0) ; pictures += 1 }
+    assert pictures < 1500
+}
+test "a stutter after such a title is over after half a minute" {
+    let p = pace(2, 8)
+    for _ in 0..1200u64 { let _ = p.took(16.667, if p.step >= 3 { 15.0 } else { 12.0 }) }
+    for _ in 0..600u64 { let _ = p.took(16.667, 9.0) }
+    // eight seconds in which every picture is held up
+    for _ in 0..150u64 { let _ = p.took(52.0, 48.0) }
+    let pictures = 0u32
+    while p.step < 5 && pictures < 100000 { let _ = p.took(16.667, 9.0) ; pictures += 1 }
+    assert pictures < 2400
+}
+test "a card that really is full is asked less and less often" {
+    let p = pace(2, 8)
+    let tries = 0u32
+    for i in 0..36000u64 {
+        let was = p.step
+        let _ = p.took(16.667, if p.step >= 3 { 15.0 } else { 12.0 })
+        if i >= 18000 && p.step > was { tries += 1 }
+    }
+    // in the last five minutes hardly at all
+    assert tries <= 2
+}
