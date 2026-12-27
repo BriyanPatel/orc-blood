@@ -291,8 +291,10 @@ pub fn Ray.first(r: Ray, solids: [Solid], most: f32) -> Option<Hit> {
     best
 }
 
-/// Whether nothing stands between two points. Either may lie on a surface; inside something one sees nothing.
+/// Whether nothing stands between two points. Either may lie on a surface; inside something one sees nothing, and from or
+/// to a place that is none neither.
 pub fn can_see(from: Vec3, to: Vec3, solids: [Solid]) -> bool {
+    if !from.is_finite() || !to.is_finite() { return false }
     let r = ray_to(from, to)
     if r.way == (Vec3 {}) {
         for s in solids { if s.nearest(from).far < -skin(from, s) { return false } }
@@ -308,7 +310,7 @@ pub fn can_see(from: Vec3, to: Vec3, solids: [Solid]) -> bool {
 ///     if kit.ray(shot.at, shot.way).first_ball(0.1, level, speed * kit.STEP) is .Some(hit) { .. }
 pub fn Ray.first_ball(r: Ray, radius: f32, solids: [Solid], most: f32) -> Option<Hit> {
     if r.way == (Vec3 {}) || !r.way.is_finite() || !r.from.is_finite() { return .None }
-    first_met(r.from, radius, r.way, most, solids, .None)
+    first_met(r.from, long(radius), r.way, most, solids, .None)
 }
 
 /// The same for the kit's own parts: `way` is one metre long, and `but` is one of the list that doesn't count.
@@ -335,6 +337,7 @@ priv const GRAZE: f32 = 0.0001
 /// So if it can't be used up on the rest of the way, there is no touch; and else going on by what is left at the speed of
 /// now gets nearer and nearer and never past the touch, however thin the solid and however long the way.
 priv fn meets(s: Solid, from: Vec3, radius: f32, way: Vec3, most: f32) -> Option<Hit> {
+    if !(most >= 0.0) { return .None }
     let far: f32 = 0.0
     let n = s.nearest(from)
     for _ in 0..32u32 {
@@ -347,6 +350,8 @@ priv fn meets(s: Solid, from: Vec3, radius: f32, way: Vec3, most: f32) -> Option
         far += gap / closing
         n = s.nearest(from.plus(way.times(far)))
     }
+    // Very far out places are so coarse that the last bit of the gap never closes. It is still a touch: nothing goes on
+    // through what it is about to meet.
     .Some(Hit { far, at: n.at, normal: n.normal })
 }
 

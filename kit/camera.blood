@@ -26,7 +26,8 @@ pub struct Camera {
 pub fn camera(from: Vec3, to: Vec3, lens: f32) -> Camera { looking(from, to.minus(from), degrees(lens)) }
 
 priv fn looking(at: Vec3, way: Vec3, lens: f32) -> Camera {
-    let ahead = way.unit_or(AHEAD)
+    // a way that is none stays none, so that the picture can tell of it
+    let ahead = if way.is_finite() { way.unit_or(AHEAD) } else { way }
     // straight up or down there is no right: take the world's
     let right = ahead.cross(UP).unit_or(RIGHT)
     Camera { at, ahead, up: right.cross(ahead), lens: lens.clamp(0.02, 3.0) }
@@ -129,7 +130,7 @@ pub fn Follow.step(mut f: Follow, target: Vec3, look_x: f32, look_y: f32, solids
     f.tilt = (f.tilt + look_y).clamp(f.lowest, f.highest)
     // it comes after softly, but always from where there is a free way to whom it follows
     let over = f.over(target, solids)
-    f.aim = moved(over, f.aim.mix(over, 1.0 / f.soft.max(1.0)), solids)
+    f.aim = moved(over, f.aim.mix(over, 1.0 / (if f.soft < 1.0 { 1.0 } else { f.soft })), solids)
     let room = f.room(solids)
     // in at once, out again softly
     f.out = if room < f.out { room } else { f.out + (room - f.out) * 0.1 }

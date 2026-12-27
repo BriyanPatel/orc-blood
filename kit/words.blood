@@ -60,7 +60,7 @@ priv fn Words.put(mut w: Words, x: f32) {
 pub fn Words.box(mut w: Words, corner: Corner, x: f32, y: f32, wide: f32, high: f32, round: f32, color: Color) {
     w.lines.push("box ")
     w.lines.push(corner_name(corner))
-    for v in [x, y, wide.max(0.0), high.max(0.0), round.max(0.0)] { w.put(v) }
+    for v in [x, y, long(wide), long(high), long(round)] { w.put(v) }
     w.lines.push(" ")
     w.lines.push(color.hex())
     w.lines.push("\n")
@@ -69,7 +69,7 @@ pub fn Words.box(mut w: Words, corner: Corner, x: f32, y: f32, wide: f32, high: 
 pub fn Words.text(mut w: Words, corner: Corner, x: f32, y: f32, size: f32, color: Color, text: str) {
     w.lines.push("text ")
     w.lines.push(corner_name(corner))
-    for v in [x, y, size.max(0.0)] { w.put(v) }
+    for v in [x, y, long(size)] { w.put(v) }
     w.lines.push(" ")
     w.lines.push(color.hex())
     w.lines.push(" ")
@@ -78,7 +78,7 @@ pub fn Words.text(mut w: Words, corner: Corner, x: f32, y: f32, size: f32, color
 }
 /// A bar that is full at 1 and empty at 0, on a dark ground. It fills from the left.
 pub fn Words.bar(mut w: Words, corner: Corner, x: f32, y: f32, wide: f32, high: f32, full: f32, color: Color) {
-    let wide = if wide < 0.0 { 0.0 } else { wide }
+    let wide = long(wide)
     if !full.is_finite() { w.odd = true }
     let k = if full.is_finite() { full.clamp(0.0, 1.0) } else { 0.0 }
     w.box(corner, x, y, wide, high, high * 0.3, rgb(0x101418).faded(0.6))

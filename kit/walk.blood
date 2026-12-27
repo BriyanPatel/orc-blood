@@ -49,7 +49,7 @@ pub fn Steer.step(mut s: Steer, want: Vec3, pressed: bool, held: bool, on_ground
     s.since_press = if pressed { 0 } else { later(s.since_press) }
     s.jumped = false
     if on_ground {
-        s.velocity.y = s.velocity.y.max(0.0)
+        s.velocity.y = long(s.velocity.y)
         s.rising = false
     }
     let grip = if on_ground { s.grip } else { s.air_grip }
@@ -57,7 +57,7 @@ pub fn Steer.step(mut s: Steer, want: Vec3, pressed: bool, held: bool, on_ground
     s.velocity = vec3(flat.x, s.velocity.y, flat.z)
     let both = s.since_press < LONG_AGO && s.since_ground < LONG_AGO
     if both && s.since_press <= s.early_steps && s.since_ground <= s.late_steps {
-        s.velocity.y = (2.0 * s.gravity * s.jump_high).max(0.0).sqrt()
+        s.velocity.y = long(2.0 * s.gravity * s.jump_high).sqrt()
         s.jumped = true
         s.rising = true
         // one jump for each press and each time on the ground
@@ -71,7 +71,8 @@ pub fn Steer.step(mut s: Steer, want: Vec3, pressed: bool, held: bool, on_ground
     }
     if s.velocity.y <= 0.0 { s.rising = false }
     let before = s.velocity.y
-    s.velocity.y = (before - s.gravity * STEP).max(-s.fall_most)
+    let falls = before - s.gravity * STEP
+    s.velocity.y = if falls < -s.fall_most { -s.fall_most } else { falls }
     // the mean of both speeds, so a jump reaches exactly as high as it says
     vec3(flat.x * STEP, (before + s.velocity.y) * 0.5 * STEP, flat.z * STEP)
 }
@@ -118,7 +119,7 @@ priv const DOWN: Vec3 = Vec3 { x: 0.0, y: -1.0, z: 0.0 }
 
 /// One step. Move the solids first, then the walker.
 pub fn Walker.step(mut w: Walker, want: Vec3, pressed: bool, held: bool, solids: [Solid]) {
-    let radius = w.radius.max(0.0)
+    let radius = long(w.radius)
     let s = Slid { middle: w.at.plus(UP.times(radius)), velocity: w.steer.velocity, ground: .None, bumped: false }
     if w.stands_on is .Some(i) {
         if i < solids.len() { glide(mut s, .None, radius, carried(w.at, w.ground, solids[i]).minus(w.at), solids, .Some(i)) }
@@ -170,8 +171,8 @@ pub struct Slid {
 /// looked at, so it passes through nothing, however thin and however fast.
 pub fn slide(middle: Vec3, radius: f32, go: Vec3, velocity: Vec3, solids: [Solid]) -> Slid {
     let s = Slid { middle, velocity, ground: .None, bumped: false }
-    free(mut s, radius.max(0.0), solids)
-    glide(mut s, .None, radius.max(0.0), go, solids, .None)
+    free(mut s, long(radius), solids)
+    glide(mut s, .None, long(radius), go, solids, .None)
     s
 }
 
