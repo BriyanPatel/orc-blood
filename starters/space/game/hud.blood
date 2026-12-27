@@ -135,7 +135,7 @@ fn result(mut w: kit.Words, g: Play) {
         say(mut w, .Left, 14.0, -2.5, 4.4, (if g.record { hue } else { kit.rgb(DIM) }), b, if g.record { "Your best time" } else { "Best ${clock(g.best)}" })
     } else {
         say(mut w, .Left, 14.0, -21.0, 5.0, hue, a, "No shields left")
-        say(mut w, .Left, 13.6, -11.5, 14.0, kit.rgb(WHITE), a, "Gate ${f.passed} of $GATES")
+        say(mut w, .Left, 13.6, -11.5, 11.6, kit.rgb(WHITE), a, "Gate ${f.passed} of $GATES")
         say(mut w, .Left, 14.0, -2.5, 4.4, kit.rgb(DIM), b, "$MEND gates in a row bring one back")
     }
     row(mut w, 5.0, "Gates", "${f.score} / $GATES", c)

@@ -240,16 +240,43 @@ fn chips(mut p: kit.Picture, g: Play, at: kit.Vec3, age: f32, count: u32, speed:
     }
 }
 
-/// The ship's end: a flash, fire that turns to smoke, and pieces that keep on burning.
+/// Plates of the hull, in its own colours. They spin away and grow dark.
+fn plates(mut p: kit.Picture, g: Play, at: kit.Vec3, age: f32, count: u32) {
+    let r = kit.dice(g.seed, "plates")
+    for k in 0..count {
+        let way = kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-0.8, 1.0), r.range_f32(-1.6, 0.25)).unit_or(kit.UP)
+        let (quick, spin, first) = (r.range_f32(0.25, 1.0), r.range_f32(2.0, 9.0), r.range_f32(0.0, std.f32.TAU))
+        let size = kit.vec3(r.range_f32(0.10, 0.42), r.range_f32(0.018, 0.045), r.range_f32(0.07, 0.26))
+        let hull = match k % 4 { 0 => 0xC43A26u32, 1 => 0xCFC8B8u32, 2 => 0x3A3F4Au32, _ => 0x8E8A86u32 }
+        // fast at first, then the smoke holds them back
+        let gone = quick * 7.5 * (1.0 - 1.0 / (1.0 + age * 1.6))
+        p.add(kit.Thing { shape: .Box, at: at.plus(way.times(gone)), size, casts: false, stuff: .Metal, metal: 0.7, rough: 0.42,
+            turn: kit.turn_about(way.cross(kit.UP).unit_or(kit.RIGHT), first + age * spin).then(kit.turn_about(kit.AHEAD, first)), color: kit.rgb(hull).mix(kit.rgb(0x15161C), (age * 0.8).min(0.55)) })
+        // some still burn, and draw a thread behind them
+        if k % 3 == 0 && age < 2.4 {
+            let was = quick * 7.5 * (1.0 - 1.0 / (1.0 + (age - 0.10).max(0.0) * 1.6))
+            p.sprite(kit.Sprite { look: .Spark, at: at.plus(way.times(gone)), tail: at.plus(way.times(was)), size: 0.07, color: kit.rgb(0xFF8A36), bright: 7.0, fade: (1.0 - age / 2.4) })
+        }
+    }
+}
+
+/// The ship's end: a flash, fire in layers that turns to smoke, and pieces that keep on burning.
 fn wreck(mut p: kit.Picture, g: Play, at: kit.Vec3, age: f32) {
     let few = g.detail == 0
-    let flash = (1.0 - age * 3.5).max(0.0)
-    if flash > 0.0 { p.sprite(kit.Sprite { at, tail: at, size: 5.0 + age * 14.0, color: kit.rgb(0xFFE2B0), bright: flash * 14.0 }) }
-    p.lamp(at, kit.rgb(0xFF9040), 26.0, (1.0 - age * 0.45).max(0.0) * 14.0)
-    p.burst(g.seed, "fire", at, age, kit.Burst { look: .Dust, count: if few { 20 } else { 46 }, color: kit.rgb(0xFF7A28), falls: 0.0, speed: 4.2, bright: 5.0, size: 1.15, life: 1.0 })
-    p.burst(g.seed, "sparks", at, age, kit.Burst { count: if few { 60 } else { 200 }, color: kit.rgb(0xFFC070), falls: 0.0, speed: 15.0, bright: 9.0, size: 0.07, life: 1.9 })
-    p.burst(g.seed, "soot", at, age, kit.Burst { look: .Smoke, count: if few { 12 } else { 34 }, color: kit.rgb(0x4A4348), falls: 0.0, speed: 3.6, bright: 1.0, size: 1.1, life: 3.4 })
-    chips(mut p, g, at, age * 0.55, if few { 14 } else { 44 }, 7.0, 0.34)
+    let flash = (1.0 - age * 4.5).max(0.0)
+    if flash > 0.0 {
+        p.sprite(kit.Sprite { at, tail: at, size: 3.0 + age * 16.0, color: kit.rgb(0xFFE2B0), bright: flash * flash * 16.0 })
+        hoop(mut p, at, kit.turn_about(kit.RIGHT, 1.1), 1.0 + age * 26.0, flash, 0xFFD9A0, 5.0)
+    }
+    p.lamp(at, kit.rgb(0xFF9040), 26.0, (1.0 - age * 0.45).max(0.0) * 12.0)
+    // away from the eye, or the nearest would fill the picture
+    let away = kit.vec3(0.0, 0.15, -1.0)
+    p.burst(g.seed, "soot", at, age, kit.Burst { look: .Smoke, count: if few { 14 } else { 54 }, color: kit.rgb(0x3E3A40), falls: 0.0, speed: 4.2, bright: 1.0, size: 0.62, life: 2.6, way: away, spread: 0.8 })
+    p.burst(g.seed, "ember", at, age, kit.Burst { look: .Dust, count: if few { 24 } else { 90 }, color: kit.rgb(0xF0701E), falls: 0.0, speed: 4.6, bright: 1.9, size: 0.66, life: 0.95, way: away, spread: 0.85 })
+    p.burst(g.seed, "fire", at, age, kit.Burst { look: .Dust, count: if few { 18 } else { 80 }, color: kit.rgb(0xFFA62E), falls: 0.0, speed: 3.6, bright: 3.4, size: 0.36, life: 0.62, way: away, spread: 0.9 })
+    p.burst(g.seed, "heart", at, age, kit.Burst { look: .Dust, count: if few { 8 } else { 26 }, color: kit.rgb(0xFFF0C8), falls: 0.0, speed: 2.2, bright: 6.0, size: 0.30, life: 0.36, way: away, spread: 0.9 })
+    p.burst(g.seed, "sparks", at, age, kit.Burst { count: if few { 50 } else { 170 }, color: kit.rgb(0xFFC070), falls: 0.0, speed: 13.0, bright: 8.0, size: 0.034, life: 1.7, way: away, spread: 0.8 })
+    plates(mut p, g, at, age, if few { 12 } else { 34 })
     // what is left glows on for a while
     p.stream(g.seed, "embers", at, kit.Burst { count: if few { 10 } else { 26 }, color: kit.rgb(0xFF8A40), falls: 0.0, speed: 1.6, bright: 4.0 * (1.0 - (age - 3.0) * 0.1).clamp(0.3, 1.0), size: 0.05, life: 2.4 })
 }

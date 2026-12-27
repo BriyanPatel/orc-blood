@@ -36,9 +36,9 @@ fn Pose.follow(mut p: Pose, f: Flight, flying: bool) {
     let (side, rise) = (f.velocity.x / STEER, f.velocity.y / STEER)
     p.at = f.at
     p.bank = near(p.bank, side * 0.95, 0.17)
-    p.nose = near(p.nose, rise * 0.30, 0.17)
+    p.nose = near(p.nose, rise * 0.23, 0.17)
     p.swing = near(p.swing, side * 0.20, 0.13)
-    p.eye = kit.vec3(near(p.eye.x, f.at.x, 0.125), near(p.eye.y, f.at.y, 0.18), 0.0)
+    p.eye = kit.vec3(near(p.eye.x, f.at.x, 0.125), near(p.eye.y, f.at.y, 0.23), 0.0)
     p.roll = near(p.roll, side * 0.23, 0.08)
     let fast = ((f.speed - CRUISE) / 30.0).clamp(-0.3, 1.2)
     p.lens = near(p.lens, LENS + fast * 15.0, 0.07)
