@@ -101,7 +101,7 @@ fn ship(mut p: kit.Picture, g: Play, pose: Pose, ended: f32) {
 
 /// A white throat, bright knots in it, and a cooler wake that widens and thins out. Longer and hotter under push.
 fn plume(mut p: kit.Picture, g: Play, nozzle: kit.Vec3, way: kit.Vec3, power: f32, s: f32) {
-    let steps = if g.detail > 0 { 22u32 } else { 10u32 }
+    let steps = if g.detail > 0 { 22u32 } else { 17u32 }
     let flicker = 1.0 + 0.05 * (p.time * 61.0 + s).sin() + 0.03 * (p.time * 97.0 + s * 2.0).sin()
     let reach = (0.55 + 1.15 * power) * flicker
     let push = (power - 1.0).clamp(0.0, 1.0)

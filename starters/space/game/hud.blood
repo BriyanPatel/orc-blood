@@ -146,5 +146,5 @@ fn result(mut w: kit.Words, g: Play) {
 }
 fn row(mut w: kit.Words, y: f32, name: str, value: str, k: f32) {
     say(mut w, .Left, 14.0, y, 4.6, kit.rgb(DIM), k, name)
-    say(mut w, .Left, 62.0, y, 4.6, kit.rgb(WHITE), k, value)
+    say(mut w, .Left, 58.0, y, 4.6, kit.rgb(WHITE), k, value)
 }
