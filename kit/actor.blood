@@ -10,10 +10,10 @@
 ///     p.actor(g.fox)                                   // in `draw`
 namespace kit
 
-/// A clip and its seconds, its share now and in the step before.
-priv struct Voice { clip: str, once: bool, at: f64, was_at: f64, share: f32, was_share: f32 }
+/// A clip and its seconds, its share now and in the step before. `still`: it stands at this second.
+priv struct Voice { clip: str, once: bool, still: Option<f64>, at: f64, was_at: f64, share: f32, was_share: f32 }
 /// What was asked for since the last step. The last word counts, so a game may say "Walk" first and then "Jump" after all.
-priv struct Wish { clip: str, once: bool, anew: bool }
+priv struct Wish { clip: str, once: bool, still: Option<f64> = .None, anew: bool }
 /// Clips that fade into each other. `paused`: nothing was asked for before the last step.
 priv struct Voices { all: Vec<Voice> = [], wish: Option<Wish> = .None, paused: bool = true }
 priv struct Limb { joint: str, voices: Voices, shows: f32 = 1.0, was_shows: f32 = 1.0, goes: bool = false }
@@ -61,6 +61,13 @@ pub fn Actor.play(mut a: Actor, clip: str) { note(mut a.clips, clip) ; a.body.as
 pub fn Actor.play_once(mut a: Actor, clip: str) { note(mut a.clips, clip) ; a.body.ask(clip, true, false) }
 /// The same from the beginning, also while it plays: only in the step in which it begins.
 pub fn Actor.again(mut a: Actor, clip: str) { note(mut a.clips, clip) ; a.body.ask(clip, true, true) }
+/// Stands as a clip has it at one moment, for a file that has no clip for standing: `stay("Walk", 0.85)`, a second at which both feet are down.
+/// Call it in every step, as `play`; the clip before fades into it.
+pub fn Actor.stay(mut a: Actor, clip: str, seconds: f32) {
+    note(mut a.clips, clip)
+    let at: f64 = if seconds > 0.0 && seconds.is_finite() { seconds.to_f64() } else { 0.0 }
+    a.body.wish = .Some(Wish { clip: clip.clone(), once: true, still: .Some(at), anew: false })
+}
 /// Plays a clip that repeats only on a joint and all that hangs on it, over what the rest does. It stays until `stop_on`.
 pub fn Actor.play_on(mut a: Actor, joint: str, clip: str) { a.lay_on(joint, clip, false) }
 /// The same one time; it goes by itself at the clip's end. A single call is enough, and after a pause another call begins it anew.
@@ -167,8 +174,8 @@ priv const BEHIND: f32 = -0.6428
 priv const MOST_VOICES: u64 = 6
 priv fn Voices.ask(mut v: Voices, clip: str, once: bool, anew: bool) {
     // `again` and then `play_once` for the same clip in one step is still again
-    let still = if v.wish is .Some(w) { w.anew && w.once == once && w.clip == clip } else { false }
-    v.wish = .Some(Wish { clip: clip.clone(), once, anew: anew || still })
+    let again = if v.wish is .Some(w) { w.anew && w.once == once && w.clip == clip } else { false }
+    v.wish = .Some(Wish { clip: clip.clone(), once, anew: anew || again })
 }
 /// Takes the wish of this step. `first`: the share of a clip that comes where nothing is yet.
 priv fn Voices.settle(mut v: Voices, first: f32) {
@@ -177,8 +184,8 @@ priv fn Voices.settle(mut v: Voices, first: f32) {
     let .Some(w) = v.wish.clone() else { return }
     v.wish = .None
     let n = v.all.len()
-    if n > 0 && v.all[n - 1].clip == w.clip && v.all[n - 1].once == w.once && !w.anew && !(w.once && paused) { return }
-    let voice = Voice { clip: w.clip.clone(), once: w.once, at: 0.0, was_at: 0.0, share: 0.0, was_share: 0.0 }
+    if n > 0 && v.all[n - 1].clip == w.clip && v.all[n - 1].once == w.once && v.all[n - 1].still == w.still && !w.anew && !(w.once && paused && w.still is .None) { return }
+    let voice = Voice { clip: w.clip.clone(), once: w.once, still: w.still, at: w.still ?? 0.0, was_at: w.still ?? 0.0, share: 0.0, was_share: 0.0 }
     if n == 0 { voice.share = first ; voice.was_share = first }
     // a gait that is still fading away comes back as it is
     if !w.once { if v.all.view_of().find_index({ o => o.clip == w.clip && !o.once }) is .Some(k) { voice = v.all[k].clone() ; let _ = v.all.remove(k) catch { _ => return } } }
@@ -209,7 +216,7 @@ priv fn Voices.step(mut v: Voices, more: f32, pace: f32, first: f32) {
     for i in 0..n {
         v.all[i].was_at = v.all[i].at
         v.all[i].was_share = v.all[i].share
-        v.all[i].at += STEP.to_f64() * (if v.all[i].once { 1.0 } else { pace.to_f64() })
+        if v.all[i].still is .None { v.all[i].at += STEP.to_f64() * (if v.all[i].once { 1.0 } else { pace.to_f64() }) }
         v.all[i].share = if i == n - 1 { now } else if was < 1.0 { v.all[i].share * (1.0 - now) / (1.0 - was) } else { 0.0 }
     }
 }
@@ -236,7 +243,7 @@ pub fn Actor.seen(a: Actor, between: f32) -> Seen {
 priv fn mid(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
 priv fn Voices.seen(v: Voices, k: f32, first: f32) -> Vec<SeenClip> {
     // drawn before its first step
-    if v.all.is_empty() { if v.wish is .Some(w) { return [SeenClip { clip: w.clip.clone(), at: 0.0, share: first, once: w.once }] } }
+    if v.all.is_empty() { if v.wish is .Some(w) { return [SeenClip { clip: w.clip.clone(), at: w.still ?? 0.0, share: first, once: w.once }] } }
     [SeenClip { clip: o.clip.clone(), at: o.was_at + (o.at - o.was_at) * k.to_f64(), share: mid(o.was_share, o.share, k), once: o.once } for o in v.all]
 }
 /// What can't be drawn in it, in the words of `check.blood`, or nothing.

@@ -223,3 +223,28 @@ test "it remembers every name, also one that was asked for in a single step and 
     for k in 0..500u32 { a.play("clip $k") }
     assert a.clip_names().len() == 64
 }
+
+test "it stands as a clip has it at one second, and goes on from there softly" {
+    let a = actor("man.glb", 1.8, HOME)
+    a.stay("Walk", 0.85)
+    assert a.seen(1.0).clips[0].at.to_f32() == 0.85
+    for _ in 0..60 { a.stay("Walk", 0.85) ; a.step(HOME, AHEAD) }
+    let s = a.seen(0.5)
+    assert s.clips.len() == 1 && s.clips[0].at.to_f32() == 0.85 && s.clips[0].share == 1.0 && s.clips[0].once
+    // the same clip, walking: it begins anew and fades in over the one that stands
+    for k in 0..6u32 { a.play("Walk") ; a.step(HOME, AHEAD) ; assert a.seen(1.0).clips.len() == 2 && a.seen(1.0).clips[0].at.to_f32() == 0.85 }
+    assert (a.seen(1.0).clips[1].at - 0.1).abs() < 0.0001 && !a.seen(1.0).clips[1].once
+    // and back again, also after a step in which nothing was said
+    for _ in 0..30 { a.stay("Walk", 0.85) ; a.step(HOME, AHEAD) }
+    a.step(HOME, AHEAD)
+    a.stay("Walk", 0.85)
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).clips.len() == 1 && a.seen(1.0).clips[0].at.to_f32() == 0.85
+    // another second is another pose
+    a.stay("Walk", 1.85)
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).clips.len() == 2 && a.clip_names().len() == 1
+    a.stay("Walk", std.f32.NAN)
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).clips[2].at == 0.0
+}
