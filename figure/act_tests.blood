@@ -13,7 +13,7 @@ test "an act gives the same pose whatever was before, and the same as playing do
     let _ = busy.play(b, "bow", 0.0)
     busy.look(j(4), v3(5.0, 1.0, 0.0), 1.0)
     for _ in 0..50 { busy.step(b, DT) }
-    busy.act(b, Act { cues: [Cue { clip: "lift", at: 0.4 }], gazes: [Gaze { joint: "lamp", way: v3(1.0, 0.0, 0.0) }] })
+    busy.act(b, Act { cues: [Cue { clip: "lift", at: 0.4 }], gazes: [Gaze { joint: "lamp", to: v3(1.0, 0.0, 0.0) }] })
     busy.act(b, act)
     for k in 0..6u64 { assert busy.place(j(k)).m == once.place(j(k)).m }
 }
@@ -46,25 +46,25 @@ test "a gaze is a direction, and only as much of it as is asked for" {
     f.at = v3(30.0, 0.0, 9.0)
     f.size = 0.01
     for (much, want) in [(0.0f32, 1.0f32), (0.5f32, 0.87758f32), (1.0f32, 0.5403f32), (std.f32.NAN, 1.0f32)] {
-        f.act(b, Act { cues: [], gazes: [Gaze { joint: "lamp", way: v3(-7.0, 0.0, 0.0), much, most: 1.0 }] })
+        f.act(b, Act { cues: [], gazes: [Gaze { joint: "lamp", to: v3(-7.0e6, 0.0, 0.0), much, most: 1.0 }] })
         assert (front(f, b, 4).z - want).abs() < 0.003
     }
     // something half a right angle away: half of the way is a quarter of it, though the limit is far
-    f.act(b, Act { cues: [], gazes: [Gaze { joint: "lamp", way: v3(1.0, 0.0, 1.0), much: 0.5, most: 3.0 }] })
+    f.act(b, Act { cues: [], gazes: [Gaze { joint: "lamp", to: v3(1.0e6, 0.0, 1.0e6), much: 0.5, most: 3.0 }] })
     assert (front(f, b, 4).z - 0.92388).abs() < 0.003
 }
 
 test "names that aren't there are told with those that are, and nothing else happens" {
     let b = of(heron(crooked()))?
     let f = Figure.new(b)
-    let act = Act { cues: [Cue { clip: "fly", at: 1.0 }], over: [Over { from: "tail", cues: [Cue { clip: "sway", at: 1.0 }] }], gazes: [Gaze { joint: "eye", way: v3(1.0, 0.0, 0.0) }] }
+    let act = Act { cues: [Cue { clip: "fly", at: 1.0 }], over: [Over { from: "tail", cues: [Cue { clip: "sway", at: 1.0 }] }], gazes: [Gaze { joint: "eye", to: v3(1.0, 0.0, 0.0) }] }
     f.act(b, act)
     assert close(spot(f.place(j(3))), v3(0.0, 2.0, 1.0))
     let .Some(t) = b.lacks(act, "heron.glb") else { assert false; return }
     assert t.what == "heron.glb has no clip called \"fly\"." && t.fix == "It has: sway, bow, lift."
-    let .Some(u) = b.lacks(Act { cues: [Cue { clip: "sway", at: 0.0 }], gazes: [Gaze { joint: "eye", way: v3(1.0, 0.0, 0.0) }] }, "heron.glb") else { assert false; return }
+    let .Some(u) = b.lacks(Act { cues: [Cue { clip: "sway", at: 0.0 }], gazes: [Gaze { joint: "eye", to: v3(1.0, 0.0, 0.0) }] }, "heron.glb") else { assert false; return }
     assert u.what.contains("joint called \"eye\"") && u.fix.contains("claw, lamp")
-    assert b.lacks(Act { cues: [Cue { clip: "sway", at: 0.0 }], gazes: [Gaze { joint: "lamp", way: v3(1.0, 0.0, 0.0) }] }, "x").is_none() && b.lacks_joint("claw", "x").is_none() && b.lacks_joint("paw", "x").is_some()
+    assert b.lacks(Act { cues: [Cue { clip: "sway", at: 0.0 }], gazes: [Gaze { joint: "lamp", to: v3(1.0, 0.0, 0.0) }] }, "x").is_none() && b.lacks_joint("claw", "x").is_none() && b.lacks_joint("paw", "x").is_some()
 }
 
 test "how tall it is comes from its corners, and what glows hangs on its joint" {
@@ -125,17 +125,18 @@ test "whether a clip repeats is the cue's own say, also where a joint's keys end
 test "a neck finds its mark however little its chest turns with it" {
     let b = of(heron(crooked()))?
     let f = Figure.new(b)
-    let way = v3(1.0, 0.2, 0.7)
+    // a place near by: what counts is the way from the lamp, wherever the mast has brought it
+    let to = v3(1.0, 2.6, 0.7)
     for much in [0.0f32, 0.3, 0.7, 1.0] {
-        f.act(b, Act { cues: [], gazes: [Gaze { joint: "mast", way, much, most: 0.8 }, Gaze { joint: "lamp", way, most: 3.0 }] })
-        assert close(front(f, b, 4), way.normalized())
+        f.act(b, Act { cues: [], gazes: [Gaze { joint: "mast", to, much, most: 0.8 }, Gaze { joint: "lamp", to, most: 3.0 }] })
+        assert close(front(f, b, 4), to.minus(spot(f.place(j(4)))).normalized())
     }
     // both only in part: never past it
     let last: f32 = -1.0
     for k in 0..21u32 {
         let much: f32 = k.to_f32() / 20.0
-        f.act(b, Act { cues: [], gazes: [Gaze { joint: "mast", way, much, most: 0.8 }, Gaze { joint: "lamp", way, much, most: 3.0 }] })
-        let near = front(f, b, 4).dot(way.normalized())
+        f.act(b, Act { cues: [], gazes: [Gaze { joint: "mast", to, much, most: 0.8 }, Gaze { joint: "lamp", to, much, most: 3.0 }] })
+        let near = front(f, b, 4).dot(to.minus(spot(f.place(j(4)))).normalized())
         assert near >= last - 0.0001
         last = near
     }
@@ -145,11 +146,17 @@ test "a neck finds its mark however little its chest turns with it" {
 priv fn cue(clip: str, at: f64) -> Cue { Cue { clip: clip.clone(), at, once: true } }
 test "clips over a joint take over from each other without a gap, and nothing shows before its time" {
     let b = of(heron(crooked()))?
-    let seen = [
-        Over { from: "boom", cues: [cue("lift", 0.0)] }.seen(b), Over { from: "boom", cues: [cue("sway", 0.5), cue("lift", 0.0)] }.seen(b)
+    let all: Vec<f32> = []
+    for o in [
+        Over { from: "boom", cues: [cue("lift", 0.0)] }, Over { from: "boom", cues: [share(cue("sway", 0.5), 1.0), share(cue("lift", 0.0), 0.0)] }
         // a name that isn't there doesn't keep the one before it for ever
-        Over { from: "boom", cues: [cue("sway", 9.0), cue("fly", 0.0)] }.seen(b), Over { from: "boom", cues: [cue("fly", 0.5)] }.seen(b)
-        Over { from: "boom", cues: [cue("lift", -0.1)], fade: 0.0 }.seen(b), Over { from: "boom", cues: [cue("lift", 0.0)], fade: 0.0 }.seen(b), Over { from: "boom", cues: [cue("lift", 1.0)], fade: 0.0 }.seen(b)
-    ]
-    assert seen == [0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        Over { from: "boom", cues: [cue("sway", 9.0), cue("fly", 0.0)] }, Over { from: "boom", cues: [cue("fly", 0.5)] }
+        Over { from: "boom", cues: [cue("lift", -0.1)], fade: 0.0 }, Over { from: "boom", cues: [cue("lift", 0.0)], fade: 0.0 }, Over { from: "boom", cues: [cue("lift", 1.0)], fade: 0.0 }
+        // the first is long over: the next comes as its own share says, and what is over has no part in it
+        Over { from: "boom", cues: [share(cue("sway", 9.0), 0.75), share(cue("lift", 0.3), 0.25)] }
+    ] { let (_, shows) = o.seen(b) ; all.push(shows) }
+    assert all == [0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.25]
+    let (parts, _) = Over { from: "boom", cues: [share(cue("sway", 9.0), 0.75), share(cue("lift", 0.3), 0.25)] }.seen(b)
+    assert parts == [0.0, 1.0]
 }
+priv fn share(q: Cue, share: f32) -> Cue { Cue { clip: q.clip.clone(), at: q.at, share, once: q.once } }
