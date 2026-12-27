@@ -1,6 +1,7 @@
 // Slipstream. The Kestrel's swept wings, split tail and twin hot exhausts read from behind.
 import { part, plate, turn, sweep, rock, slab, tau, save } from './parts.mjs';
 
+import {giant} from './giant.mjs';
 import {shale} from './shale.mjs';
 import {fairing,clamps} from './panels.mjs';
 const enamel=fairing(), casing=clamps();
@@ -160,16 +161,4 @@ shale();
   });
 }
 
-// A gas giant with a luminous limb, wind belts and three bands of ice in orbit.
-const latitudes = Array.from({length:61},(_,i) => (i/60-.5)*Math.PI);
-part([0xfacb9d,.94,0,.24],turn(latitudes.map(a=>[Math.cos(a),Math.sin(a)]),64));
-for (const [r,w,tint] of [[1.14,.11,0x948896],[1.27,.14,0xd7b499],[1.44,.02,0xffd9aa],[1.49,.051,0x9c8987]]) {
-  part([tint,.62,.18,.48],turn([[r,0],[r+w,0],[r+w,.003],[r,.003],[r,0]],64));
-}
-save('space','giant',(x,y,z,i) => {
-  if (i) return [.91,.92,1];
-  const a = y+.019*Math.cos(14*x+4*y)+.011*Math.sin(17*z+9*x);
-  const c = .51+.18*Math.sin(a*16)+.10*Math.cos(60*a)+.08*Math.sin(118*a);
-  const edge = Math.max(0,1-Math.abs(z))**5;
-  return [Math.min(1,c+.16+edge),Math.min(1,c**2+.13+edge),Math.min(1,.17+c**3+edge)];
-});
+giant();

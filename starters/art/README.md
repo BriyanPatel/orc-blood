@@ -25,3 +25,7 @@ never loads the high-resolution meshes.
 For the near rock, `shale.mjs` takes two samples of the same radial surface. An 80 by 48
 grid carries the silhouette and large fractures. A 768 by 768 bake carries the small
 chips, dust and ore. Bloodshot repeats the last meridian so that the texture wraps.
+
+The gas giant has fixed lighting. The planet and rings cast shadows on each other in
+`giant.mjs`, baked for a sun at (0.96, 0.53, -0.16) and an axial tilt of 0.40 radians
+around X followed by 0.29 around Z. Rebuild the maps if the light or tilt changes.

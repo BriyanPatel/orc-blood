@@ -5,29 +5,33 @@ import { forge } from './parts.mjs';
 import assert from 'node:assert/strict';
 
 function png(n, rgb) {
+  const height=rgb.length/(n*3);
+  assert(Number.isInteger(height));
   const word = i => { const w=Buffer.alloc(4); w.writeUInt32BE(i); return w; };
   function chunk(name,data) {
     const body = Buffer.concat([Buffer.from(name),data]);
     return Buffer.concat([word(data.length),body,word(crc32(body))]);
   }
-  const lines=Buffer.alloc(n*(n*3+1));
-  for (let y=0;y<n;y++) {
+  const lines=Buffer.alloc(height*(n*3+1));
+  for (let y=0;y<height;y++) {
     const start=y*(3*n+1);
-    lines[start]=1;
+    // Horizontal bands compress well against the preceding scanline.
+    const vertical=height<n;
+    lines[start]=vertical?2:1;
     for (let x=0;x<3*n;x++) {
       const i=y*3*n+x;
-      lines[start+1+x]=rgb[i]-(x>=3?rgb[i-3]:0);
+      lines[start+1+x]=rgb[i]-(vertical?(y?rgb[i-3*n]:0):(x>=3?rgb[i-3]:0));
     }
   }
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
-    chunk('IHDR',Buffer.concat([word(n),word(n),Buffer.from([8,2,0,0,0])])),
+    chunk('IHDR',Buffer.concat([word(n),word(height),Buffer.from([8,2,0,0,0])])),
     chunk('IDAT',deflateSync(lines,{level:8})),chunk('IEND',Buffer.alloc(0))]);
 }
 
-export function atlas(doc,data,n,colors,normal,surface) {
+export function pictures(doc,data) {
   const buffers=[data];
   doc.images=[]; doc.textures=[];
-  function image(rgb) {
+  function image(n,rgb) {
     const bytes=png(n,rgb), pad=Buffer.alloc((-bytes.length)&3);
     const bufferView=doc.bufferViews.length, index=doc.images.length;
     doc.bufferViews.push({buffer:0,byteOffset:doc.buffers[0].byteLength,byteLength:bytes.length});
@@ -37,10 +41,15 @@ export function atlas(doc,data,n,colors,normal,surface) {
     doc.textures.push({source:index});
     return {index};
   }
-  const baseColorTexture=image(colors);
-  const normalTexture=image(normal);
-  const metallicRoughnessTexture=image(surface);
-  return {bytes:Buffer.concat(buffers),attach(mat) {
+  return {image, pack:()=>Buffer.concat(buffers)};
+}
+
+export function atlas(doc,data,n,colors,normal,surface) {
+  const {image,pack}=pictures(doc,data);
+  const baseColorTexture=image(n,colors);
+  const normalTexture=image(n,normal);
+  const metallicRoughnessTexture=image(n,surface);
+  return {bytes:pack(),attach(mat) {
     Object.assign(mat.pbrMetallicRoughness,{baseColorTexture,metallicRoughnessTexture,roughnessFactor:1,metallicFactor:1});
     Object.assign(mat,{normalTexture,occlusionTexture:metallicRoughnessTexture});
   }};

@@ -5,7 +5,7 @@
   },
   "cli/web/letters.ttf": { "from": "The Barlow Project Authors, github.com/jpt/barlow (Barlow Semi Condensed SemiBold)", "licence": "OFL-1.1" },
   "starters/space/assets/cinder.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
-  "starters/space/assets/giant.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/giant.glb": { "from": "made here", "licence": "MIT OR Apache-2.0", "large": "Planetary weather, atmospheric limb and shadowed ice ring maps at flight scale." },
   "starters/space/assets/kestrel.glb": { "from": "made here", "licence": "MIT OR Apache-2.0", "large": "Close-up flight model with a 1024-square bake of the panel relief, surface and wear." },
   "starters/space/assets/lock.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/space/assets/shale.glb": { "from": "made here", "licence": "MIT OR Apache-2.0", "large": "Close flyby with a 768-square bake of craters, fractures and mineral layers." },
