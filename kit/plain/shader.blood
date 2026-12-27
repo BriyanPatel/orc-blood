@@ -831,6 +831,7 @@ const GRASS = 9u;
 const SNOW = 10u;
 const CLOTH = 11u;
 const LIMESTONE = 12u;
+const LEAVES = 13u;
 
 struct Made {
   // times the thing's own colour, and a colour that covers so much of it (w)
@@ -867,6 +868,28 @@ fn pieces(p: vec3f) -> vec3f {
     if (far < first) { second = first; first = far; own = r.x; } else if (far < second) { second = far; }
   }
   return vec3f(sqrt(first), sqrt(second) - sqrt(first), own);
+}
+
+// Leaves that lie every which way over each other: how far inside the uppermost one (0 at its edge or between them), how near
+// its middle rib, and a chance for each. None is longer than the cells that are looked at, so none is cut off.
+fn leaves(p: vec3f) -> vec3f {
+  let c = vec3i(floor(p - 0.5));
+  var best = vec3f(0.0, 0.0, 0.5);
+  var top = -1.0;
+  for (var i = 0; i < 8; i++) {
+    let o = c + vec3i(i & 1, (i >> 1) & 1, i >> 2);
+    let r = three(o);
+    let q = three(o + 57) - 0.5;
+    let way = q / max(length(q), 0.01);
+    let d = p - (vec3f(o) + 0.15 + 0.7 * r);
+    let along = dot(d, way);
+    let across = length(d - way * along);
+    // pointed at both ends
+    let wide = 0.50 * (1.0 - along * along / 0.4225);
+    let inside = 1.0 - across / max(wide, 0.001);
+    if (wide > 0.0 && inside > 0.0 && r.y > top) { top = r.y; best = vec3f(inside, 1.0 - smoothstep(0.0, 0.05, across), r.z); }
+  }
+  return best;
 }
 
 // `side`: its own normal. `long`: which of its own axes the grain of wood runs along. `below`: metres below its upper edge.
@@ -1055,6 +1078,25 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       m.rough = 0.12 - worn_ * 0.20 + pore * 0.2 - spar * 0.5;
       m.high = (cloud_ - 0.5) * 0.007 + (small - 0.5) * 0.0028 + (bed - 0.5) * 0.002 * (1.0 - a.y) - pore * 0.0026 - pit * 0.004 + (grit - 0.5) * 0.0005;
       m.open = 1.0 - 0.35 * pore - 0.12 * pit;
+    }
+    case LEAVES: {
+      // tufts of single leaves, green on every side: treetops, bushes, hedges
+      let tuft = pieces(at * 3.6 + (middle - 0.5) * 0.8);
+      let over = leaves(at * 13.0);
+      let under = leaves(at * 14.0 + 31.0);
+      // where no leaf lies on top one sees those below, in their shade
+      let on_top = smoothstep(0.0, 0.12, over.x);
+      let leaf = mix(under * vec3f(0.6, 1.0, 1.0), over, on_top);
+      let shows = mix(0.68, mix(0.20 + 0.50 * smoothstep(0.0, 0.12, under.x), 1.0, on_top), near);
+      let own = mix(0.5, leaf.z, near);
+      // between the tufts one looks into the dark of the tree
+      let deep = smoothstep(0.38, 0.80, tuft.x);
+      m.tint = vec3f(1.05 + 0.75 * own + spots * 0.5 + 0.22 * leaf.y * near) * shows * 1.25 * (1.0 - 0.42 * deep);
+      m.tint *= mix(vec3f(0.82, 0.98, 0.84), vec3f(1.26, 1.10, 0.72), own * 0.6 + tuft.z * 0.4);
+      // so many edges scatter the light: no shine of the sky round the rim
+      m.rough = 0.34 - own * 0.08 * near;
+      m.high = (0.8 - tuft.x) * 0.055 + (on_top * 0.010 + sqrt(leaf.x) * 0.012 - leaf.y * 0.002) * near;
+      m.open = (1.0 - 0.35 * deep) * mix(1.0, 0.55 + 0.45 * shows, near);
     }
     case CLOTH: {
       // over two, under two: a twill, its threads three millimetres wide

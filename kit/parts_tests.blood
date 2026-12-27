@@ -141,7 +141,7 @@ test "a free camera changes the picture and nothing else" {
 }
 
 test "names of materials tell what they are" {
-    for (name, stuff) in [("Rusty_Iron", Stuff.Rust), ("Stone.Tile", Stuff.Tile), ("SandStone wall", Stuff.Limestone), ("pale_limestone.003", Stuff.Limestone), ("Stone wall", Stuff.Stone), ("beach_sand", Stuff.Sand), ("Material.001", Stuff.Plain), ("", Stuff.Plain), ("STEEL", Stuff.Metal)] {
+    for (name, stuff) in [("Rusty_Iron", Stuff.Rust), ("Stone.Tile", Stuff.Tile), ("SandStone wall", Stuff.Limestone), ("pale_limestone.003", Stuff.Limestone), ("Stone wall", Stuff.Stone), ("beach_sand", Stuff.Sand), ("Material.001", Stuff.Plain), ("", Stuff.Plain), ("STEEL", Stuff.Metal), ("Oak Leaves", Stuff.Leaves), ("hedge.01", Stuff.Leaves), ("palm_leaf", Stuff.Plain)] {
         assert Stuff.from_name(name) == stuff
     }
     let p = Picture.new()
