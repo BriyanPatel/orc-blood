@@ -36,7 +36,7 @@
 ///     // the same mesh, and none for a mesh without corners; beside them
 ///     // crew.skin_slots(10): joints and weights at 10 and 11, the figure's joints, number and shape at 12 to 14
 ///     c.vertices(1, crew.skin(p.kind), 0) ; c.vertices(2, crew.list(), p.from) ; c.indices(crew.indices(p.kind), 0)
-///     c.draw_indexed(p.count, p.many, p.first_index, 0, 0)
+///     c.draw_indexed(p.count, p.many, p.first_index, 0, 0)     // base vertex 0: `vertex` has to be the corner's number in crew's order
 ///
 /// Passes that have to meet at the same depth: use `posed`, or its parts, for the place in all of them, and give the position `@invariant`.
 namespace figure
@@ -74,10 +74,12 @@ priv struct Face { node: u64, first: u32, verts: u32, start: u32, targets: u64 }
 priv enum Block { Skin(u64), Node(u64) }
 priv struct Kind { mark: u64, blocks: Vec<Block>, joints: u32, parts: Vec<Part>, faces: Vec<Face> }
 
-/// So many targets show at once, and so many floats all targets of a crew may have: 64 MiB. What is more stays as it was made.
+/// So many targets show at once, and so many floats all targets of a crew may have: 64 MiB. What is more stays as it was made, without a word.
 priv const MOST_SHAPES: u64 = 8
 /// The largest buffer that every card takes: 256 MiB.
 priv const MOST_BYTES: u64 = 268435456
+/// And the largest that a shader reads, in joints: 128 MiB.
+priv const MOST_ROOM: u64 = 2796202
 priv const MOST_STILL: u64 = 16777216
 /// Three joints' room for a figure's changed shape: how many, and which with how much.
 priv const SHAPE_FLOATS: u64 = 36
@@ -147,6 +149,8 @@ priv fn Crew.lengthen(mut w: Crew, lines: u32, mut c: render.Commands) {
 pub fn Crew.add(mut w: Crew, b: Body, mut c: render.Commands) -> Option<u32> {
     let m = b.model
     if w.kinds.len() >= MOST_KINDS { return .None }
+    let (still, fresh) = (w.still.len(), w.fresh)
+    let target_at: Vec<Option<u32>> = Vec.filled(m.meshes.len(), .None)
     let (verts, skin, indices) = (std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
     let kind = w.kinds.len().to_u32()
     let k = Kind { mark: b.mark, blocks: [], joints: 0, parts: [], faces: [] }
@@ -159,7 +163,11 @@ pub fn Crew.add(mut w: Crew, b: Body, mut c: render.Commands) -> Option<u32> {
         let n = (mesh.verts.len() / model.VERT_FLOATS).to_u32()
         if n == 0 { continue }
         let at = k.joints
-        if verts.len() + mesh.verts.len() * 4 > MOST_BYTES || indices.len() + mesh.indices.len() * 4 > MOST_BYTES { return .None }
+        if verts.len() + mesh.verts.len() * 4 > MOST_BYTES || indices.len() + mesh.indices.len() * 4 > MOST_BYTES {
+            w.still.truncate(still)
+            w.fresh = fresh
+            return .None
+        }
         if m.nodes[i].skin is .Some(s) {
             if skin_at[s] is .Some(there) { at = there } else {
                 skin_at[s] = .Some(at)
@@ -173,7 +181,12 @@ pub fn Crew.add(mut w: Crew, b: Body, mut c: render.Commands) -> Option<u32> {
             for _ in 0..n { for x in [0u32, 0x0000ffff, 0] { skin.push_u32_le(x) } }
         }
         let face: Option<u64> = .None
-        if mesh.morphs.len() > 0 && w.still.len() + mesh.morphs.len() * n.to_u64() * 8 <= MOST_STILL {
+        if target_at[which] is .Some(start) {
+            // the same mesh on another node
+            face = .Some(k.faces.len())
+            k.faces.push(Face { node: i, first: corners, verts: n, start, targets: mesh.morphs.len() })
+        } else if mesh.morphs.len() > 0 && w.still.len() + mesh.morphs.len() * n.to_u64() * 8 <= MOST_STILL {
+            target_at[which] = .Some((w.still.len() / 4).to_u32())
             face = .Some(k.faces.len())
             k.faces.push(Face { node: i, first: corners, verts: n, start: (w.still.len() / 4).to_u32(), targets: mesh.morphs.len() })
             for t in mesh.morphs { for v in 0..n.to_u64() * 3 { if v % 3 == 0 { for x in [t.positions[v], t.positions[v + 1], t.positions[v + 2], 0.0f32, t.normals[v], t.normals[v + 1], t.normals[v + 2], 0.0f32] { w.still.push(x) } } } }
@@ -189,7 +202,11 @@ pub fn Crew.add(mut w: Crew, b: Body, mut c: render.Commands) -> Option<u32> {
         corners += n
         first += mesh.indices.len().to_u32()
     }
-    if k.parts.is_empty() { return .None }
+    if k.parts.is_empty() {
+        w.still.truncate(still)
+        w.fresh = fresh
+        return .None
+    }
     let id = w.first + 4 + kind * 3
     for (n, bytes, what) in [(0u32, verts.view_of(), render.VERTEX), (1u32, skin.view_of(), render.VERTEX), (2u32, indices.view_of(), render.INDEX)] {
         c.buffer(id + n, bytes.len(), what)
@@ -208,9 +225,11 @@ pub fn Crew.clear(mut w: Crew, eye: model.Vec3) {
     w.eye = if eye.x.is_finite() && eye.y.is_finite() && eye.z.is_finite() { eye } else { model.Vec3 {} }
 }
 /// One more figure, as it stands now. `number` is yours: the shader gets it with every vertex. False when the kind isn't there or is another
-/// body's.
+/// body's, or when no more joints fit into what a card reads (more than a hundred thousand figures, or fewer beside large targets).
 pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure, number: u32) -> bool {
     if kind.to_u64() >= w.kinds.len() || w.kinds[kind.to_u64()].mark != b.mark || f.mark != b.mark { return false }
+    let k = w.kinds[kind.to_u64()]
+    if (w.still.len() + w.rows.len() + k.faces.len() * SHAPE_FLOATS) / 12 + k.joints.to_u64() > MOST_ROOM { return false }
     let base = (w.rows.len() / 12).to_u32()
     let stands = f.stands()
     let e = w.eye
@@ -229,7 +248,7 @@ pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure, number: u32) -> bool
         let all: Vec<(u64, f32)> = []
         for t in 0..face.targets { let x = f.pose.morphs[b.model.nodes[face.node].first_morph + t] ; if x.abs() > 0.0005 { all.push((t, x)) } }
         if all.is_empty() { w.shapes.push(.None) ; continue }
-        all.sort_by { (p: (u64, f32), q: (u64, f32)) -> std.Ordering => if p.1.abs() > q.1.abs() { .Less } else if p.1.abs() < q.1.abs() { .Greater } else { .Equal } }
+        all.sort_by { (p: (u64, f32), q: (u64, f32)) -> std.Ordering => if p.1.abs() > q.1.abs() { .Less } else if p.1.abs() < q.1.abs() { .Greater } else if p.0 < q.0 { .Less } else { .Greater } }
         w.shapes.push(.Some((w.rows.len() / 4).to_u32()))
         let many = std.num.min(all.len(), MOST_SHAPES)
         let own: [f32; 36] = [0.0; 36]
@@ -249,7 +268,11 @@ pub fn Crew.send(mut w: Crew, mut c: render.Commands) -> bool {
     if w.rows.is_empty() { return false }
     let need = ((w.still.len() + w.rows.len()) / 12).to_u32()
     let grows = w.grows()
-    if grows { w.widen(std.num.max(need, w.room * 2), mut c) }
+    if grows {
+        // twice as much for what moves, and not for what stands still
+        let still = (w.still.len() / 12).to_u32()
+        w.widen(std.num.min(still + std.num.max((need - still) * 2, 64), MOST_ROOM.to_u32()), mut c)
+    }
     if (grows || w.fresh) && !w.still.is_empty() {
         let s = std.bytes.Bytes.with_capacity(w.still.len() * 4)
         for x in w.still { s.push_u32_le(x.to_bits()) }
@@ -305,6 +328,9 @@ pub fn Crew.free(mut w: Crew, mut c: render.Commands) {
     for i in [2u32, 1, 0, 3] { c.free(w.first + i) }
     for k in 0..w.kinds.len().to_u32() { for i in 0..3u32 { c.free(w.first + 4 + k * 3 + i) } }
     w.kinds = []
+    w.still = []
+    w.rows = []
+    w.seats = []
     w.parts = []
     w.room = 0
     w.lines = 0
@@ -341,7 +367,8 @@ fn figure_corner(shape: u32, vertex: u32, corner: vec3f, normal: vec3f) -> Posed
   var p = Posed(corner, normal);
   if (shape == 0u) { return p; }
   let head = figure_joints[shape];
-  for (var k = 0u; k < u32(head.x); k++) {
+  if (vertex < u32(head.y)) { return p; }
+  for (var k = 0u; k < min(u32(head.x), 8u); k++) {
     let one = figure_joints[shape + 1u + k];
     let at = u32(one.x) + (vertex - u32(head.y)) * 2u;
     p.place += figure_joints[at].xyz * one.y;

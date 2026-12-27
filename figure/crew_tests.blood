@@ -197,3 +197,36 @@ test "meshes in one skin share its joints, and a part of another crew is not dra
     w.draw_part(old, mut c)
     assert c.bytes().len() == 0
 }
+
+/// The creature with targets, `more` times its mesh.
+priv fn changing(targets: u64, more: u64) -> model.Model {
+    let m = heron(crooked())
+    for t in 0..targets { m.meshes[0].morphs.push(model.Morph { name: "t$t", weight: 0.0, positions: Vec.filled(9, 1.0f32), normals: Vec.filled(9, 0.0f32) }) }
+    for _ in 0..more { m.nodes.push(m.nodes[5].clone()) ; m.nodes[m.nodes.len() - 1].first_morph = m.morph_count + targets * (m.nodes.len() - 6) }
+    m.morph_count = targets * (more + 1)
+    m
+}
+
+test "targets are there once for a mesh, room grows only for what moves, and what can't be drawn leaves nothing behind" {
+    let (once, twice) = (of(changing(200, 0))?, of(changing(200, 2))?)
+    let c = render.Commands.new()
+    let (a, b) = (Crew.new(960, mut c), Crew.new(1200, mut c))
+    let _ = a.add(once, mut c)
+    let _ = b.add(twice, mut c)
+    assert a.still.len() == b.still.len() && b.kinds[0].faces.len() == 3 && b.kinds[0].faces[2].first == 6 && b.kinds[0].faces[2].start == b.kinds[0].faces[0].start
+    let f = Figure.new(once)
+    let still = (a.still.len() / 12).to_u32()
+    for many in [1u32, 20, 45] {
+        a.clear(v3(0.0, 0.0, 0.0))
+        for i in 0..many { let _ = a.put(0, once, f, i) }
+        let _ = a.send(mut c)
+        assert a.room >= still + many * 5 && a.room <= still + std.num.max(many * 5 * 2, 64)
+    }
+    // nothing to draw: its targets go again
+    let bare = changing(30, 0)
+    bare.meshes[0].primitives = []
+    let (was, k) = (a.still.len(), a.kinds.len())
+    assert a.add(of(move bare)?, mut c).is_none() && a.still.len() == was && a.kinds.len() == k
+    a.free(mut c)
+    assert a.still.is_empty()
+}
