@@ -8,8 +8,7 @@
     "addresses": ["ian@cygnus.com", "kpdecker@gmail.com"]
   },
   "cli/web/letters.ttf": { "from": "The Barlow Project Authors, github.com/jpt/barlow (Barlow Semi Condensed SemiBold)", "licence": "OFL-1.1" },
-  "docs/readme/logo-dark.svg": { "from": "made here", "licence": "MIT OR Apache-2.0", "note": "drawn by us after an idea from an AI image model, see docs/readme/CREDITS.md" },
-  "docs/readme/logo-light.svg": { "from": "made here", "licence": "MIT OR Apache-2.0", "note": "drawn by us after an idea from an AI image model, see docs/readme/CREDITS.md" },
+  "docs/readme/header.webp": { "from": "made here", "licence": "MIT OR Apache-2.0", "note": "the logo drawn by us after an idea from an AI image model, see docs/readme/CREDITS.md" },
   "docs/readme/slipstream.webp": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "docs/readme/sun-court.webp": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "figure/files/strider.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
