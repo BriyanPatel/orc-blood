@@ -8,9 +8,10 @@ import { PARTS, folderOf, pins, programOf, systemName, wrong } from './tools.mjs
 
 export const CLI = path.join(import.meta.dirname, '..');
 const FLAGS = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--force-color-profile=srgb', '--disable-lcd-text',
-  // On Linux the page itself has to be put together in the same software Vulkan. Without this the browser's graphics
-  // process dies as soon as a canvas shows what WebGPU drew.
-  ...(process.platform === 'linux' ? ['--use-vulkan=swiftshader', '--enable-features=Vulkan', '--use-angle=vulkan', '--disable-vulkan-surface'] : [])];
+  // On Linux the page itself has to be put together by the same software. Without this the browser's graphics process
+  // dies as soon as a canvas shows what WebGPU drew. `--use-angle=vulkan` looks the same on a computer with a driver of
+  // its own and dies on a bare one: tests/fresh.sh finds that.
+  ...(process.platform === 'linux' ? ['--use-vulkan=swiftshader', '--enable-features=Vulkan', '--use-angle=swiftshader', '--disable-vulkan-surface'] : [])];
 const ANEW = 'Run: orc doctor --install --again';
 
 /** How to get a library that the browser misses, on this computer. */
