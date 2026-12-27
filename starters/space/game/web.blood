@@ -46,3 +46,9 @@ pub fn orc_job_done(h: u64, result: [u8]) { plain.job_done<Play>(h, result) }
 pub fn orc_took(h: u64, between: f32, work: f32) { plain.took<Play>(h, between, work) }
 @export("orc_words")
 pub fn orc_words(h: u64, mut out: [u8]) -> u32 { plain.words<Play>(h, mut out) }
+@export("orc_sounds")
+pub fn orc_sounds(mut out: [u8]) -> u32 { plain.sounds<Play>(mut out) }
+@export("orc_sound")
+pub fn orc_sound(i: u32, mut out: [f32]) -> u32 { plain.sound<Play>(i, mut out) }
+@export("orc_heard")
+pub fn orc_heard(h: u64, mut out: [u8]) -> u32 { plain.heard<Play>(h, mut out) }

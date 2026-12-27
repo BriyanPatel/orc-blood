@@ -3,12 +3,13 @@
 import { Game, STEPS } from './game.js';
 import { Host } from './host.js';
 import { LEVELS, Player } from './play.js';
+import { Sounds } from './sound.js';
 import { Words } from './words.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
 const params = new URLSearchParams(location.search), tool = params.has('tool');
 const problems = [];
-let running = true, workers = [];
+let running = true, workers = [], sound = null, maker = null;
 
 function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
 /** Ends the game with a sentence for whoever plays. */
@@ -17,6 +18,8 @@ function stop(title, text) {
   running = false;
   document.querySelector('#loading')?.remove();
   for (const w of workers) w.terminate();
+  maker?.terminate();
+  sound?.close();
   if (document.pointerLockElement) document.exitPointerLock();
   stopped.hidden = false;
   stopped.querySelector('h1').textContent = title;
@@ -86,6 +89,25 @@ async function keyboard({ actions }) {
   if (running) stopped.hidden = true;      // meanwhile the card may be lost, and that has to stay on the page
 }
 
+/** The game's sounds, made in a worker of their own that holds nothing up. A click or a key of any kind lets them begin. */
+function sounds({ game, module }) {
+  if (!game.sounds.length) return null;
+  const made = game.sounds.map(() => { let done; const p = new Promise((d) => { done = d; }); p.done = done; return p; });
+  const w = maker = new Worker('sound-worker.js', { type: 'module' });
+  w.onmessage = ({ data }) => { if (data.done) w.terminate(); else made[data.i].done(data.samples && { samples: data.samples }); };
+  w.onerror = (e) => { e.preventDefault(); w.terminate(); };
+  w.postMessage({ module, count: made.length });
+  const own = game.about.actions.some((a) => a.keys.includes('KeyM')), s = new Sounds(game.sounds, (i) => made[i], { keep: !own }), sign = document.querySelector('#sound');
+  for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
+  let gone = 0;
+  const show = () => { sign.textContent = s.off ? 'Sound off (M)' : 'Sound on (M)'; sign.hidden = false; clearTimeout(gone); gone = setTimeout(() => { sign.hidden = true; }, 1500); };
+  if (!own) addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
+  // it was turned off another day, and nobody should look for the reason
+  if (s.off) addEventListener('keydown', (e) => { if (e.code !== 'KeyM') show(); }, { once: true });
+  return s;
+}
+
 const PAUSE = 1500;      // milliseconds between two pictures
 /** A quiet page over everything while the game's files come: its name, and a line for how many are there. */
 function curtain(name) {
@@ -129,6 +151,7 @@ function live({ game, host, module, words }, cover) {
   });
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
+  sound = sounds({ game, module });
   const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
   if (game.i.has('orc_job')) workers = Array.from({ length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
     const w = new Worker('worker.js', { type: 'module' });
@@ -185,6 +208,7 @@ function live({ game, host, module, words }, cover) {
         actions.forEach((a, k) => { if (a.keys.some((c) => keys.has(c) || taps.has(c))) held |= 1 << k; });
         const bound = mouse === 'look' ? { look: [...look], point: [0, 0] } : { look: [0, 0], point: mouse === 'point' ? [...point] : [0, 0] };
         game.step({ held, ...bound, wheel });
+        sound?.hear(game.heard, game.steps, () => game.camera());
         taps.clear();
         look.fill(0);
         wheel = 0;
@@ -194,6 +218,7 @@ function live({ game, host, module, words }, cover) {
       const why = game.problem();
       if (why) throw Error(why);
       paint(owed);
+      sound?.look(() => game.camera());
       measure(between);
     } catch (e) { return wrong(e); }
     requestAnimationFrame(frame);

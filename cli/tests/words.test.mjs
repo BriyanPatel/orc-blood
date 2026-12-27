@@ -12,6 +12,7 @@ class Fake {
   held(names) { return names.reduce((b, n) => { const k = this.about.actions.findIndex((a) => a.name === n); if (k < 0) throw Object.assign(new Error(n), {}); return b | (1 << k); }, 0); }
   step(i) { this.steps += 1; this.x += i.held & 1; this.turned += i.look[0]; this.log.push(i); }
   numbersText() { return `state ${this.x >= 5 ? 'won' : 'playing'}\nx ${this.x}\n`; }
+  told() { return { ...Object.fromEntries(readNumbers(this.numbersText())), 'sound.step': this.x }; }      // it steps with each metre
 }
 const run = (text) => { const g = new Fake(), play = readPlay(text), p = new Player(g, play); assert.deepEqual(play.wrong, []); while (p.next()); return { g, p }; };
 
@@ -43,6 +44,10 @@ test('a play: numbers, words and true or false are not compared with each other'
   for (const line of ['expect state != 3', 'expect x = won', 'expect x != true']) assert.throws(() => run(`${line}\n`), (e) => e.name === 'GameError' && e.line === 1 && /Compare it with/.test(e.fix), line);
 });
 
+test('a play can expect sounds', () => {
+  const { p } = run('hold right 3\nexpect sound.step = 3\nexpect sound.step < 3');
+  assert.deepEqual(p.judged.map((j) => j.ok), [true, false]);
+});
 test('a play that is written down does the same again', () => {
   const inputs = [...Array(5).fill({ held: 1, look: [0.02, 0], point: [0, 0], wheel: 0 }), { held: 3, look: [0, 0], point: [0.5, 0], wheel: 1 }, { held: 0, look: [0, 0], point: [0, 0], wheel: 0 }];
   const text = writePlay(new Fake(), inputs, { seed: 7n, level: 1, title: 'test', last: ['expect state = won'] }), again = run(text);

@@ -28,6 +28,10 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       problems.push({ where: where(), what: `the game isn't the same every time: after ${one.steps} steps ${key} is ${value} in one run and ${b[key]} in the other`, fix: 'The second run is also drawn. So look whether orc_draw or orc_took changes the game; if not, look for something that isn\'t made from the seed.' });
       return false;
     }
+    if (one.heard !== two.heard) {
+      problems.push({ where: where(), what: `the game doesn't ask for the same sounds every time: after ${one.steps} steps ${JSON.stringify(one.heard.trim())} in one run and ${JSON.stringify(two.heard.trim())} in the other`, fix: 'The second run is also drawn. Look for something in `step` that isn\'t made from the seed and the input.' });
+      return false;
+    }
     for (const why of [one.problem(), two.problem()]) if (why) { problems.push({ where: where(), what: `the game says after ${one.steps} steps: ${why}`, fix: 'That sentence comes from the game (orc_problem). Mend what it names.' }); return false; }
     return true;
   };
@@ -48,10 +52,11 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       text = one.numbersText();
       if (!same(text)) break;
       numbers = Object.fromEntries(readNumbers(text));
+      const told = watch.length || !n ? one.told() : numbers;      // and once in any case: a name may be taken
       if (watch.length && n % every === 0) {
-        const none = watch.find((k) => !(k in numbers));
-        if (none) throw stopped(`the game has no number called ${none}`, `It has: ${Object.keys(numbers).join(', ')}.`);
-        watched.push({ step: one.steps, ...Object.fromEntries(watch.map((k) => [k, numbers[k]])) });
+        const none = watch.find((k) => !(k in told));
+        if (none) throw stopped(`the game has no number called ${none}`, `It has: ${Object.keys(told).join(', ')}.`);
+        watched.push({ step: one.steps, ...Object.fromEntries(watch.map((k) => [k, told[k]])) });
       }
       if (auto && (n >= auto || ['won', 'lost'].includes(numbers.state))) break;
       input = auto ? one.auto() : player.input();
@@ -72,6 +77,16 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     }
     // Once more at the very end, where the last step's picture would show.
     if (!problems.length) { two.draw(640, 360, 1); same(one.numbersText()); }
+    for (const [name, { step, why }] of one.unheard) problems.push({ where: why === 'form' ? 'orc_heard' : `the sound ${name}`, ...({
+      __proto__: null,
+      number: { what: `it was asked for in step ${step} with a loudness, pitch, place or reach that is infinite or no number`, fix: 'Something was divided by 0 there. The page leaves such a sound out.' },
+      play: { what: `it is a loop, and step ${step} plays it once`, fix: 'Use s.hold in every step in which it is to be heard.' },
+      hold: { what: `it sounds once, and step ${step} holds it`, fix: 'Use s.play in the step in which it begins.' },
+      none: { what: `it was asked for in step ${step}, and the game has none of that number`, fix: 'The first .sound(..) in `about` is .Own(0), the next .Own(1).' },
+      many: { what: `with it, step ${step} asks for more than 64 sounds, and the rest is left out`, fix: 'Look for a sound inside a loop, or one that has no condition.' },
+      unknown: { what: `it was asked for in step ${step}, and orc_sounds doesn't name it`, fix: 'Give it the name that stands there, or add it.' },
+      form: { what: `it wrote in step ${step}: ${JSON.stringify(name)}`, fix: 'A line is `play NAME LOUD PITCH` or `hold NAME LOUD PITCH`, with X Y Z REACH after it for a place. See "Sound" in CONTRACT.md.' },
+    }[why] ?? { what: `the game says that something is wrong with it in step ${step}: ${why}`, fix: 'Look for that word in the code that writes orc_heard.' }) });
     const judged = player.judged;
     for (const j of judged) if (!j.ok) problems.push({ where: at(j.line), what: `${j.said}: it is ${j.got} after ${j.step} steps (${clock(j.step)})`, fix: j.said.startsWith('until') ? 'Watch the numbers on the way with --watch, or look with: orc see. What comes after this line was not played.' : 'Either the game is wrong or the play expects the wrong thing. Look with: orc see' });
     return done(judged.length || auto ? 'pass' : 'void', { judged, numbers, memory: { began, ended: one.memory() } });

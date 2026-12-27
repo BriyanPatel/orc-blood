@@ -10,7 +10,7 @@ impl Game for Broken {
     fn about() -> About { about("Broken") }
     fn meshes(level: u32) -> Vec<Mesh> { [] }
     fn start(seed: u64, level: u32) -> Self { Broken { eye: follow(Vec3 {}, []), how: 0, got: Moves {} } }
-    fn step(mut g: Self, i: Input) {
+    fn step(mut g: Self, i: Input, mut s: Sound) {
         g.got = i.now
         g.eye.step(Vec3 {}, i.now.look_x, i.now.look_y, [])
     }
@@ -116,4 +116,20 @@ test "a walker that isn't anywhere shows it" {
     f.soft = NONE
     f.step(Vec3 {}, 0.0, 0.0, level)
     assert !f.seen(1.0).at.is_finite()
+}
+test "asking for the camera gives the newest one, a free one while there is one, and hides nothing that is wrong" {
+    let r = run<Broken>(1, 1)
+    r.step(Moves { look_x: 0.25 })
+    let first = r.eye()
+    assert first == r.picture(1.0).camera && r.eye() == first
+    r.step(Moves { look_x: 0.25 })
+    assert !(r.eye() == first)
+    let free = camera(vec3(9.0, 9.0, 9.0), Vec3 {}, 50.0)
+    r.look_from(.Some(free))
+    assert r.eye() == free
+    r.look_from(.None)
+    r.game.how = 4
+    r.step(Moves {})
+    r.eye()
+    assert !r.problem().is_empty()
 }

@@ -1,0 +1,25 @@
+namespace plain
+
+test "every sound is there, within bounds, and ends softly" {
+    for l in kit.all_likes() {
+        let made = make(kit.Tone { like: l })
+        assert made.len() > 2000
+        let top = 0.0f32
+        for x in made { assert x.is_finite() ; top = top.max(x.abs()) }
+        assert top > 0.2 && top <= 0.86
+        // begins and ends in silence, or goes on where it began
+        let (first, last) = (made[0], made[made.len() - 1])
+        if l.goes_on() { assert (first - last).abs() < 0.12 } else { assert first.abs() < 0.01 && last.abs() < 0.01 }
+    }
+}
+test "numbers that are none do no harm" {
+    let odd = make(kit.Tone { like: .Hit, pitch: std.f32.NAN, long: std.f32.INFINITY, bright: -3.0, body: 99.0 })
+    for x in odd { assert x.is_finite() && x.abs() <= 0.86 }
+}
+test "any seed makes a sound, and another one makes another" {
+    for seed in [0u64, 1, 1 << 58, 0xFFFFFFFFFFFFFFFF] { for like in [kit.Like.Break, kit.Like.Engine] { assert make(kit.Tone { like, seed }).len() > 2000 } }
+    let (a, b) = (make(kit.Tone { like: .Hit, seed: 1 }), make(kit.Tone { like: .Hit, seed: 2 }))
+    let far = 0.0f32
+    for i in 0..a.len() { far = far.max((a[i] - b[i]).abs()) }
+    assert far > 0.05
+}

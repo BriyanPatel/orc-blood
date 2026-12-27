@@ -4,8 +4,8 @@
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done'];
-const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want']];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done', 'orc_sounds', 'orc_sound', 'orc_heard'];
+const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want'], ['orc_sounds', 'orc_sound'], ['orc_sound', 'orc_heard'], ['orc_heard', 'orc_sounds']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
 /** Something is wrong with the game itself. `what` says it, `fix` says what to do. */
@@ -108,6 +108,35 @@ export function readNumbers(text) {
   return out;
 }
 
+/** The sounds a module has, in their order: [{ name, loops, vary }]. Empty for a game without any. `odd` beside them: what its
+ *  `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
+export function readSounds(instance) {
+  if (!instance.has('orc_sounds')) return Object.assign([], { odd: [] });
+  let list;
+  try { list = JSON.parse(instance.text('orc_sounds')); } catch (e) { if (e instanceof GameError) throw e; throw new GameError(`orc_sounds is not JSON: ${e.message}`, 'See "Sound" in CONTRACT.md for its form.'); }
+  if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
+  const odd = list.filter((s) => s.wrong), seen = new Set();
+  list = list.filter((s) => !s.wrong);
+  for (const { name, loops } of list) {
+    if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
+    if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the one in `.sound(..)` another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
+    if (typeof loops !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} loops`, 'Give it `loops`: true or false.');
+    seen.add(name);
+  }
+  return Object.assign(list, { odd });
+}
+/** The samples of the `i`-th sound, copied out: a view would die when the module's memory grows. */
+export function makeSound(instance, i) {
+  for (let room = 1 << 20; ;) {
+    const at = instance.alloc(room * 4), n = instance.call('orc_sound', i, at, room) >>> 0;
+    const made = n <= room ? new Float32Array(instance.e.memory.buffer, at, n).slice() : null;
+    instance.call('blood_free', at, room * 4);
+    if (made) return made;
+    if (n > 60 * 48000) throw new GameError(`sound ${i} is ${Math.round(n / 48000)} seconds long`, 'A minute is the most.');
+    room = n;
+  }
+}
+
 const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 
 /** A running game. */
@@ -124,6 +153,12 @@ export class Game {
     this.steps = 0;
     this.wanted = 0;
     this.files = [];
+    this.sounds = readSounds(this.i);
+    /** What the last step asked to be heard, and how often each sound was begun since the start. */
+    this.heard = '';
+    this.begun = Object.fromEntries(this.sounds.map((s) => [s.name, 0]));
+    /** What was asked for and can't be heard: the first step of each name, and why. */
+    this.unheard = new Map();
   }
   readAbout() {
     const text = this.i.text('orc_about');
@@ -148,6 +183,22 @@ export class Game {
   step({ held, look, point, wheel } = NOTHING) {
     this.i.call('orc_step', this.h, held, look[0], look[1], point[0], point[1], wheel);
     this.steps += 1;
+    if (this.i.has('orc_heard')) this.listen();
+  }
+  // After every step, for the page may take several for one picture.
+  listen() {
+    const were = this.holding ?? new Map(), once = new Set(), holding = this.holding = new Map();
+    this.heard = this.i.text('orc_heard', this.h);
+    for (const line of this.heard.split('\n')) {
+      if (!line) continue;
+      const w = line.split(' '), [what, name] = w, sound = this.sounds.find((s) => s.name === name);
+      const why = what === 'wrong' && w.length === 3 ? w[2] : !['play', 'hold'].includes(what) || ![4, 8].includes(w.length) ? 'form' : !sound ? 'unknown'
+        : sound.loops !== (what === 'hold') ? what : w.slice(2).every((x) => /^-?\d+(\.\d+)?$/.test(x)) ? null : 'number';
+      if (why) { const whose = why === 'form' ? line : name; if (!this.unheard.has(whose)) this.unheard.set(whose, { step: this.steps, why }); } else if (what === 'play') once.add(name); else holding.set(name, (holding.get(name) ?? 0) + 1);
+    }
+    // As the page plays it: the same twice in a step is heard once, and a loop is begun when there are more of it than before.
+    for (const name of once) this.begun[name] += 1;
+    for (const [name, n] of holding) this.begun[name] += Math.max(0, n - (were.get(name) ?? 0));
   }
   /** The commands for one picture, as a copy. */
   draw(width, height, between = 1) {
@@ -158,6 +209,14 @@ export class Game {
   }
   numbersText() { return this.i.text('orc_numbers', this.h); }
   numbers() { return Object.fromEntries(readNumbers(this.numbersText())); }
+  /** The game's numbers, and how often each sound was begun: `sound.pass`. That is what plays can expect. */
+  told() {
+    const own = this.numbers();
+    if (!this.sounds.length) return own;
+    const taken = Object.keys(own).find((k) => k.startsWith('sound.'));
+    if (taken) throw new GameError(`the game has a number called ${taken}`, 'Names that begin with `sound.` are for how often each sound was begun. Give it another name.');
+    return { ...own, ...Object.fromEntries(Object.entries(this.begun).map(([k, n]) => [`sound.${k}`, n])) };
+  }
   problem() { return this.i.text('orc_problem', this.h); }
   words() { return this.i.has('orc_words') ? this.i.text('orc_words', this.h) : ''; }
   camera() {

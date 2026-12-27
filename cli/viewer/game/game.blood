@@ -10,7 +10,7 @@ impl kit.Game for Play {
     fn about() -> kit.About { kit.about("A model").model("model.glb").action("hide", []) }
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(_seed: u64, _level: u32) -> Play { Play {} }
-    fn step(mut g: Play, i: kit.Input) { g.hidden = i.holds(HIDE) }
+    fn step(mut g: Play, i: kit.Input, mut s: kit.Sound) { g.hidden = i.holds(HIDE) }
     fn draw(g: Play, mut p: kit.Picture) {
         p.sky = kit.rgb(0x8FA3B5)
         p.horizon = kit.rgb(0xAEBBC6)

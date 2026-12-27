@@ -5,16 +5,17 @@ import path from 'node:path';
 import { STEPS } from '../web/game.js';
 import { inLine } from './line.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
-import { bringPackages, build, filesIn, findGame, fromBlood, short, sum } from './project.mjs';
+import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
 import { runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
+import { heardOf } from './sound.mjs';
 import { Stage } from './stage.mjs';
 import { BLOOD, runBlood, systemClang } from './tools.mjs';
 
 export const help = `orc check [--quick] [--json]
   Looks at everything a program can judge, and says for each mistake what it is, where it is and what to do:
-  types, the rules of a game's folder, files, shaders, the game's own unit tests, and every play that passed once.
+  types, the rules of a game's folder, files, shaders, sounds, the game's own unit tests, and every play that passed once.
   --quick   only types and rules, in a second or two. The rest is then named as not checked.`;
 
 /** The rules that need no compiler. */
@@ -106,7 +107,7 @@ export async function judge(game, quick) {
   let made = null;
   const answer = (unchecked) => ({ made, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, unchecked: [...unchecked, ...notes, ...p.notes], lines } });
   const never = ['how it looks and whether it is fun: look with orc see, and let somebody play', 'speed: everything here is drawn in software', 'other browsers than Chromium'];
-  const rest = (why) => [`files, shaders, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
+  const rest = (why) => [`files, shaders, sounds, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
 
   await bringPackages(game);
   const types = fromBlood(game, await runBlood(['--json', '--all-errors', 'check'], { cwd: game }));
@@ -118,6 +119,11 @@ export async function judge(game, quick) {
   problems.push(...made.problems);
   add('build', made.problems, 'the browser\'s module and what it exports');
   if (!made.module) return answer(rest('the game doesn\'t build yet'));
+
+  let heard;
+  try { heard = heardOf(made.module); } catch (e) { if (!isGameError(e)) throw e; heard = { list: [0], problems: [{ where: 'the sounds', what: e.message, fix: e.fix }] }; }
+  problems.push(...heard.problems);
+  if (heard.list.length) add('sounds', heard.problems, 'each made once and measured: not empty, not clipped, no tick at an end');
 
   // These three don't touch each other's files, so they go side by side.
   const clang = systemClang() >= 16, tests = filesIn(path.join(game, 'game')).filter((f) => f.endsWith('.blood') && /^\s*test\s+"/m.test(fs.readFileSync(path.join(game, 'game', f), 'utf8')));

@@ -10,7 +10,8 @@
 //     tap restart                                  held for one step, then let go for one
 //     until state = won within 60s hold thrust     plays on until it is true; a fail when it never is
 //     expect score >= 3                            is it true now?
-import { GameError, STEPS, readNumbers } from './game.js';
+//     expect sound.pass >= 3                       how often a sound was begun so far
+import { GameError, STEPS } from './game.js';
 
 const OPS = { '=': (a, b) => a === b, '!=': (a, b) => a !== b, '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b };
 export const LEVELS = { low: 0, medium: 1, high: 2 };
@@ -124,7 +125,7 @@ export class Player {
   /** The input for the next step, or null when the play is over. */
   input() {
     for (; !this.stopped && this.order < this.play.orders.length; this.order++, this.gone = 0) {
-      const o = this.play.orders[this.order], now = () => Object.fromEntries(readNumbers(this.game.numbersText()));
+      const o = this.play.orders[this.order], now = () => this.game.told();
       if (o.kind === 'expect' || o.kind === 'until') {
         const numbers = now(), ok = this.judge(o, numbers), late = o.kind === 'until' && !ok && this.gone >= o.steps;
         if (o.kind === 'expect' || ok || late) this.judged.push({ line: o.line, said: o.said, ok, got: numbers[o.name], step: this.game.steps });

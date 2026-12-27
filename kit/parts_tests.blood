@@ -69,7 +69,7 @@ impl Game for Tiny {
     fn about() -> About { about("Tiny \"one\"").action("go", ["KeyW", "ArrowUp"]).action("jump", ["Space"]).mouse(.Look) }
     fn meshes(level: u32) -> Vec<Mesh> { [] }
     fn start(seed: u64, level: u32) -> Self { Tiny { hero: walker(Vec3 {}), level: [block(vec3(0.0, -0.5, 0.0), vec3(40.0, 1.0, 40.0))], jumps: 0 } }
-    fn step(mut g: Self, i: Input) {
+    fn step(mut g: Self, i: Input, mut s: Sound) {
         g.hero.step(wish(0.0, i.axis(9, GO), 0.0), i.pressed(JUMP), i.holds(JUMP), g.level)
         if g.hero.steer.jumped { g.jumps += 1 }
     }

@@ -12,7 +12,8 @@ pub trait Game {
     fn meshes(level: u32) -> Vec<Mesh>
     /// A new game. `level` is only for the picture: 0 low, 1 medium, 2 high.
     fn start(seed: u64, level: u32) -> Self
-    fn step(mut g: Self, i: Input)
+    /// 1/60 s of the game. `s` takes what is to be heard: `s.play(.Pass, kit.How {})`. It is empty when a step begins.
+    fn step(mut g: Self, i: Input, mut s: Sound)
     /// Fills an empty picture. It can't change the game.
     fn draw(g: Self, mut p: Picture)
     fn state(g: Self) -> State
@@ -35,14 +36,42 @@ pub enum Mouse {
     Point
 }
 
-pub struct About { priv name: str, priv mouse: Mouse, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str> }
+pub struct About { priv name: str, priv mouse: Mouse, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Tone)>, priv tones: Vec<(Like, Tone)> }
 
-pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, actions: [], models: [] } }
+pub fn about(name: str) -> About { About { name: name.clone(), mouse: .None, actions: [], models: [], sounds: [], tones: [] } }
 pub fn About.mouse(move a: About, mouse: Mouse) -> About { a.mouse = mouse ; a }
 /// A model of the game's own: a .glb file below `assets/`. The first is `.Model(0)`. What a file has to be like stands in
 /// README.md.
 pub fn About.model(move a: About, file: str) -> About { a.models.push(file.clone()) ; a }
 pub fn About.models(a: About) -> Vec<str> { a.models.clone() }
+/// A sound of the game's own, made from one of the kit's: `.sound("gate", kit.Tone { like: .Pass, pitch: 1.2 })`. The first is
+/// `.Own(0)`. Its name is for plays and tools: small letters, digits, _ and -, beginning with a letter.
+pub fn About.sound(move a: About, name: str, tone: Tone) -> About { a.sounds.push((name.clone(), tone)) ; a }
+/// One of the kit's own, made differently: `.retune(.Hit, kit.Tone { like: .Hit, body: 0.9 })`.
+pub fn About.retune(move a: About, what: Like, tone: Tone) -> About { a.tones.push((what, tone)) ; a }
+/// All that can be asked for: the kit's own, then the game's.
+pub fn About.all_sounds(a: About) -> Vec<(str, Tone)> {
+    let out: Vec<(str, Tone)> = []
+    for l in all_likes() {
+        let tone = Tone { like: l }
+        // a loop stays a loop
+        for (what, other) in a.tones { if what == l && other.like.goes_on() == l.goes_on() { tone = other } }
+        out.push((l.name(), tone))
+    }
+    for (name, tone) in a.sounds { out.push((name.clone(), tone)) }
+    out
+}
+/// What a `retune` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
+/// played once, nor the other way) or `own` (the game's own are made as they should be, in `.sound`).
+pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for (what, tone) in a.tones {
+        if what is .Own(k) { out.push((if k.to_u64() < a.sounds.len() { a.sounds[k.to_u64()].0.clone() } else { "own" }, "own")) }
+        else if what.goes_on() != tone.like.goes_on() { out.push((what.name(), "loop")) }
+    }
+    out
+}
+fn About.own_sounds(a: About) -> Vec<(str, bool)> { [(s.0.clone(), s.1.like.goes_on()) for s in a.sounds] }
 /// The first action is number 0, the next 1, and so on, up to 24. Give them the same numbers as constants:
 /// `const JUMP: u32 = 0`. A name begins with a small letter, has only small letters, digits, _ and -, and comes once;
 /// the page refuses others. `keys` are the browser's names (`KeyW`, `Space`, `ArrowUp`), or `Mouse0`, `Mouse1`, `Mouse2`.
@@ -167,16 +196,22 @@ pub struct Run<G> {
     priv free: Option<Camera>
     /// The last one that was whole.
     priv camera: Camera
+    /// The step after which it was drawn, and one more: 0 is never.
+    priv seen: u64
     priv wrong: str
+    /// What the last step asked to be heard.
+    pub sound: Sound
 }
 
 pub fn run<G: Game>(seed: u64, level: u32) -> Run<G> {
-    Run { game: G.start(seed, level), steps: 0, before: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, wrong: "" }
+    Run { game: G.start(seed, level), steps: 0, before: 0, free: .None, camera: Camera { at: vec3(0.0, 5.0, 10.0) }, seen: 0, wrong: "", sound: Sound.new(G.about()) }
 }
 pub fn Run.step<G: Game>(mut r: Run<G>, now: Moves) {
     let input = now
     r.note(mend_moves(mut input))
-    r.game.step(Input { now: input, before: r.before })
+    // emptied here and not at the end, so that it can be read as often as somebody likes between two steps
+    r.sound.clear()
+    r.game.step(Input { now: input, before: r.before }, mut r.sound)
     r.before = now.held
     r.steps += 1
 }
@@ -199,6 +234,11 @@ pub fn Run.look_from<G: Game>(mut r: Run<G>, camera: Option<Camera>) {
     if camera is .Some(c) { if !odd_camera(c).is_empty() { return } }
     r.free = camera
 }
+/// Where the game is seen from now. The whole picture is made for it only when there is none since the last step.
+pub fn Run.eye<G: Game>(mut r: Run<G>) -> Camera {
+    if r.seen != r.steps + 1 { r.picture(1.0) }
+    r.free ?? r.camera
+}
 /// Nothing in it is infinite or no number at all: what was is left out, and `problem` tells of it.
 pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     let p = Picture.new()
@@ -207,6 +247,7 @@ pub fn Run.picture<G: Game>(mut r: Run<G>, between: f32) -> Picture {
     r.game.draw(mut p)
     r.note(p.mend(r.camera))
     r.camera = p.camera
+    r.seen = r.steps + 1
     if r.free is .Some(c) { p.camera = c }
     p
 }

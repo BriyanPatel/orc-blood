@@ -20,6 +20,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
+| `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
 | `effects.blood` | Sparks, smoke, dust, trails | `p.burst(g.seed, "coin", at, age, kit.Burst {})` |
 | `game.blood` | What a game is: the trait `kit.Game` | see below |
@@ -43,7 +44,7 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - `haze` is how far one sees, in metres; 0 is for ever.
 
 ## Not in it
-Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch, sound.
+Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch, music.
 
 ## Checks
 ```sh

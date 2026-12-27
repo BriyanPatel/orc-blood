@@ -123,7 +123,7 @@ pub fn problem<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 }
 pub fn camera<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
     let s = std.hot.box_take<Stage<G>>(h)
-    let c = s.run.picture(1.0).camera
+    let c = s.run.eye()
     std.hot.box_put(h, move s)
     give_floats(mut out, eleven(c))
 }

@@ -1,0 +1,110 @@
+// The sounds of a game: what the measuring finds, how the page reads and places them, and that nothing there ever throws.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { judged, measure, picture, wav } from '../lib/sound.mjs';
+import { Game, readSounds } from '../web/game.js';
+import { MOST, RATE, Sounds, placed, readHeard, varied } from '../web/sound.js';
+
+const tone = (hz, seconds, loud = 0.5, ends = 0.01) => Float32Array.from({ length: RATE * seconds }, (_, i) => Math.sin(2 * Math.PI * hz * i / RATE) * loud * Math.min(1, i / RATE / ends, (seconds - (i + 1) / RATE) / ends));
+const faults = (x, loops) => judged('it', measure(x, loops), loops);
+
+test('a measured tone is what it was made of', () => {
+  const m = measure(tone(1000, 1));
+  assert.equal(m.seconds, 1);
+  assert.ok(Math.abs(m.peak - 0.5) < 0.005 && Math.abs(m.tones[0] - 1000) < 24 && m.middle > 98, JSON.stringify(m));
+  assert.ok(Math.abs(m.loud - 20 * Math.log10(0.5 / Math.SQRT2)) < 0.2, `${m.loud} dB`);
+});
+test('it tells what the small speakers of a laptop hardly play', () => {
+  const deep = tone(70, 1), both = deep.map((v, i) => v * 0.7 + Math.sin(2 * Math.PI * 500 * i / RATE) * 0.3 * Math.min(1, i / 480, (RATE - 1 - i) / 480));
+  assert.ok(measure(deep).carried < 5 && measure(tone(500, 1)).carried > 95, 'the share from 150 to 1500 Hz');
+  assert.match(faults(deep).hints[0].what, /laptop/);
+  assert.deepEqual(faults(both).hints, []);
+});
+test('it finds silence, clipping, ticks, bad seams, beeps and numbers that are none', () => {
+  assert.match(faults(new Float32Array(9600)).problems[0].what, /nothing is to be heard/);
+  assert.match(faults(tone(100, 0.5, 3).map((v) => Math.max(-1, Math.min(1, v)))).problems[0].what, /clipped/);
+  assert.match(faults(tone(100, 0.5).subarray(0, 9000)).problems[0].what, /tick/);
+  assert.match(faults(tone(1000, 1)).hints[0].what, /beep/);
+  assert.match(faults(Float32Array.of(0, NaN, 0)).problems[0].what, /no number/);
+  const whole = Float32Array.from({ length: RATE }, (_, i) => Math.sin(2 * Math.PI * 100 * i / RATE) * 0.5);
+  assert.equal(faults(whole, true).problems.length, 0);
+  assert.match(faults(whole.subarray(0, RATE - 120), true).problems[0].what, /doesn't fit/);
+});
+test('the files begin as such files do', () => {
+  const x = tone(440, 0.2);
+  assert.equal(wav(x).toString('latin1', 0, 4), 'RIFF');
+  assert.equal(wav(x).length, 44 + x.length * 2);
+  assert.equal(picture(x).readUInt32BE(0), 0x89504e47);
+});
+
+// The page's player, with a browser made of cardboard.
+class Param { constructor() { this.value = 0; this.calls = []; } setTargetAtTime(v, t, s) { assert.ok([v, t, s].every(Number.isFinite)); this.to = v; this.calls.push(v); } cancelScheduledValues() {} }
+class Node_ { constructor() { for (const k of ['gain', 'frequency', 'pan', 'playbackRate', 'threshold', 'knee', 'ratio', 'attack', 'release']) this[k] = new Param(); } connect() {} disconnect() {} start() { this.started = true; } stop(t) { this.stops = t; } }
+class Fake { constructor() { this.state = 'suspended'; this.currentTime = 1; this.made = []; } resume() { this.state = 'running'; return Promise.resolve(); } suspend() { this.state = 'suspended'; return Promise.resolve(); }
+  createGain() { return new Node_(); } createDynamicsCompressor() { return new Node_(); } createBiquadFilter() { return new Node_(); } createStereoPanner() { return new Node_(); } createBufferSource() { const n = new Node_(); this.made.push(n); return n; } createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; } }
+const cam = { eye: [0, 0, 0], ahead: [0, 0, -1], up: [0, 1, 0] }, list = [{ name: 'hit' }, { name: 'engine', loops: true }], make = async () => ({ samples: new Float32Array(100) });
+const ready = async (o = {}) => { const s = new Sounds(list, make, { Context: Fake, page: { hidden: false }, store: null, ...o }); await new Promise((d) => setTimeout(d)); return s; };
+test('places: right is right, far is faint and dull', () => { assert.ok(placed(cam, [10, 0, 0]).side > 0.5); assert.ok(placed(cam, [-10, 0, 0]).side < -0.5); assert.equal(placed(cam, [0, 0, -2]).loud, 1); assert.ok(Math.abs(placed(cam, [0, 0, -25]).loud - 0.1) < 1e-9 && placed(cam, [0, 0, -51]).loud === 0 && placed(cam, [0, 0, -51], 200).loud > 0.3); assert.ok(placed(cam, [0, 0, -600]).open < 2000); assert.equal(placed(cam, [0, 0, 0]).side, 0); });
+test('lines: two loops of a name stay two; odd lines are passed over', () => { const r = readHeard('play hit 0.9 1\nhold engine 1 1\nhold engine 1 2 1 2 3 25\nwrong hit\nplay x\n'); assert.equal(r.length, 3); assert.equal(r[0].loud, 0.9); assert.deepEqual([r[1].key, r[2].key], ['engine 0', 'engine 1']); });
+test('nothing before a key, then it plays; a loop that is not held any more ends', async () => { const s = await ready(); s.hear('play hit 1 1\n', 1, () => cam); assert.equal(s.ctx, null); s.wake(); s.hear('play hit 1 1\nhold engine 1 1\n', 2, () => cam); assert.equal(s.ctx.made.length, 2); assert.equal(s.held.size, 1); s.hear('hold engine 0.5 2\n', 3, () => cam); assert.equal(s.ctx.made.length, 2); const [v] = s.held.values(); assert.equal(v.gain.gain.to, 0.5); s.hear('', 4, () => cam); assert.equal(s.held.size, 0); assert.ok(v.source.stops > 1); });
+test('never more than so many at once', async () => { const s = await ready(); s.wake(); for (let i = 0; i < 100; i++) s.hear('play hit 1 1\n', i, () => cam); assert.equal(s.voices.size, MOST); });
+test('a broken browser, no browser, a camera that throws: silence', async () => { for (const Context of [undefined, class { constructor() { throw Error('no'); } }]) { const s = await ready({ Context: Context ?? null }); s.wake(); s.hear('play hit 1 1\n', 1, () => cam); s.mute(); s.sleep(true); s.close(); } const s = await ready(); s.wake(); s.hear('play hit 1 1 1 2 3 25\n', 1, () => { throw Error('x'); }); });
+test('mute is kept, and a hidden page sleeps', async () => { const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }; const s = await ready({ store }); s.wake(); assert.equal(s.mute(), true); assert.equal((await ready({ store })).off, true); s.sleep(true); assert.equal(s.ctx.state, 'suspended'); });
+test('the same step varies the same', () => { assert.equal(varied(7), varied(7)); for (let i = 0; i < 999; i++) assert.ok(Math.abs(varied(i) - 1) <= 0.03 + 1e-9); });
+
+test('twice in a step is once, the louder as it is heard from here', async () => {
+  const s = await ready(); s.wake();
+  s.hear('play hit 0.5 1\nplay hit 0.9 1\n', 1, () => cam);
+  assert.equal(s.ctx.made.length, 1); assert.equal([...s.voices][0].level, 0.9);
+  s.hear('play hit 0.9 1 0 0 -40 25\nplay hit 0.8 1 0 0 -2 25\n', 2, () => cam);
+  assert.equal(s.ctx.made.length, 2); assert.equal([...s.voices][1].level, 0.8);
+});
+test('what goes wrong with one sound leaves the others alone, and loops still end', async () => {
+  const many = [{ name: 'none' }, { name: 'bad' }, ...list], s = await ready();
+  const t = new Sounds(many, async (i) => ({ samples: new Float32Array(many[i].name === 'none' ? 0 : 100) }), { Context: Fake, page: { hidden: false }, store: null });
+  await new Promise((d) => setTimeout(d)); t.wake(); let tries = 0; const make = t.ctx.createBuffer; t.ctx.createBuffer = (c, n, r) => { if (tries++ === 1) throw Error('no'); return make(c, n, r); };
+  t.hear('hold engine 1 1\n', 1, () => cam); assert.equal(t.held.size, 1);
+  t.hear('play none 1 1\nplay bad 1 1\nplay hit 1 1\n', 2, () => cam);
+  assert.equal(t.voices.size, 1); assert.equal(t.held.size, 0); t.hear('play bad 1 1\n', 3, () => cam); assert.equal(tries, 3);
+  s.wake(); s.hear('hold engine 1 1\n', 1); s.hear('play hit 1 1 1 2 3 0\n', 2, () => { throw Error('x'); }); assert.equal(s.held.size, 0); assert.equal(s.voices.size, 1);
+  s.camera = cam; s.hear('play hit NaN 1 1 2 3 0\n', 3, () => cam); for (const v of s.voices) assert.ok(Number.isFinite(v.level));
+});
+test('the camera is asked once a picture, and only when sounds have places', async () => {
+  const s = await ready(); let asked = 0; const camera = () => { asked += 1; return cam; };
+  s.wake(); s.hear('play hit 1 1\n', 1, camera); s.look(camera); assert.equal(asked, 0);
+  for (let i = 0; i < 6; i++) s.hear('play hit 1 1 1 2 3 25\n', i, camera); assert.equal(asked, 1); s.look(camera); assert.equal(asked, 2);
+});
+test('Escape opens nothing, a broken start is tried again, and who can\'t unmute isn\'t muted', async () => {
+  const user = { hasBeenActive: false }, s = await ready({ user }); s.wake(); assert.equal(s.ctx, null); user.hasBeenActive = true; s.wake(); assert.ok(s.ctx);
+  let first = true; const t = await ready({ Context: class extends Fake { createGain() { if (first) { first = false; throw Error('no'); } return super.createGain(); } } }); t.wake(); assert.equal(t.ctx, null); t.wake(); assert.ok(t.ctx && t.out);
+  const store = { getItem: () => 'off', setItem() {} }; assert.equal((await ready({ store })).off, true); assert.equal((await ready({ store, keep: false })).off, false);
+});
+
+// What the tools make of a module's words, with a module made of cardboard.
+const module_ = (sounds) => ({ has: (n) => n !== 'orc_took', text: () => JSON.stringify(sounds) });
+test('a wrong name is told by its name', () => {
+  const s = (name) => ({ name, loops: false });
+  assert.throws(() => readSounds(module_([s('hit'), s('hit')])), (e) => /two sounds are called hit/.test(e.message) && /retune/.test(e.fix));
+  assert.throws(() => readSounds(module_([s('Gate')])), /"Gate"/);
+  const list = readSounds(module_([s('hit'), { name: 'hit', wrong: 'loop' }])); assert.equal(list.length, 1); assert.deepEqual(list.odd, [{ name: 'hit', wrong: 'loop' }]);
+});
+test('sounds are counted as they are heard, and every line that can\'t be is told', () => {
+  let says = ''; const g = Object.assign(Object.create(Game.prototype), { sounds: [{ name: 'hit', loops: false }, { name: 'engine', loops: true }], begun: { hit: 0, engine: 0 }, heard: '', unheard: new Map(), steps: 1, i: { text: () => says } });
+  const step = (text) => { says = text; g.listen(); };
+  step('play hit 1 1\nplay hit 0.5 1\n'); assert.equal(g.begun.hit, 1);
+  step('hold engine 1 1\n'); step('hold engine 1 1\nhold engine 0.5 2\n'); assert.equal(g.begun.engine, 2); step('hold engine 1 1\n'); step(''); step('hold engine 1 1\n'); assert.equal(g.begun.engine, 3);
+  assert.equal(g.unheard.size, 0);
+  for (const [line, why] of [['plya hit 1 1', 'form'], ['play hit', 'form'], ['play hit NaN 1', 'number'], ['play engine 1 1', 'play'], ['hold hit 1 1', 'hold'], ['play moo 1 1', 'unknown'], ['wrong own.3 none', 'none']]) { g.unheard.clear(); step(`${line}\n`); assert.equal([...g.unheard.values()][0]?.why, why, line); }
+  assert.equal(g.begun.hit, 1);
+});
+test('a number called sound.on is a game\'s own when it has no sounds', () => {
+  const g = (sounds) => Object.assign(Object.create(Game.prototype), { sounds, begun: {}, numbers: () => ({ 'sound.on': 1 }) });
+  assert.deepEqual(g([]).told(), { 'sound.on': 1 }); assert.throws(() => g([{ name: 'hit' }]).told(), /sound\.on/);
+});
+test('short, odd and nearly seamless sounds are judged fairly', () => {
+  assert.deepEqual(faults(tone(1000, 0.004, 0.5, 0.001)).problems, []);
+  const one = tone(300, 0.5); one[9000] = 1; assert.deepEqual(faults(one).problems, []);
+  const none = tone(300, 0.5); none[50] = NaN; none[60] = Infinity; const m = measure(none); assert.equal(m.odd, 2); assert.ok([m.loud, m.offset, m.low, m.one].every(Number.isFinite), JSON.stringify(m));
+  const wave = Float32Array.from({ length: RATE }, (_, i) => Math.sin(2 * Math.PI * 50 * i / RATE) * 0.5); assert.deepEqual(faults(wave, true).problems, []);
+  assert.match(faults(wave.subarray(0, RATE - 200), true).problems[0].what, /doesn't fit/);
+});

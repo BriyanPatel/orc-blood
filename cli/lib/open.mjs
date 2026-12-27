@@ -16,6 +16,7 @@ export const help = `orc open [FOLDER] [--no-browser] [--port N] [--json]
   Play the game in your own browser: builds it, serves it on this computer only, and says its address.
   At a terminal it also opens the browser. It doesn't when an agent or a script runs it, over SSH, with --json or
   --no-browser, or with ORC_NO_BROWSER set: then open the address yourself.
+  The game's sounds begin with the first key or click, and M turns them off and on, unless the game uses M itself.
   When a file of the game changes, it is built again and the page begins anew. A change that doesn't build is told here and
   on the page, and the game goes on as it was. Ctrl+C ends it.`;
 

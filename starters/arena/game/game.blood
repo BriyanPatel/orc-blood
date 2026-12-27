@@ -102,7 +102,7 @@ impl kit.Game for Play {
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
     fn start(seed: u64, level: u32) -> Self { begins(seed, level, 0) }
 
-    fn step(mut g: Self, i: kit.Input) {
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
         // R is a new game at any time. Space and Enter go on after an end, once its words are there to read: after a loss
         // with the same round, after the win with a new game.
         let since = g.show.since(g.show.ended)

@@ -80,8 +80,31 @@ The tools look whether they are there.
 | `orc_job(h, out: [u8]) -> u32` | Work for another thread, one job at a time; nothing when there is none |
 | `orc_run_job(job: [u8], out: [u8]) -> u32` | Does it. Called in an instance that knows nothing of the game |
 | `orc_job_done(h, result: [u8])` | Its result. In the tools: at once, in order, before the next step |
+| `orc_sounds(out: [u8]) -> u32` | The sounds there are, see below. Needs no running game |
+| `orc_sound(i: u32, out: [f32]) -> u32` | The samples of the `i`-th one, a minute at most. Needs no running game: the page calls it in a worker of its own |
+| `orc_heard(h, out: [u8]) -> u32` | What the last step asked to be heard. It stays until the next step, and reading it changes nothing |
 
-Sound is not in version 1.
+A game has all three for sound or none of them. One without is silent.
+
+### Sound
+
+`orc_sounds` gives JSON, in the order of `orc_sound`: `[{"name": "pass", "loops": false, "vary": 0}]`. A name begins with a small letter and has only small letters, digits, `_` and `-`; each comes once. `vary` is how far the pitch may differ from one time to the next, 0.03 for three hundredths. The samples are 32-bit numbers from -1 to 1, 48,000 a second, one channel. A loop has to go on at its beginning without a seam. After the sounds there may be some `{"name": "hit", "wrong": "loop"}`: what the game's `about` asks of a sound and can't be, `loop` (one that goes on made into one that sounds once, or the other way) or `own` (one of the game's own retuned). The page passes them over, `orc sound` and `orc check` tell them.
+
+`orc_heard` gives one thing a line. The host reads it after every step:
+
+```
+play NAME LOUD PITCH            once
+play NAME LOUD PITCH X Y Z REACH    at a place in the world, and how far it is heard, in metres, 1 or more
+hold NAME LOUD PITCH            a loop; it fades out after a step that doesn't hold it. A place may follow, too
+wrong NAME WHY                  number: one of its numbers is infinite or none; play: a loop was played; hold: one that
+                                sounds once was held; none: there is no such sound; many: it was one more than a step may ask for
+```
+
+- `LOUD` is 0 to 1, `PITCH` 0.1 to 4, 1 as made.
+- The page passes over a name that doesn't exist and a `wrong` line. The tools call both a fault, and a line that hasn't this form.
+- The same name played twice in a step is heard once, the louder one. At most 24 sounds are heard at once; the faintest ends first.
+- The host says when sound may begin: after the first key or click, never in a hidden page, and not while it is muted. M mutes and unmutes, and the page remembers it. In a game that has `KeyM` in one of its actions, M is the game's, and there is no other way to mute it. Nothing of that comes back to the game.
+- In plays, `sound.NAME` is how often a sound was begun so far, as it is heard: twice in a step counts once, and a loop counts when it begins. So no number of the game may begin with `sound.`.
 
 ### Text and boxes
 

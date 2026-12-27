@@ -9,6 +9,7 @@ const COMMANDS = {
   check: ['is anything wrong?', async () => { const m = await import('./lib/check.mjs'); return { run: m.check, help: m.help }; }],
   see: ['what does it look like?', async () => { const m = await import('./lib/see.mjs'); return { run: m.see, help: m.help }; }],
   play: ['does it play as it should?', async () => { const m = await import('./lib/play.mjs'); return { run: m.play, help: m.help }; }],
+  sound: ['what are its sounds like?', async () => { const m = await import('./lib/sound.mjs'); return { run: m.sound, help: m.help }; }],
   open: ['play it in your own browser', async () => { const m = await import('./lib/open.mjs'); return { run: m.open, help: m.help }; }],
   model: ['is this .glb fit for a game?', async () => { const m = await import('./lib/model.mjs'); return { run: m.model, help: m.help }; }],
   publish: ['make the folder that goes online', async () => { const m = await import('./lib/publish.mjs'); return { run: m.publish, help: m.help }; }],
