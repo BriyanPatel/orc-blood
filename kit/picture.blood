@@ -131,6 +131,11 @@ pub struct Picture {
     /// So far one sees before everything has faded into the horizon, metres. Half as far, half the colour is left.
     /// 0: for ever.
     pub haze: f32 = 0.0
+    /// Mist that lies low, thick at `mist_level` and thinner with every metre above it. 0: none, 1: at its level one sees about 10 m.
+    pub mist: f32 = 0.0
+    pub mist_level: f32 = 0.0
+    /// So many metres higher about a third of it is left.
+    pub mist_high: f32 = 2.0
     /// The engine's own pictures of limestone and leaves lie on what is made of these. false: they are worked out from numbers, as
     /// all other stuffs are, for a game that looks better so.
     pub pictured: bool = true

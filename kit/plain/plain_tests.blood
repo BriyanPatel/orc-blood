@@ -660,3 +660,21 @@ test "relief that is finer than a pixel becomes roughness, and a flat surface st
     // where the picture itself still leans nothing is lost
     assert rougher(50, first[0], 255, 128) == 50 && rougher(50, 0.0, 128, 128) == 50
 }
+test "low mist reaches the shader by its height above the eye, and none is none" {
+    let q = kit.Picture.new()
+    q.camera = kit.camera(kit.vec3(0.0, 5.0, 10.0), kit.Vec3 {}, 50.0)
+    let b = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    assert frame_bytes(mut b, q, 0.0, 4, [], 1.5, 300.0, 200.0)
+    // after the matrix, right, up and ahead: how thick, then its level, then one divided by its height
+    assert float(b.view_of(), 27) == 0.0
+    q.mist = 0.5
+    q.mist_level = 2.0
+    q.mist_high = 4.0
+    let c = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    assert frame_bytes(mut c, q, 0.0, 4, [], 1.5, 300.0, 200.0)
+    assert c.len() == b.len()
+    assert (float(c.view_of(), 27) - 0.05).abs() < 0.0001 && float(c.view_of(), 31) == -3.0 && float(c.view_of(), 35) == 0.25
+    q.mist = std.f32.NAN
+    let d = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    assert !frame_bytes(mut d, q, 0.0, 4, [], 1.5, 300.0, 200.0)
+}
