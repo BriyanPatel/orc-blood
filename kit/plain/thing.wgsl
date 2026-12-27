@@ -111,8 +111,9 @@ fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
   return max(ambient_light(s, view) * cool + better * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
-// Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief.
-fn lit(s: Surface, even: vec3f, view: vec3f, place: vec3f, shade: f32) -> vec3f {
+// Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief,
+// and how steep a lamp has to stand for all of the relief to show.
+fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f {
   // what a lamp gives to paint and what it mirrors in it are kept apart
   var given = vec3f(0.0);
   var glint = vec3f(0.0);
@@ -131,8 +132,8 @@ fn lit(s: Surface, even: vec3f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
       let come = light.rgb * left * left / (far * far + light.w * light.w + 0.15);
       // near a lamp a face is fully lit at the least tilt. Where the light only grazes it the relief would be nothing but bright
       // and black blotches, so there the even face decides
-      let along = dot(even, to_lamp);
-      given += come * max(mix(along, dot(s.normal, to_lamp), smoothstep(0.0, 0.3, along)), 0.0) / PI;
+      let along = dot(even.xyz, to_lamp);
+      given += come * max(mix(along, dot(s.normal, to_lamp), smoothstep(0.0, even.w, along)), 0.0) / PI;
       glint += direct_light(bare, view, to_lamp, come);
     }
   }
@@ -186,7 +187,8 @@ fn lit(s: Surface, even: vec3f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
   let much = select(1.0, smoothstep(0.1, 0.5, p.surface.x * more.g), kind == 0u);
   let by_x = clamp(dpdx(made.high), -most, most) * much;
   let by_y = clamp(dpdy(made.high), -most, most) * much;
-  let even = n;
+  // every blade of grass would throw its own dark edge in the low light of a lantern
+  let even = vec4f(n, select(0.3, 1.4, kind == GRASS));
   if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
   var s: Surface;
