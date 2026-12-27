@@ -1,7 +1,8 @@
 # Credits for the README's pictures
 
-All of them were made for ORC BLOOD.
+All of them but the first were made for ORC BLOOD.
 
+- docs/readme/our-game.webp: the first picture of a game in README.md, a moment of OrcDev's own game. It belongs to OrcDev, all rights reserved, and is NOT under MIT or Apache-2.0: it is shown here and may not be taken along
 - docs/readme/header.webp: the logo in it is drawn by us, point by point, after an idea from an AI image model; the letters are shapes of our own and no font; the blood is by our own code, MIT OR Apache-2.0
 - docs/readme/slipstream.webp: a moment of the starter game Slipstream, taken with `orc see`, MIT OR Apache-2.0
 - docs/readme/sun-court.webp: a moment of the starter game Sun Court, taken with `orc see`, MIT OR Apache-2.0

@@ -15,11 +15,16 @@
 ORC BLOOD is a game engine for coding agents, written in [Blood](https://blood-lang.org/). Your agent writes the game, looks at pictures of it, plays it and checks it. There is no editor: everything goes through files and one command, `orc`. You play in your browser and say what should be different.
 
 <p align="center">
+  <a href="docs/readme/our-game.webp"><img src="docs/readme/our-game.webp" width="804" alt="Four travellers side by side in deep snow before a winter forest: a dwarf with a red beard, a human in a long coat, a big orc in furs and an elf"></a><br>
+  <a href="https://long-thaw-blood.vercel.app">The Long Thaw, early demo</a>: the game this engine comes out of, not made with it or from one sentence
+</p>
+
+<p align="center">
   <a href="docs/readme/slipstream.webp"><img src="docs/readme/slipstream.webp" width="400" alt="Slipstream: a red spaceship flies through a glowing gate between rocks, with a ringed planet behind them"></a>
   <a href="docs/readme/sun-court.webp"><img src="docs/readme/sun-court.webp" width="400" alt="Sun Court: a fox in a blue coat runs over a tiled court by the sea, between two red beams"></a>
 </p>
 
-Two games come with it, for you to play and to build on: **Slipstream**, a ship that flies through 24 gates between rocks, and **Sun Court**, a fox that lights four pads and jumps the beams. `orc see` took both pictures.
+Two small games come with the engine, for you to play and to build on: **Slipstream**, a ship that flies through 24 gates between rocks, and **Sun Court**, a fox that lights four pads and jumps the beams. `orc see` took their pictures.
 
 ## From nothing to a game
 You need Linux on x86-64 or a Mac with Apple silicon, Node 22 or newer, and Git.
@@ -54,7 +59,7 @@ Then start your agent in `my-game` and tell it what the game should become. It f
 | `doctor` | What is missing on this computer, and brings it |
 | `blood` | The guide to the language, for your agent |
 
-Games have models, figures that move by the clips in their file, light and shadows, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters are heard, and M mutes them. `orc help` says more about each command.
+Games have models, figures that move by the clips in their file, light and shadows, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
 
 ## What doesn't, yet
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
@@ -73,6 +78,6 @@ Games have models, figures that move by the clips in their file, light and shado
 - [AGENTS.md](AGENTS.md): for those who want to change the engine
 
 ## Licence
-Our code is under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Who made the logo and the pictures here: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
+Our code is under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). One picture on this page is under neither licence: the four in the snow belong to OrcDev. Who made the logo and the pictures here: [docs/readme/CREDITS.md](docs/readme/CREDITS.md).
 
 What you contribute is under both licences too, unless you say otherwise.
