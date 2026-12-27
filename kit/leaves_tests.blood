@@ -75,3 +75,17 @@ test "a corner without a colour is white, also beside painted ones" {
     assert m.paints[1] == vec3(0.2, 0.3, 0.4)
     assert m.paints[2] == vec3(1.0, 1.0, 1.0)
 }
+
+test "fine leaves have twice the triangles, whole numbers, and look outwards too" {
+    let body = ball_mesh(16)
+    let (plain, fine) = (leaves_on(body, Leaf { many: 60.0 }, 4), leaves_on(body, Leaf { many: 60.0, fine: true }, 4))
+    assert fine.triangles() == plain.triangles() * 2
+    assert fine.paints.len() == fine.corners.len()
+    let seen: u64 = 0
+    for t in 0..fine.triangles() {
+        let at: Vec<Vec3> = []
+        for k in 0..3u64 { let c = fine.corners[fine.indices[t * 3 + k].to_u64()] ; for v in c { assert v.is_finite() } ; at.push(vec3(c[0], c[1], c[2])) }
+        if at[1].minus(at[0]).cross(at[2].minus(at[0])).dot(at[0].plus(at[1]).plus(at[2])) > 0.0 { seen += 1 }
+    }
+    assert seen * 10 > fine.triangles() * 8
+}

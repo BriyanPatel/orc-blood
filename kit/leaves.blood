@@ -25,6 +25,8 @@ pub struct Leaf {
     pub dark: Color = Color { r: 0x22, g: 0x38, b: 0x1C }
     pub young: Color = Color { r: 0x8F, g: 0xA6, b: 0x4A }
     pub dry: Color = Color { r: 0x8E, g: 0x6B, b: 0x38 }
+    /// For what one sees from close by: a rounder leaf of four triangles instead of two.
+    pub fine: bool = false
     /// Which share is young, and which dry.
     pub fresh: f32 = 0.14
     pub old: f32 = 0.02
@@ -91,6 +93,19 @@ fn one_leaf(mut m: Mesh, mut r: std.rand.Rng, at: Vec3, out: Vec3, leaf: Leaf) {
     let (n_left, n_right) = (out.plus(front.times(0.9)).minus(right.times(0.35)).unit_or(out), out.plus(front.times(0.9)).plus(right.times(0.35)).unit_or(out))
     let n = out.plus(front.times(0.9)).unit_or(out)
     let (deep, bright) = (light.times(0.62), light.times(1.12))
+    if leaf.fine {
+        // widest a third of the way up, narrower towards the tip, and bent back along its length
+        let (low, high) = (stalk.plus(tip_way.times(long * 0.30)).plus(front.times(long * 0.09)), stalk.plus(tip_way.times(long * 0.66)).plus(front.times(long * 0.07)))
+        let a = m.painted(stalk, n, deep)
+        let (b, f) = (m.painted(low.plus(half), n_right, light.times(0.88)), m.painted(low.minus(half), n_left, light.times(0.88)))
+        let (c, e) = (m.painted(high.plus(half.times(0.74)), n_right, light.times(1.04)), m.painted(high.minus(half.times(0.74)), n_left, light.times(1.04)))
+        let d = m.painted(tip, n, bright)
+        m.join(a, b, f)
+        m.join(f, b, c)
+        m.join(f, c, e)
+        m.join(e, c, d)
+        return
+    }
     let a = m.painted(stalk, n, deep)
     let b = m.painted(middle.plus(half), n_right, light)
     let c = m.painted(tip, n, bright)
