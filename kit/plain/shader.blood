@@ -560,14 +560,15 @@ fn stands(pixel: vec2f, to_water: f32) -> f32 {
   let sharp = mix(900.0, 90.0, saturate(pixel * 1.5));
   var glitter = pow(saturate(dot(n, half_way)), sharp) * (sharp + 8.0) / 25.0 * 0.05 * shade;
   // and near by into single stars on the crests
-  // they stand on a grid of a size that suits the distance, and each lives for a moment
+  // they stand on a grid of a size that suits the distance, and each lives for a moment. Only where the sun lies on the
+  // water: anywhere else they would look strewn
   let grid = exp2(floor(log2(max(pixel * 2.5, 0.02))));
   let cell = floor(world / grid);
   let born = chance(vec3i(vec2i(cell), 5), 7u);
   let star = chance(vec3i(vec2i(cell), i32(floor(frame.more.w * 5.0 + born * 5.0))), 8u);
   let toward = saturate(dot(n, half_way));
-  let dot_ = 1.0 - smoothstep(0.15, 0.5, length(fract(world / grid) - 0.5));
-  glitter += step(1.0 - 0.0016 - 0.05 * pow(toward, 26.0) - 0.16 * pow(toward, 160.0), star) * dot_ * 1.3 * shade * saturate(slope.x + slope.y + 0.35);
+  let dot_ = 1.0 - smoothstep(0.08, 0.36, length(fract(world / grid) - 0.5));
+  glitter += step(1.0 - 0.035 * pow(toward, 70.0) - 0.16 * pow(toward, 220.0), star) * dot_ * 1.5 * shade * saturate(slope.x + slope.y + 0.35);
 
   // foam where it gets thin, and it comes and goes
   // at a steep wall the depth jumps, so the way over the water counts too, as far as a pixel beside it can tell
