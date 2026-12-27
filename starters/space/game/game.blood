@@ -77,6 +77,7 @@ impl kit.Game for Play {
         let tips: Vec<Tips> = [g.pose.tips()]
         for t in g.tips { if tips.len() < PAST { tips.push(t) } }
         g.tips = tips
+        sounds(mut s, g, again)
     }
 
     fn state(g: Self) -> kit.State {

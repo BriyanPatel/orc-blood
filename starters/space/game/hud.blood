@@ -53,6 +53,7 @@ fn title(mut w: kit.Words, g: Play) {
     key(mut w, 10.0, y + 8.0, 27.0, "SPACE", b)
     say(mut w, .Left, 39.0, y + 8.0, 4.4, kit.rgb(DIM), b, "hold: boost")
     say(mut w, .Left, 10.0, y + 20.5, 6.4, kit.rgb(AMBER), c * breath(t), "Press SPACE to fly")
+    say(mut w, .BottomLeft, 10.0, 4.0, 4.0, kit.rgb(DIM), c * 0.8, "M: sound on or off")
     if g.best > 0 { say(mut w, .Left, 10.0, y + 28.0, 4.4, kit.rgb(DIM), c, "Best ${clock(g.best)}") }
 }
 

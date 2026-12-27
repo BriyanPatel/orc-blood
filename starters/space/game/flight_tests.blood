@@ -94,3 +94,53 @@ test "no rock is jumped over at full speed, and its back is hard too" {
         assert f.strikes == 1
     }
 }
+
+/// How often a sound has been begun while `r` goes on for `steps` steps.
+priv fn begun(mut r: kit.Run<Play>, steps: u32, held: u32, flies: bool, what: [str]) -> Vec<u32> {
+    let out: Vec<u32> = [0 for _ in what]
+    for _ in 0..steps {
+        r.step(if flies { r.game.auto() ?? kit.Moves {} } else { kit.Moves { held } })
+        assert !r.sound.lines().contains("wrong")
+        for line in r.sound.lines().lines() {
+            for k in 0..what.len() { if line.starts_with("play ${what[k]} ") { out[k] += 1 } }
+        }
+    }
+    out
+}
+
+test "every gate is heard once, and the win after the last" {
+    let r = kit.run<Play>(7, 1)
+    let n = begun(mut r, 2900, 0, true, ["click", "pass", "win", "lose", "hit", "break"])
+    assert r.game.flight.won() && n[0] == 1 && n[1] == GATES && n[2] == 1 && n[3] == 0 && n[4] == 0 && n[5] == 0
+}
+
+test "missed gates and the end are heard, a held key makes no noise of its own" {
+    let r = kit.run<Play>(7, 1)
+    r.step(kit.Moves { held: kit.holding([GO]) })
+    let n = begun(mut r, 1200, kit.holding([RIGHT]), false, ["hit", "lose", "win", "click", "pass", "break"])
+    assert r.game.flight.shields == 0 && n[0] == SHIELDS && n[1] == 1 && n[2] == 0 && n[3] == 0 && n[4] == 0 && n[5] == 0
+}
+
+test "a rock is heard as a blow, and a shield that comes back as a second note" {
+    let r = kit.run<Play>(7, 1)
+    r.step(kit.Moves { held: kit.holding([GO]) })
+    r.step(kit.Moves {})
+    r.game.flight.passed = 9
+    let at = rock(4).at
+    r.game.flight.at = kit.vec3(at.x, at.y, at.z + 20.0)
+    let n = begun(mut r, 60, 0, false, ["hit", "break"])
+    assert r.game.flight.strikes == 1 && r.game.flight.shields == SHIELDS - 1 && n[0] == 1 && n[1] == 1
+    let gates = r.game.flight.score
+    let m = begun(mut r, 900, 0, true, ["pass"])
+    assert r.game.flight.shields == SHIELDS && r.game.flight.strikes == 1 && m[0] == r.game.flight.score - gates + 1
+}
+
+test "what waits after the end is not heard in the next flight" {
+    let r = kit.run<Play>(7, 1)
+    r.step(kit.Moves { held: kit.holding([GO]) })
+    for _ in 0..3000 { if r.game.flight.over() { break } ; r.step(kit.Moves { held: kit.holding([RIGHT]) }) }
+    assert r.game.flight.over()
+    r.step(kit.Moves { held: kit.holding([RESTART]) })
+    let n = begun(mut r, 90, 0, false, ["lose", "win", "click"])
+    assert r.game.state() == .Playing && n[0] == 0 && n[1] == 0 && n[2] == 0
+}
