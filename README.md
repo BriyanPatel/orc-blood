@@ -5,7 +5,7 @@ A game engine for coding agents, written in [Blood](https://blood-lang.org/). Yo
 It makes small 3D games for one player that run in the browser.
 
 ## From nothing to a game
-You need Linux on x86-64, Node 22 or newer, and Git.
+You need Linux on x86-64 or a Mac with Apple silicon, Node 22 or newer, and Git.
 
 ```sh
 git clone https://github.com/TheOrcDev/orc-blood && cd orc-blood
@@ -37,7 +37,7 @@ Games have models, light and shadows, text and bars on the screen, walking and j
 ## What doesn't, yet
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **Speed is not measured.** Our tests draw in software and say nothing about it.
-- **It has never run on a Mac.** `orc doctor` knows Macs with Apple silicon, but nobody has tried. Windows isn't supported.
+- **It has run on one Mac only**, with an Apple M4 and macOS 26. Windows isn't supported.
 - There is no sound, no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
