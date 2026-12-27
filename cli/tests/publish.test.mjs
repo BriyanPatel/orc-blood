@@ -97,6 +97,7 @@ test('private things: folders, keys, and words packed into a picture, each by it
   const g = game(() => {});
   try {
     const put = (f, b) => fs.writeFileSync(g.file(`assets/${f}`), b);
+    fs.writeFileSync(g.file('CREDITS.md'), '- assets/words.png: Jo Doe, CC0\n');
     put('low.txt', folder('users', 'alice', 'work'));
     put('wide.bin', Buffer.from(folder('home', 'alice'), 'utf16le'));
     put('key.txt', `-----BEGIN ${'PRIVATE KEY'}-----`);

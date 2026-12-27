@@ -11,7 +11,7 @@ import { inLine } from './line.mjs';
 import { NOBODY } from './new.mjs';
 import { filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
 import { options, stopped } from './say.mjs';
-import { uncredited } from './sound.mjs';
+import { uncredited, WHOSE } from './credits.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
 
@@ -20,7 +20,8 @@ export const help = `orc publish [--out FOLDER] [--json]
   has never been there. A game with a fault is not published.
   In the folder: the page, the game, its assets, and licences.html with everybody whose work is in it. Write into
   CREDITS.md in the game's folder who made the game and what in assets/ is by others: it comes first on that page.
-  Every .wav and .mp3 in assets/ needs a line there that says whose it is, or the game isn't published.
+  Every sound, model, picture and font in assets/ needs a line there, or the game isn't published. One form is read, for a
+  file or for a folder below assets/:  - assets/rain.wav: WHO MADE IT, LICENCE
   Nothing is put online. Upload the folder to any web host that has https; no special settings are needed.`;
 
 const html = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -128,7 +129,7 @@ export async function publish(argv) {
     const { answer, made } = await judge(game, false);
     if (answer.verdict !== 'pass') return { ...answer, lines: [...answer.lines, 'Nothing was published: first the game has to be without a fault.'] };
     const { about, sounds } = new Game(made.module), whose = uncredited(game);
-    if (whose.length) return { ...answer, verdict: 'fail', problems: whose, lines: [...answer.lines, 'Nothing was published: first CREDITS.md has to say whose the sounds are.'] };
+    if (whose.length) return { ...answer, verdict: 'fail', problems: whose, lines: [...answer.lines, 'Nothing was published: first CREDITS.md has to say whose the files in assets/ are.'] };
     fs.rmSync(stage, { recursive: true, force: true });
     const hints = [...(answer.hints ?? []), ...writeFolder(game, stage, made.bytes, about)], files = filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size })), total = files.reduce((n, f) => n + f.bytes, 0);
     const own = privacy(stage), { problems } = own;
@@ -143,6 +144,6 @@ export async function publish(argv) {
     const shown = named.out ?? short(game, to);
     if (kept.length) lines.push(`Left as they were, because orc didn't write them: ${kept.slice(0, 5).join(', ')}${kept.length > 5 ? `, and ${kept.length - 5} more` : ''}`);
     lines.push(`${shown}/: ${files.length} files, ${MB(total)}; a visitor's first visit asks for ${MB(seen.bytes)}, and the first picture was there`, 'Nothing is online yet. Upload this folder to any web host with https; it needs no settings.');
-    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...(files.some((f) => /\.(wav|mp3)$/i.test(f.file)) ? ['whether what CREDITS.md says of the sounds is true, and whether their licences allow this game'] : []), 'your web host itself: open the address once when it is there'], lines };
+    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...(files.some((f) => f.file.startsWith('assets/') && WHOSE.test(f.file)) ? ['whether what CREDITS.md says of the files in assets/ is true, and whether their licences allow this game'] : []), 'your web host itself: open the address once when it is there'], lines };
   });
 }

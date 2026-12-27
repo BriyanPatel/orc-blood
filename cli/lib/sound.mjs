@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Instance, makeSound, readSounds } from '../web/game.js';
 import { RATE, decoded, softened } from '../web/sound.js';
 import { launch } from './browser.mjs';
+import { SOUNDS, uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { png } from './png.mjs';
 import { build, filesIn, findGame, isGameError, reader, short } from './project.mjs';
@@ -16,7 +17,7 @@ export const help = `orc sound [NAME...] [--json]
   and its strongest tones. It finds what is clipped, silent, ticks at
   an end, or beeps, and loops whose end doesn't fit their beginning.
   Files of the game's own (.sound_file, .loop_file in its about) are read by the browser and measured like the others, and
-  CREDITS.md has to say whose each is before orc publish takes the game: - assets/rain.wav: WHO MADE IT, WHERE FROM, LICENCE
+  CREDITS.md has to say whose each is before orc publish takes the game: - assets/rain.wav: WHO MADE IT, LICENCE
   With names it also writes, for each, .orc/sound/NAME.png (above the wave, below the tones over time, 20 Hz at the bottom
   and 20,000 Hz at the top, brighter is louder) and .orc/sound/NAME.wav to listen to.
   Which sounds a play asks for: orc play win --watch sound.pass, or in the play: expect sound.pass >= 3`;
@@ -103,41 +104,6 @@ export function judged(name, m, loops, file = null) {
 
 /** Longer than this no file may be, in seconds: whole and unpacked, five minutes in stereo are 115 MB. */
 const LONGEST = 300;
-const FORM = 'WHO MADE IT, WHERE FROM, LICENCE';
-/** Words that are no answer to whose a file is, however many of them stand there: "source unknown", "licence: n/a", "I don't know yet". */
-const NOTHING = new Set('unknown unknow unkown known unclear unsure uncertain undefined unspecified todo tbd tba fixme xxx n a na none no not nothing nobody null missing pending later yet ask check find out i we don t dont do know knows idk is are was it its the this that of from by to be and or if who whose where what which made maker author artist creator owner source sources origin title name url link licence license licenced licensed licences licenses copyright rights credit credits file files sound sounds folder all'.split(' '));
-/** Those of these files of which CREDITS.md doesn't say whose they are: a line with the path, or with that of a folder below assets/, and words behind
- *  it. One that still has the words of the form to fill in says nothing, and neither does "unknown": see NOTHING. */
-export function nameless(credits, files) {
-  // the line under a heading belongs to it, unless it names a file or a folder itself
-  const lines = (credits ?? '').split('\n').filter((l) => l.trim()).map((l, i, all) => (/^#+ .*assets\//.test(l) && !/^#|assets\/|\.(wav|mp3)(?![\w-])/i.test(all[i + 1] ?? '#') ? `${l} ${all[i + 1]}` : l)).filter((l) => !/WHO MADE IT|WHERE FROM|(^|[,:]\s*)LICENCE[\s.`]*$/.test(l));
-  const says = (line, name, end) => {
-    for (let at = -1; (at = line.indexOf(name, at + 1)) >= 0;) {
-      const rest = line.slice(at + name.length);
-      if (!/(^|[^\w./-])(\.\/)?$/.test(line.slice(0, at)) || end.test(rest)) continue;
-      // the path of another file is no answer either
-      const words = files.reduce((t, f) => t.replaceAll(`assets/${f}`, ' '), rest).replace(/assets\/[^\s,;|`]*/g, ' ').toLowerCase().split(/[^\p{L}\p{N}]+/u);
-      if (words.some((w) => w.length > 1 && !NOTHING.has(w))) return true;
-    }
-    return false;
-  };
-  return files.filter((f) => {
-    const parts = f.split('/'), folders = parts.slice(1).map((_, i) => `assets/${parts.slice(0, i + 1).join('/')}/`);
-    return !lines.some((l) => says(l, `assets/${f}`, /^[\w-]|^\.\w/) || folders.some((d) => says(l, d, /^[\w.-]/)));
-  });
-}
-/** All sound files in assets/, for all of them go online, and not only those that the game names. */
-export function uncredited(game) {
-  const files = filesIn(path.join(game, 'assets')).filter((f) => /\.(wav|mp3)$/i.test(f));
-  let credits = null;
-  try { credits = fs.readFileSync(path.join(game, 'CREDITS.md'), 'utf8'); } catch { /* then nothing stands there */ }
-  const missing = nameless(credits, files), folders = new Map(), out = [];
-  for (const f of missing) { const d = path.posix.dirname(f); folders.set(d, [...(folders.get(d) ?? []), f]); }
-  const say = (what, line, more = '') => out.push({ where: 'CREDITS.md', what: `it doesn't say whose ${what}`, fix: `Write a line: - assets/${line}: ${FORM}.${more} If you don't know, don't guess: ask whoever brought it. "Unknown" is no answer: then take it out.` });
-  // sixty steps in a folder are one thing to do and not sixty
-  for (const [d, list] of folders) if (d !== '.' && list.length > 2) say(`the ${list.length} sounds in assets/${d}/ are`, `${d}/`, ' It counts for all in that folder; what in it is by somebody else needs a line of its own.'); else for (const f of list) say(`assets/${f} is`, f);
-  return out;
-}
 /** Whether a file is inside what its ending says: this browser also reads others under a wrong name, and another one may not. */
 export const isWavOrMp3 = (b) => { const word = (at, n) => String.fromCharCode(...b.subarray(at, at + n)); return (word(0, 4) === 'RIFF' && word(8, 4) === 'WAVE') || word(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0); };      // without a layer it is AAC
 /** Sound files as the page would play them, from { key: { bytes, once } }: { key: { channels: [samples] } or { wrong } }. */
@@ -247,7 +213,7 @@ export async function sound(argv) {
         sounds.push({ name: s.name, loops: s.loops, ...(s.file && { file: `assets/${s.file}` }), ...m, ...files });
         lines.push(`  ${s.name.padEnd(10)} ${m.seconds.toFixed(2).padStart(5)}s  ${m.peak.toFixed(2)}  ${m.loud.toFixed(1).padStart(5)} dB  ${[m.low, m.middle, m.high].map((v) => String(v).padStart(3)).join(' ')}  ${String(m.carried).padStart(4)} %  ${m.tones.map((t) => `${t} Hz`).join(', ')}${s.loops ? '  (loop)' : ''}${s.file ? `  (assets/${s.file})` : ''}${files.png ? `\n             ${[files.png, files.wav].filter(Boolean).join(', ')}` : ''}`);
       });
-      if (!plain.length) hints.push(...uncredited(game));
+      if (!plain.length) hints.push(...uncredited(game, SOUNDS));
       return { verdict: wrong.length ? 'fail' : 'pass', problems: wrong, hints, sounds, lines, unchecked: [...unchecked, 'whether it is beautiful and fits the game: somebody has to listen', 'how all of them sound together', 'whether the game asks for them at the right moment: orc play FILE --watch sound.NAME'] };
     } catch (e) {
       if (!isGameError(e)) throw e;

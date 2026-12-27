@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { STEPS } from '../web/game.js';
+import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
 import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
@@ -10,7 +11,7 @@ import { strangers } from './names.mjs';
 import { runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
-import { heardOf, uncredited } from './sound.mjs';
+import { heardOf } from './sound.mjs';
 import { Stage } from './stage.mjs';
 import { BLOOD, runBlood, systemClang } from './tools.mjs';
 
@@ -134,7 +135,7 @@ export async function judge(game, quick) {
   }
   problems.push(...heard.problems);
   if (heard.list.length) add('sounds', heard.problems, 'each made or read once and measured: not empty, not clipped, no tick at an end');
-  notes.push(...heard.unchecked, ...uncredited(game).map((u) => `whose a sound is: ${u.what}, and orc publish asks for it. ${u.fix}`));
+  notes.push(...heard.unchecked, ...uncredited(game).map((u) => `whose a file is: in ${u.where} ${u.what}, and orc publish asks for it. ${u.fix}`));
   if (heard.hints.length) notes.push(`how the sounds are: orc sound has ${heard.hints.length} ${heard.hints.length === 1 ? 'hint' : 'hints'}`);
 
   // These three don't touch each other's files, so they go side by side.

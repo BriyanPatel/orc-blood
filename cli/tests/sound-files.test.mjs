@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { isWavOrMp3, judged, measure, measureAll, nameless, uncredited, wav } from '../lib/sound.mjs';
+import { isWavOrMp3, judged, measure, measureAll, wav } from '../lib/sound.mjs';
+import { nameless } from '../lib/credits.mjs';
 import { readSounds } from '../web/game.js';
 import { RATE, Sounds, softened } from '../web/sound.js';
 import { reader } from '../lib/project.mjs';
@@ -42,29 +43,13 @@ test('sound files are read as the page reads them, and what is wrong with one is
     // cut off in the middle of a wave, it comes softly; and what nobody names goes online, too
     put('gate.wav', wav(tone(0.5, 0.5, 0).map((v) => v + 0.004))); put('sky/rain.wav', wav(tone(1, 0.5, 0))); put('left/OVER.WAV', wav(tone(0.1)));
     r = (await g.orc('check', '--json')).json;
-    assert.deepEqual([r.verdict, r.problems], ['pass', []]); assert.equal(r.unchecked.filter((u) => /whose a sound is/.test(u)).length, 3);
+    assert.deepEqual([r.verdict, r.problems], ['pass', []]); assert.equal(r.unchecked.filter((u) => /whose a file is/.test(u)).length, 3);
     r = (await g.orc('publish', '--json')).json;
     assert.equal(r.verdict, 'fail'); assert.equal(r.problems.length, 3); assert.ok(r.problems.every((p) => p.where === 'CREDITS.md' && /don't guess/.test(p.fix))); assert.ok(!fs.existsSync(g.file('publish')));
     fs.writeFileSync(g.file('CREDITS.md'), '# Credits\n- `assets/gate.wav`: by numbers\n- assets/sky/: Jo Doe, CC0\n- assets/left/OVER.WAV: Jo Doe, CC0\n');
     r = (await g.orc('publish', '--json')).json;
     assert.equal(r.verdict, 'pass', JSON.stringify(r.problems)); assert.ok(['assets/gate.wav', 'assets/sky/rain.wav'].every((f) => r.firstVisit.files.includes(f)), JSON.stringify(r.firstVisit)); assert.ok(r.unchecked.some((u) => /licences/.test(u)));
   } finally { g.end(); }
-});
-test('a file has to have a line of its own in CREDITS.md, with something in it', () => {
-  const f = ['a.wav'];
-  for (const line of ['- assets/a.wav: made by myself', '| `assets/a.wav` | Jo Doe | CC0 |', 'Rain in assets/a.wav. By Jo Doe', 'not my assets/a.wav.bak, but assets/a.wav: by Jo', '- ./assets/a.wav: by Jo', '### assets/a.wav\n\nby Jo Doe, CC0']) assert.deepEqual(nameless(`# x\n${line}\n`, f), [], line);
-  for (const line of ['', 'assets/a.wav', '- assets/a.wav:', 'a.wav: by Jo', 'assets/a.wav.mp3: by Jo', 'my assets are by Jo', 'assets/a.wav2: by Jo', 'old/assets/a.wav: by Jo', '../assets/a.wav: by Jo', '### assets/a.wav\n### by Jo', '### assets/a.wav\nunknown', '- assets/a.wav: WHO MADE IT, WHERE FROM, LICENCE', '- assets/a.wav: Jo Doe, https://x.example, LICENCE', '- `assets/a.wav: Jo Doe, LICENCE`.', 'For each file in `assets/`: who made it']) assert.deepEqual(nameless(line, f), f, line);
-  assert.deepEqual(nameless(null, f), f);
-  for (const no of ['unknown', 'Unknown.', 'not known', 'unclear', 'TODO', 'TBD', 'n/a', 'none', '?', 'source unknown', 'licence unknown', 'author: unknown, source: unknown, licence: unknown', '**unknown**', "I don't know whose it is", 'assets/b.wav', 'assets/b c.mp3, assets/d.wav']) for (const line of [`- assets/a.wav: ${no}`, `| \`assets/a.wav\` | ${no} |`]) assert.deepEqual(nameless(line, ['a.wav', 'b c.mp3']), ['a.wav', 'b c.mp3'], line);
-  for (const yes of ['author unknown, CC0', 'by numbers', 'made by myself', 'von mir selbst', 'Jo', '\u592a\u90ce, CC0', 'from freesound.org/s/123', 'assets/b.wav and this one: Jo Doe']) assert.deepEqual(nameless(`- assets/a.wav: ${yes}`, f), [], yes);
-  assert.deepEqual(nameless('- assets/steps/: unknown', ['steps/1.wav']), ['steps/1.wav']);
-  // a heading takes the line below it, but not one about a file
-  const two = ['steps/1.wav', 'steps/2.wav'];
-  assert.deepEqual(nameless('## assets/steps/\n- 1.wav: Jo Doe, CC0\n- 2.wav: unknown', two), two); assert.deepEqual(nameless('### assets/a.wav\n- assets/b.wav: Jo Doe, CC0', ['a.wav', 'b.wav']), f);
-  assert.deepEqual(nameless('### assets/a.wav\n- B.WAV: Jo Doe, CC0', f), f);
-  assert.deepEqual(nameless('## assets/steps/\n- assets/steps/1.wav: Jo Doe, CC0\n- assets/steps/2.wav: unknown', two), ['steps/2.wav']); assert.deepEqual(nameless('## assets/steps/\n- assets/steps/wet/: Jo Doe, CC0', two), two);
-  assert.deepEqual(nameless('## assets/steps/\nall by Jo Doe, CC0', two), []); assert.deepEqual(nameless('### assets/a.wav\n- Author: Jo Doe', f), []);
-  assert.deepEqual(nameless('- assets/steps/: Jo Doe, CC0', ['steps/1.wav', 'steps/wet/2.wav', 'steps2/1.wav', '1.wav']), ['steps2/1.wav', '1.wav']);
 });
 test('only files that every browser reads, and only from assets/', () => {
   const of = (file) => readSounds({ has: () => true, text: () => JSON.stringify([{ name: 'a', loops: false, file }]) });
@@ -97,7 +82,7 @@ test('a file comes and goes softly where it was cut, and nothing else of it chan
 });
 test('what a new game writes into CREDITS.md credits nothing', () => {
   const text = fs.readFileSync(path.join(import.meta.dirname, '../lib/new.mjs'), 'utf8').split('What is by others')[1].split('What it began from')[0].replaceAll('\\`', '`');
-  assert.deepEqual(nameless(text, ['NAME.wav', 'rain.wav', 'a/b.mp3']), ['NAME.wav', 'rain.wav', 'a/b.mp3']); assert.ok(text.includes('assets/NAME.wav'));
+  assert.deepEqual(nameless(text, ['NAME.glb', 'rain.wav', 'a/b.png']), ['NAME.glb', 'rain.wav', 'a/b.png']); assert.ok(text.includes('assets/NAME.glb'));
 });
 test('the advice for a file is something one can do with a file', () => {
   const told = [tone(0.5), new Float32Array(4800), Float32Array.from({ length: 24000 }, (_, i) => Math.sin(2 * Math.PI * 60 * i / RATE) * 0.5), Float32Array.from({ length: 24000 }, (_, i) => Math.sin(2 * Math.PI * 9000 * i / RATE) * 0.5)]
@@ -107,13 +92,6 @@ test('the advice for a file is something one can do with a file', () => {
 test('a buffer with nothing in it is no sound', async () => {
   const s = new Sounds(SOUNDS, async () => ({ buffer: { length: 0 } }), { store: null, page: null });
   s.begins(new Set()); await new Promise((d) => setTimeout(d)); assert.equal(s.ready.size, 0);
-});
-test('a folder of sounds is one thing to do', () => {
-  const g = game(({ write }) => { for (let i = 0; i < 60; i++) write(`assets/steps/${i}.wav`, 'x'); for (const f of ['a.wav', 'b.wav', 'c.wav', 'two/1.mp3', 'two/2.mp3']) write(`assets/${f}`, 'x'); });
-  try {
-    const r = uncredited(g.at); assert.equal(r.length, 6); assert.equal(r.filter((p) => /the 60 sounds in assets\/steps\/ are/.test(p.what) && p.fix.includes('- assets/steps/: WHO')).length, 1);
-    fs.writeFileSync(g.file('CREDITS.md'), '- assets/steps/: Jo Doe, CC0\n'); assert.equal(uncredited(g.at).length, 5);
-  } finally { g.end(); }
 });
 test('what is inside a file is told by its first bytes', () => {
   assert.ok(isWavOrMp3(wav(tone(0.01)))); for (const b of ['ID3\x04', '\xff\xfb\x90', '\xff\xf3\x40']) assert.ok(isWavOrMp3(Buffer.from(b, 'latin1')));
