@@ -47,7 +47,7 @@ Things that fall and stack, tilted ground (only balls slope; blocks and cylinder
 
 ## Checks
 ```sh
-blood test kit && blood test plain     # with the pinned compiler
+node tools/test-packages.mjs kit plain # with the pinned compiler
 node kit/plain/make-shader.mjs --check
 kit/example/build.sh                   # puts the example together as a game's folder and builds it for the browser
 node kit/example/play.mjs              # after it: plays it without a screen, and reads every drawing command;
