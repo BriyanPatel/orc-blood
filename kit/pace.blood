@@ -1,27 +1,35 @@
-/// How rich a picture may be on this computer: up while no picture is late, and back at once if one step was too much. Only
-/// numbers: the page tells how long a picture took, and the painter asks which step it is on. The game never hears of it.
+/// How rich a picture may be on this computer: up while no picture is late, and down as soon as they are. Sixty pictures a
+/// second come before everything else. Only numbers: the page tells how long a picture took, and the painter asks which
+/// step it is on. The game never hears of it.
 ///
 ///     let pace = kit.pace(2, 8)                 // begins on step 2 of eight
 ///     if pace.took(between, work) { .. pace.step .. }
 ///
 /// It doesn't reckon ahead what a step would cost. A graphics chip with little to do runs slowly to save power, so the time
-/// it takes says nothing about the room it has: an Apple M4 needs 9 ms for a picture that it does in 3 when it has to.
+/// it takes says nothing about the room it has: an Apple M4 needs 9 ms for a picture that it does in 3 when it has to. So
+/// it tries the next step for a quarter of a second, and leaves one alone that was too much.
 namespace kit
 
-/// A picture that comes later than this is late at 60 a second.
+/// A picture that comes later than this is late, always: 60 a second are 16.7 ms.
 priv const LATE_MS: f32 = 18.5
-/// If the card needs less than this, it isn't the card that makes a picture late.
-priv const LIGHT_MS: f32 = 8.0
-/// And if it needs more, there is no room for a moment with more in it.
+/// If the card makes a picture late, it worked nearly a whole picture's time on it. With less it was something else, such as
+/// a browser that shows fewer pictures to save a battery, and a cheaper picture would not help.
+priv const CARD_MS: f32 = 13.0
+/// More work than this leaves no room for a moment with more in it.
 priv const FULL_MS: f32 = 14.0
-/// Pictures that are judged together; fewer when a step up is on trial, for nobody should see a mistake for long.
+/// And with more than this one step down won't do.
+priv const FAR_MS: f32 = 22.0
+/// Pictures that are judged together before it goes up, on trial, and before it goes down.
 priv const WINDOW: u64 = 40
-priv const TRIAL: u64 = 16
+priv const SHORT: u64 = 16
 /// Pictures that are passed over after a change: they pay for the change itself.
 priv const SETTLE: u32 = 14
-/// How long a step that was too much is left alone, in pictures: a minute, and each time longer, up to half an hour.
+/// How long a step that was too much is left alone, in pictures: a minute, and each time longer, up to half an hour. After a
+/// stutter, which may have come from anything, twenty seconds.
 priv const REST: u32 = 3600
 priv const LONGEST_REST: u32 = 108000
+priv const SOON: u32 = 1200
+priv const MOST_STEPS: u32 = 64
 
 pub struct Pace {
     pub step: u32
@@ -31,25 +39,21 @@ pub struct Pace {
     priv settle: u32
     /// The step it is on has just been taken and may be too much.
     priv trial: bool
-    /// Windows in a row in which nothing was late.
+    /// Windows in a row in which there was room.
     priv good: u32
     /// It doesn't go above this for so many pictures.
     priv ceiling: u32
     priv rest: u32
-    priv patience: u32
-    /// Milliseconds between pictures that count as late here: more where the browser itself shows fewer.
-    priv limit: f32
-    /// Steps down that didn't help, how late it was before them, and where they began.
-    priv useless: u32
-    priv was_late: f32
-    priv began: u32
+    /// How long each step is left alone the next time it is too much. For each its own, so that trouble with one says
+    /// nothing about another.
+    priv patience: Vec<u32>
 }
 
 pub fn pace(first: u32, steps: u32) -> Pace {
-    let most = std.num.max(steps, 1) - 1
+    let count = std.num.clamp(steps, 1, MOST_STEPS)
     Pace {
-        step: std.num.min(first, most), steps: most + 1, late: [], works: [], settle: SETTLE * 2, trial: false, good: 0,
-        ceiling: most, rest: 0, patience: REST, limit: LATE_MS, useless: 0, was_late: 0.0, began: 0,
+        step: std.num.min(first, count - 1), steps: count, late: [], works: [], settle: SETTLE * 2, trial: false, good: 0,
+        ceiling: count - 1, rest: 0, patience: Vec.filled(count.to_u64(), REST),
     }
 }
 /// The value that a part of them stays below.
@@ -66,10 +70,13 @@ priv fn Pace.go(mut p: Pace, step: u32, trial: bool) {
     p.late.clear()
     p.works.clear()
 }
-/// Leaves everything above the step it is on alone for a while.
-priv fn Pace.hold(mut p: Pace, pictures: u32) {
+/// Down by so many steps. The one it leaves, and all above, are left alone for a while, and longer the next time.
+priv fn Pace.down(mut p: Pace, by: u32, longer: u32) {
+    let bad = p.step
+    p.go(bad - std.num.min(by, bad), false)
     p.ceiling = p.step
-    p.rest = pictures
+    p.rest = p.patience[bad.to_u64()]
+    p.patience[bad.to_u64()] = std.num.min(p.rest * longer, LONGEST_REST)
 }
 
 /// Milliseconds since the picture before, and milliseconds the card worked on it. True: the step has changed.
@@ -84,53 +91,40 @@ pub fn Pace.took(mut p: Pace, between: f32, work: f32) -> bool {
     let n = p.works.len()
     let gone: f32 = 0.0
     for l in p.late { gone += l }
-    // far too slow: nobody should have to wait for a whole window
-    let hurry = n >= 4 && gone > 500.0 && below(p.late, 0.5) > p.limit * 2.2 && below(p.works, 0.5) > LIGHT_MS
-    if n < (if p.trial { TRIAL } else { WINDOW }) && !hurry { return false }
+    let half_late = n >= 4 && below(p.late, 0.5) > LATE_MS && below(p.works, 0.5) > CARD_MS
+
+    // far too slow: nobody should have to wait for a whole window. It may be a stutter that has nothing to do with the
+    // picture, so the way back is short as well
+    if half_late && gone > 500.0 && below(p.late, 0.5) > 40.0 {
+        if p.step == 0 { p.late.clear() ; p.works.clear() ; return false }
+        p.go(p.step - std.num.min(p.step, 2), false)
+        p.ceiling = p.step
+        p.rest = SOON
+        return true
+    }
+    if half_late && n >= SHORT && !p.trial {
+        if p.step == 0 { p.late.clear() ; p.works.clear() ; return false }
+        p.down(if below(p.works, 0.5) > FAR_MS { 2 } else { 1 }, 2)
+        return true
+    }
+    if n < (if p.trial { SHORT } else { WINDOW }) { return false }
     let (late, work) = (below(p.late, 0.8), below(p.works, 0.8))
     p.late.clear()
     p.works.clear()
-    let is_late = late > p.limit && work > LIGHT_MS
+    let too_much = (late > LATE_MS && work > CARD_MS) || work > FULL_MS
 
     if p.trial {
         p.trial = false
-        if is_late || work > FULL_MS {
-            p.go(p.step - 1, false)
-            p.hold(p.patience)
-            p.patience = std.num.min(p.patience * 4, LONGEST_REST)
-            return true
-        }
-        return false
+        if too_much { p.down(1, 4) }
+        return too_much
     }
-    if is_late {
-        p.good = 0
-        if p.useless > 0 && late < p.was_late * 0.85 { p.useless = 0 }
-        if p.useless == 0 { p.began = p.step }
-        if p.useless >= 3 || (p.step == 0 && p.useless >= 2) {
-            // cheaper pictures come just as late: the browser shows no more than these. Then let them be good ones
-            p.limit = late * 1.12
-            p.useless = 0
-            p.go(p.began, false)
-            return true
-        }
+    if late > LATE_MS && work > CARD_MS {
         if p.step == 0 { return false }
-        p.useless += 1
-        p.was_late = late
-        p.go(if hurry && p.step > 1 { p.step - 2 } else { p.step - 1 }, false)
-        // a scene with more in it comes again, and it shouldn't go up and down with every round; after a stutter of
-        // something else it may try again soon
-        if hurry { p.hold(1200) } else { p.hold(p.patience) ; p.patience = std.num.min(p.patience * 2, LONGEST_REST) }
+        p.down(1, 2)
         return true
     }
-    if late > p.limit && p.useless > 0 {
-        // the card has little to do by now, and they still come as late: it never was the card
-        p.limit = late * 1.12
-        p.useless = 0
-        p.go(p.began, false)
-        return true
-    }
-    p.useless = 0
-    if late > p.limit || work > FULL_MS || p.step >= p.ceiling { p.good = std.num.min(p.good + 1, 1) ; return false }
+    if late > LATE_MS || work > FULL_MS { p.good = 0 ; return false }
+    if p.step >= p.ceiling { p.good = 1 ; return false }
     p.good += 1
     if p.good < 2 { return false }
     p.go(p.step + 1, true)

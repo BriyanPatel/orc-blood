@@ -518,3 +518,34 @@ test "a light game gets the whole sharpness of a sharp screen, a heavy one keeps
         assert high >= least && high <= most
     }
 }
+
+test "on a small screen a heavy game after an easy title ends where sixty hold" {
+    let p = Painter.new(1)
+    p.prepare([])
+    p.took(16.667, 0.0)
+    for _ in 0..2000u64 { p.took(16.667, 4.0) }
+    let (_, title) = p.ease.size(1280, 720)
+    assert title == 1080
+    let late = 0u32
+    for i in 0..3000u64 {
+        // 4 ms and 9 more for each million pixels: a computer much slower than those we know
+        let (w, h) = p.ease.size(1280, 720)
+        let work = 4.0 + 9.0 * w.to_f32() * h.to_f32() / 1000000.0
+        let between = 16.667 * (work / 16.667).ceil().max(1.0)
+        p.took(between, work)
+        if i >= 1500 && between > 18.5 { late += 1 }
+    }
+    let (_, game) = p.ease.size(1280, 720)
+    assert game == 720 && late == 0
+}
+test "each step is at least as large as the one before, on every screen" {
+    for (wide, high) in [(360u32, 640u32), (640, 360), (1280, 720), (1440, 850), (1440, 900), (1920, 1080), (2560, 1440), (2560, 1600), (3024, 1722), (3840, 2160), (1, 1), (8192, 8192), (0, 0)] {
+        let (before_w, before_h) = (0u32, 0u32)
+        for s in STEPS {
+            let (w, h) = s.size(wide, high)
+            assert w >= 1 && w <= 8192 && h >= 1 && h <= 8192 && w >= before_w && h >= before_h
+            before_w = w
+            before_h = h
+        }
+    }
+}

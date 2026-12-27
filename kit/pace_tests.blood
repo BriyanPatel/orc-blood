@@ -62,7 +62,8 @@ test "whatever the computer, it settles and nearly all pictures come in time" {
     for saves in [false, true] { for k in 1..50u64 {
         let ms = k.to_f32() * 0.15
         let (p, changes, late) = watch(ms, 40000, 0.2, 16.667, saves)
-        assert changes <= 2 && p.step.to_u64() < 7
+        // at most two tries, there and back, in the last five and a half minutes
+        assert changes <= 4 && p.step.to_u64() < 7
         assert late < 200 || p.step == 0
     } }
 }
@@ -87,10 +88,13 @@ test "pictures that are late for another reason change nothing" {
     for _ in 0..3000u64 { let _ = p.took(33.3, 3.0) }
     assert p.step == 3
 }
-test "a browser that shows only thirty a second still gets a good picture" {
-    let p = pace(2, 7)
-    for _ in 0..6000u64 { let _ = p.took(33.333, sleepy(1.2 * COSTS[p.step.to_u64()]) * 1.4) }
-    assert p.step >= 2
+test "in a browser of thirty a second the picture stays as it is and isn't made poorer for nothing" {
+    let p = pace(2, 8)
+    for _ in 0..12000u64 { let _ = p.took(33.333, sleepy(1.2 * (1.0 + p.step.to_f32()))) }
+    assert p.step == 2
+    // and when it shows sixty again it goes up
+    for _ in 0..1200u64 { let _ = p.took(16.667, 6.0) }
+    assert p.step == 7
 }
 test "one stutter just after a step up doesn't hold a fast computer down" {
     let p = pace(2, 7)
@@ -130,4 +134,80 @@ test "no answers and odd numbers are passed over" {
         for (a, b) in [(3000.0f32, 5.0f32), (16.0, 0.0), (std.f32.NAN, 5.0), (16.0, std.f32.INFINITY), (-1.0, 3.0)] { assert !p.took(a, b) }
     }
     assert p.step == 2
+}
+
+
+// The eight probes of the review of this file. Each showed a fault once.
+
+/// Pictures on a screen of sixty a second, by what each step really takes. How many came late among the last ones.
+fn play(mut p: Pace, takes: [f32], pictures: u64, last: u64) -> u32 {
+    let late = 0u32
+    for i in 0..pictures {
+        let work = takes[p.step.to_u64()]
+        let between = 16.667 * (work / 16.667).ceil().max(1.0)
+        if i + last >= pictures && between > 18.5 { late += 1 }
+        let _ = p.took(between, work)
+    }
+    late
+}
+test "after a bad stutter it still goes down when pictures are late" {
+    for (first, stutter) in [(4u32, 28u64), (7, 60), (7, 200)] {
+        let p = pace(first, 8)
+        for _ in 0..60u64 { let _ = p.took(16.667, 5.0) }
+        for _ in 0..stutter { let _ = p.took(100.0, 90.0) }
+        for _ in 0..3000u64 { let _ = p.took(16.667, 5.0) }
+        assert p.step == 7
+        for _ in 0..200u64 { let _ = p.took(50.0, 45.0) }
+        assert p.step == 0
+    }
+}
+test "from an easy title into a heavy game it goes down to where sixty hold, within five seconds" {
+    let p = pace(2, 8)
+    for _ in 0..2000u64 { let _ = p.took(16.667, 4.0) }
+    assert p.step == 7
+    // on such a screen the first four of these are all shown as 33 ms
+    let works = [6.0f32, 8.0, 10.5, 13.0, 17.5, 20.0, 25.0, 30.0]
+    let took: f32 = 0.0
+    while works[p.step.to_u64()] > 16.667 { let _ = p.took(33.333, works[p.step.to_u64()]) ; took += 33.333 }
+    assert p.step == 3 && took < 5000.0
+    assert play(mut p, works, 3000, 3000) == 0
+}
+test "title, game, title, game: late pictures only right after each change" {
+    let p = pace(2, 8)
+    let (title, game) = ([2.0f32, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 6.0], [6.0f32, 8.0, 10.5, 13.0, 17.5, 20.0, 25.0, 30.0])
+    for _ in 0..6u64 {
+        let _ = play(mut p, title, 1200, 0)
+        let _ = play(mut p, game, 200, 0)
+        assert play(mut p, game, 5000, 5000) < 40
+    }
+}
+test "one short dip after a long calm costs a minute and not half an hour" {
+    let p = pace(2, 8)
+    // the sixth step is too much, again and again, until it is hardly tried any more
+    for _ in 0..90000u64 { let too_much = p.step > 5 ; let _ = p.took(if too_much { 33.333 } else { 16.667 }, if too_much { 20.0 } else { 10.0 }) }
+    assert p.step == 5
+    let dip = 0u32
+    while p.step == 5 && dip < 60 { let _ = p.took(33.333, 20.0) ; dip += 1 }
+    assert p.step == 4
+    let pictures = 0u32
+    while p.step < 5 && pictures < 120000 { let _ = p.took(16.667, 10.0) ; pictures += 1 }
+    assert pictures < 4000
+}
+test "one lighter moment after a busy one isn't enough to go up" {
+    let p = pace(2, 8)
+    for _ in 0..428u64 { assert !p.took(16.667, 15.0) }
+    for _ in 0..40u64 { assert !p.took(16.667, 13.9) }
+    assert p.step == 2
+}
+test "any numbers, more steps than there can be, and an hour of calm" {
+    let many = pace(0, 4294967295)
+    for _ in 0..200u64 { let _ = many.took(16.667, 1.0) }
+    assert many.step >= 1 && pace(4294967295, 8).step == 7
+    let p = pace(2, 8)
+    for _ in 0..100u64 {
+        for (a, b) in [(0.0f32, 5.0f32), (-0.0, 5.0), (16.667, 0.0), (16.667, -0.0), (1500.0, 5.0), (16.667, 100000.0), (1.0e38, 1.0e38), (std.f32.NAN, std.f32.NAN), (std.f32.INFINITY, 5.0), (16.667, std.f32.NEG_INFINITY)] { assert !p.took(a, b) }
+    }
+    assert p.step == 2
+    for _ in 0..200000u64 { let _ = p.took(16.667, 2.0) }
+    assert p.step == 7
 }
