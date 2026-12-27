@@ -46,6 +46,8 @@ pub struct Actor {
     /// in which one was asked for was never drawn.
     priv clips: Vec<str> = []
     priv joints: Vec<str> = []
+    /// The same for clips on a joint: the joint, the clip.
+    priv pairs: Vec<(str, str)> = []
     priv limbs: Vec<Limb> = []
     priv looks: Vec<Glance> = []
 }
@@ -73,6 +75,7 @@ priv fn note(mut names: Vec<str>, name: str) { if names.len() < MOST_NAMES && !n
 priv fn Actor.lay_on(mut a: Actor, joint: str, clip: str, once: bool) {
     note(mut a.joints, joint)
     note(mut a.clips, clip)
+    if a.pairs.len() < MOST_NAMES && a.pairs.view_of().find_index({ p => p.0 == joint && p.1 == clip }) is .None { a.pairs.push((joint.clone(), clip.clone())) }
     let k = a.limbs.view_of().find_index { l => l.joint == joint } ?? a.limbs.len()
     if k == a.limbs.len() { a.limbs.push(Limb { joint: joint.clone(), voices: Voices {} }) }
     a.limbs[k].goes = false
@@ -221,6 +224,8 @@ pub struct Seen { pub file: str, pub tall: f32, pub at: Vec3, pub yaw: f32, pub 
 /// All the names it was asked for so far: `figure.Body.lacks_names` tells of the first that the file doesn't have.
 pub fn Actor.clip_names(a: Actor) -> [str] from { a } { a.clips.view_of() }
 pub fn Actor.joint_names(a: Actor) -> [str] from { a } { a.joints.view_of() }
+/// Every clip that it ever played on a joint only, the joint first: `figure.Body.lacks_moves` tells of one that doesn't move it.
+pub fn Actor.clips_on(a: Actor) -> [(str, str)] from { a } { a.pairs.view_of() }
 
 pub fn Actor.seen(a: Actor, between: f32) -> Seen {
     let k = if between.is_finite() { between.clamp(0.0, 1.0) } else { 1.0 }

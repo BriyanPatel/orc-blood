@@ -67,6 +67,25 @@ test "names that aren't there are told with those that are, and nothing else hap
     assert b.lacks(Act { cues: [Cue { clip: "sway", at: 0.0 }], gazes: [Gaze { joint: "lamp", to: v3(1.0, 0.0, 0.0) }] }, "x").is_none() && b.lacks_joint("claw", "x").is_none() && b.lacks_joint("paw", "x").is_some()
 }
 
+test "a clip on a joint that it doesn't move is told, with what it does move" {
+    let m = heron(crooked())
+    // as the loader does it: a joint that only another clip moves is held at rest by one key. The lift moves the boom and the lamp
+    let q = m.nodes[1].rest.turn
+    m.clips[2].tracks.push(model.Track { node: 1, path: .Turn, step: false, first_key: 0, keys: 1, first_value: m.clips[2].values.len() })
+    for x in [q.x, q.y, q.z, q.w] { m.clips[2].values.push(x) }
+    let claw = m.nodes[3].rest.move_by
+    m.clips[2].tracks.push(model.Track { node: 3, path: .Move, step: false, first_key: 0, keys: 1, first_value: m.clips[2].values.len() })
+    for x in [claw.x, claw.y, claw.z] { m.clips[2].values.push(x) }
+    let b = of(move m)?
+    for from in ["foot", "mast", "boom", "lamp"] { assert b.lacks_moves("lift", from, "heron.glb").is_none() }
+    let .Some(t) = b.lacks_moves("lift", "claw", "heron.glb") else { assert false; return }
+    assert t.what.contains("\"lift\"") && t.what.contains("\"claw\"") && t.fix.contains("It moves: boom, lamp.")
+    let act = Act { cues: [Cue { clip: "sway", at: 0.0 }], over: [Over { from: "claw", cues: [Cue { clip: "lift", at: 0.0 }] }] }
+    assert b.lacks(act, "heron.glb") is .Some(u) && u.what == t.what
+    // a name that isn't there is for `lacks_names`
+    assert b.lacks_moves("lfit", "claw", "x").is_none() && b.lacks_moves("lift", "calw", "x").is_none()
+}
+
 test "how tall it is comes from its corners, and what glows hangs on its joint" {
     let m = heron(crooked())
     m.materials = [model.Material { name: "ember", base_color: [1.0, 1.0, 1.0, 1.0], base_texture: .None, metallic: 0.0, roughness: 1.0, metal_rough_texture: .None, normal_texture: .None, normal_scale: 1.0, occlusion_texture: .None, occlusion_strength: 1.0, emissive: [1.0, 0.5, 0.0], emissive_texture: .None, specular: 1.0, alpha: .Opaque, double_sided: false, extras: "" }]

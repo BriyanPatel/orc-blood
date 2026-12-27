@@ -82,7 +82,9 @@ pub fn Body.lacks(b: Body, a: Act, file: str) -> Option<Trouble> {
     let joints: Vec<str> = []
     for o in a.over { joints.push(o.from.clone()) ; for q in o.cues { clips.push(q.clip.clone()) } }
     for g in a.gazes { joints.push(g.joint.clone()) }
-    b.lacks_names(clips, joints, file)
+    if b.lacks_names(clips, joints, file) is .Some(t) { return .Some(t) }
+    for o in a.over { for q in o.cues { if b.lacks_moves(q.clip, o.from, file) is .Some(t) { return .Some(t) } } }
+    .None
 }
 /// The same for names alone: all that a game ever asked for, for example.
 pub fn Body.lacks_names(b: Body, clips: [str], joints: [str], file: str) -> Option<Trouble> {
@@ -92,11 +94,43 @@ pub fn Body.lacks_names(b: Body, clips: [str], joints: [str], file: str) -> Opti
 }
 /// The same for a single joint, one that has to hold something for example.
 pub fn Body.lacks_joint(b: Body, name: str, file: str) -> Option<Trouble> { if b.model.find_node(name).is_some() { .None } else { .Some(missing("joint", name, file, b.joints())) } }
+/// A clip on a joint that it doesn't move, nor anything that hangs on it: a wave of the right arm on the left shoulder.
+/// Nothing is said about names that aren't there; `lacks_names` does that.
+pub fn Body.lacks_moves(b: Body, clip: str, from: str, file: str) -> Option<Trouble> {
+    let (.Some(c), .Some(top)) = (b.model.find_clip(clip), b.model.find_node(from)) else { return .None }
+    let moved: Vec<str> = []
+    for t in b.model.clips[c].tracks {
+        if b.model.clips[c].stays(t, b.model) { continue }
+        let at = t.node
+        loop {
+            if at == top { return .None }
+            let .Some(up) = b.model.nodes[at].parent else { break }
+            at = up
+        }
+        if !moved.contains(b.model.nodes[t.node].name) { moved.push(b.model.nodes[t.node].name.clone()) }
+    }
+    .Some(Trouble { what: "$file: the clip \"$clip\" moves neither \"$from\" nor anything on it.", fix: if moved.is_empty() { "It moves no joint at all." } else { "It moves: ${listed(moved)}. Name one of these, or one that they hang on." } })
+}
+/// One key at rest, exactly. `model.load` gives every clip such a track for each joint that only another clip of the file moves.
+priv fn model.Clip.stays(c: model.Clip, t: model.Track, m: model.Model) -> bool {
+    if t.keys != 1 { return false }
+    let rest = m.nodes[t.node].rest
+    let at = t.first_value
+    match t.path {
+        .Move => c.values[at] == rest.move_by.x && c.values[at + 1] == rest.move_by.y && c.values[at + 2] == rest.move_by.z
+        .Turn => c.values[at] == rest.turn.x && c.values[at + 1] == rest.turn.y && c.values[at + 2] == rest.turn.z && c.values[at + 3] == rest.turn.w
+        .Scale => c.values[at] == rest.scale.x && c.values[at + 1] == rest.scale.y && c.values[at + 2] == rest.scale.z
+        .Morph(_) => false
+    }
+}
 priv fn missing(what: str, name: str, file: str, have: [str]) -> Trouble {
+    Trouble { what: "$file has no $what called \"$name\".", fix: if have.is_empty() { "It has no ${what}s at all: export them with it." } else { "It has: ${listed(have)}." } }
+}
+priv fn listed(have: [str]) -> str {
     let list = ""
     for i in 0..std.num.min(have.len(), 60) { if i > 0 { list.push(", ") } ; list.push(have[i]) }
     if have.len() > 60 { list.push(" and ${have.len() - 60} more") }
-    Trouble { what: "$file has no $what called \"$name\".", fix: if have.is_empty() { "It has no ${what}s at all: export them with it." } else { "It has: $list." } }
+    list
 }
 
 // --- how large it is, and what glows ---
