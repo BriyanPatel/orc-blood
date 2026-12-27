@@ -24,6 +24,20 @@ fn Plan.make(mut p: Plan) -> bloodshot.Mesh3D {
         return bloodshot.Mesh3D.extrude_polygon(path.view_of(),[],bloodshot.ExtrudeOptions {depth:a,bevel:b})
     }
     let m = bloodshot.Mesh3D {}
+    // A reduced radial sculpt. Repeat the meridian at u = 1 for the texture seam.
+    if kind == 7.0 {
+        let bands = a.to_u64()
+        for row in 0..=bands {
+            for col in 0..=n {
+                m.vertex(p.v(), p.v().unit(), col.to_f32()/n.to_f32(), 1.0-row.to_f32()/a)
+                if row == 0 || col == 0 { continue }
+                let i = row*(n+1)+col
+                if row != 1 { m.triangle(i-n-2, i-n-1, i-1) }
+                if row != bands { m.triangle(i-1, i-n-1, i) }
+            }
+        }
+        return m
+    }
     if kind == 3.0 {
         let axis = p.v()
         let path: Vec<bloodshot.Sweep3D> = []

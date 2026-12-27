@@ -15,3 +15,13 @@ applied in that order. Each finish is an sRGB hex colour followed by roughness, 
 and emission. Parts sharing a finish share a mesh. The builder passes these numbers to
 Bloodshot in a temporary binary file, removes identity matrices and can add linear vertex
 colours. It embeds no external artwork.
+
+Slipstream uses Node 22.2 or newer for the PNG checksums. The panels in `panels.mjs` are
+separate high-resolution Bloodshot models in texel units. `relief.mjs` samples their front
+faces and bakes the colour, OpenGL normal and packed surface maps into the game models.
+The red channel holds occlusion, green holds roughness and blue holds metallic. The game
+never loads the high-resolution meshes.
+
+For the near rock, `shale.mjs` takes two samples of the same radial surface. An 80 by 48
+grid carries the silhouette and large fractures. A 768 by 768 bake carries the small
+chips, dust and ore. Bloodshot repeats the last meridian so that the texture wraps.
