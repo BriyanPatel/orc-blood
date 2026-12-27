@@ -120,6 +120,32 @@ test "what a hand holds goes with it, in metres, and its front is the figure's" 
     assert close_to(v.at, kit.vec3(0.1, 1.6, 0.0)) && close_to(v.turn.apply(kit.AHEAD), kit.RIGHT) && v.turn.apply(kit.UP).y.abs() < 0.001
     assert s.p.wrong.is_empty()
 }
+test "what is held keeps its front and its up, whichever front the file has" {
+    // the hand is at -x in the file: on the right of a front at +z, on the left of one at -z, ahead of one at -x, behind one at +x
+    for (front, hand) in [(kit.vec3(0.0, 0.0, 1.0), kit.vec3(0.5, 1.1, 0.0)), (kit.vec3(0.0, 0.0, -1.0), kit.vec3(-0.5, 1.1, 0.0)), (kit.vec3(-1.0, 0.0, 0.0), kit.vec3(0.0, 1.1, -0.5)), (kit.vec3(1.0, 0.0, 0.0), kit.vec3(0.0, 1.1, 0.5))] {
+        let s = a_stage(0)
+        let a = post(2.0, kit.Vec3 {})
+        a.front = front
+        a.step(kit.Vec3 {}, kit.AHEAD)
+        let t = s.held(a, kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.2, -0.1) })
+        assert close_to(t.at, hand.plus(kit.vec3(0.0, 0.2, -0.1))) && close_to(t.turn.apply(kit.AHEAD), kit.AHEAD) && close_to(t.turn.apply(kit.UP), kit.UP)
+    }
+}
+test "a look aims the front that the file has, whichever that is" {
+    for front in [kit.vec3(0.0, 0.0, 1.0), kit.vec3(0.0, 0.0, -1.0), kit.vec3(1.0, 0.0, 0.0), kit.vec3(-3.0, 0.5, 2.0)] {
+        for (to, turned) in [(kit.vec3(0.0, 2.1, -50.0), kit.AHEAD), (kit.vec3(50.0, 2.1, -50.0), kit.vec3(0.7071, 0.0, -0.7071))] {
+            let s = a_stage(0)
+            let a = post(2.0, kit.Vec3 {})
+            a.front = front
+            for _ in 0..200u32 { a.look("root", to) ; a.step(kit.Vec3 {}, kit.AHEAD) }
+            let .Some(r) = s.cast.stand_up(a, 1.0) else { assert false ; return }
+            let f = front.level().unit()
+            let way = s.spot(r, "root", m3(f)).minus(s.spot(r, "root", model.Vec3 {})).unit()
+            // the look goes a little up or down as well, from the joint to the place
+            assert way.level().unit().minus(turned).length() < 0.002
+        }
+    }
+}
 test "a turn comes out of a place as it went in" {
     for axis in [kit.UP, kit.RIGHT, kit.AHEAD, kit.vec3(1.0, 2.0, -3.0).unit()] {
         for k in 0..13u64 {
@@ -141,9 +167,8 @@ test "a name that the file doesn't have is told with those that are there, also 
     assert joint.contains("\"nose\"") && joint.contains("hand")
     assert told({ q => q.held(post(1.0, kit.Vec3 {}), "hnad", kit.Thing { shape: .Box, at: kit.Vec3 {} }) }).contains("\"hnad\"")
     assert told({ q => q.actor(kit.actor("other.glb", 1.0, kit.Vec3 {})) }).contains("`figures`")
-    // the clip is there and the joint too, and still nothing would move
-    assert told({ q => let a = post(1.0, kit.Vec3 {}) ; a.play_on("hat", "Raise") ; q.actor(a) }).contains("moves neither \"hat\"")
-    assert told({ q => let a = post(1.0, kit.Vec3 {}) ; a.play_on("arm", "Raise") ; q.actor(a) }).is_empty()
+    // holding a limb still with a clip that doesn't move it is no mistake
+    assert told({ q => let a = post(1.0, kit.Vec3 {}) ; a.play_on("hat", "Raise") ; q.actor(a) }).is_empty()
     // one that is still on its way is no mistake
     assert told({ q => let a = kit.actor("late.glb", 1.0, kit.Vec3 {}) ; a.play("Anything") ; q.actor(a) ; q.held(a, "anywhere", kit.Thing { shape: .Box, at: kit.Vec3 {} }) }).is_empty()
 }

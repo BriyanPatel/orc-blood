@@ -136,7 +136,6 @@ priv fn Cast.knows(c: Cast, a: kit.Actor, more: [str], mut p: Painter) {
     if c.roles[n].guest.is_empty() { return }
     let trouble = c.roles[n].guest[0].body.lacks_names(a.clip_names(), a.joint_names(), "assets/$file")
     if trouble.is_none() { trouble = c.roles[n].guest[0].body.lacks_names([], more, "assets/$file") }
-    for (joint, clip) in a.clips_on() { if trouble.is_none() { trouble = c.roles[n].guest[0].body.lacks_moves(clip, joint, "assets/$file") } }
     if trouble is .Some(t) { p.says("${t.what} ${t.fix}") }
 }
 priv fn Cast.role(c: Cast, file: str) -> Option<u64> { c.roles.view_of().find_index { r => r.file == file } }
@@ -181,6 +180,7 @@ fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {
     }
     c.roles[r].guest[0].figure.size = size
     c.roles[r].guest[0].figure.at = model.Vec3 { x: s.at.x, y: s.at.y - feet, z: s.at.z }
+    c.roles[r].guest[0].figure.front = m3(a.front)
     c.roles[r].guest[0].figure.turn = figure.facing(model.Vec3 { x: way.x, y: 0.0, z: way.z }).times(figure.facing(m3(a.front)).inverse())
     c.roles[r].guest[0].pose(act)
     .Some(r)

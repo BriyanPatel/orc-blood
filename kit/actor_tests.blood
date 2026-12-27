@@ -216,11 +216,10 @@ test "it remembers every name, also one that was asked for in a single step and 
         if k == 7 { a.play_once("Jmp") }
         a.play("Walk")
         a.look("neck", HOME.plus(AHEAD))
-        if k == 9 || k == 90 { a.play_on_once("arm", "Wave") ; a.look_away("nek") }
+        if k == 9 { a.play_on_once("arm", "Wave") ; a.look_away("nek") }
         a.step(HOME, AHEAD)
     }
     assert a.clip_names() == ["Walk", "Jmp", "Wave"] && a.joint_names() == ["neck", "arm", "nek"]
-    assert a.clips_on().len() == 1 && a.clips_on()[0] == ("arm", "Wave")
     for k in 0..500u32 { a.play("clip $k") }
     assert a.clip_names().len() == 64
 }

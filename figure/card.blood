@@ -57,7 +57,42 @@ pub fn Body.resting(b: Body) -> str {
     ""
 }
 
-/// Its size at rest in the file's units, its clips with their seconds, its joints and its shapes, as JSON.
+/// The joints that a clip moves away from rest, only the uppermost: what hangs on one of them moves with it. An arm that waves is `shoulder.R`, and that is
+/// the joint to lay the clip on when only the arm shall play it.
+pub fn Body.moves(b: Body, clip: str) -> Vec<str> {
+    let .Some(i) = b.model.find_clip(clip) else { return [] }
+    let (c, moved): (model.Clip, Vec<bool>) = (b.model.clips[i].clone(), Vec.filled(b.model.nodes.len(), false))
+    for t in c.tracks { if !c.stays(t, b.model.nodes[t.node].rest) { moved[t.node] = true } }
+    let out: Vec<str> = []
+    for n in 0..moved.len() {
+        let (at, below) = (b.model.nodes[n].parent, false)
+        while at is .Some(up) { if moved[up] { below = true } ; at = b.model.nodes[up].parent }
+        if moved[n] && !below { out.push(b.model.nodes[n].name.clone()) }
+    }
+    out
+}
+/// Every key as good as at rest. Programs write tracks for joints that a clip leaves alone, and `model.load` adds some. Faces don't count.
+priv fn model.Clip.stays(c: model.Clip, t: model.Track, rest: model.Trs) -> bool {
+    let v = c.values.view_of()
+    for k in 0..t.keys {
+        let same = match t.path {
+            .Move => { let i = t.first_value + k * 3 ; close_by([v[i], v[i + 1], v[i + 2]], [rest.move_by.x, rest.move_by.y, rest.move_by.z]) }
+            .Scale => { let i = t.first_value + k * 3 ; close_by([v[i], v[i + 1], v[i + 2]], [rest.scale.x, rest.scale.y, rest.scale.z]) }
+            // the other sign is the same turn
+            .Turn => { let i = t.first_value + k * 4 ; (v[i] * rest.turn.x + v[i + 1] * rest.turn.y + v[i + 2] * rest.turn.z + v[i + 3] * rest.turn.w).abs() > 0.999999 }
+            .Morph(_) => true
+        }
+        if !same { return false }
+    }
+    true
+}
+/// To a thousandth of how long it is.
+priv fn close_by(a: [f32; 3], b: [f32; 3]) -> bool {
+    let long = b[0].abs() + b[1].abs() + b[2].abs()
+    (a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs() <= std.f32.max(long * 0.001, 0.000001)
+}
+
+/// Its size at rest in the file's units, its clips with their seconds and what they move, its joints and its shapes, as JSON.
 pub fn Body.card(b: Body) -> str {
     let corners = b.corners_at_rest()
     let all = box_of(corners)
@@ -74,6 +109,10 @@ pub fn Body.card(b: Body) -> str {
         w.begin_object()
         w.key("name") ; w.str(c.name)
         w.key("seconds") ; w.str(short(c.length.to_f32()))
+        w.key("moves")
+        w.begin_array()
+        for n in b.moves(c.name) { w.str(n) }
+        w.end_array()
         w.end_object()
     }
     w.end_array()

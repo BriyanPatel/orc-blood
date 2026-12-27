@@ -15,6 +15,24 @@ test "a card has what a game has to spell, and says nothing about the front when
     assert t.what.contains("\"swy\"") && b.lacks_names(["sway"], ["claw", "lamp"], "heron.glb").is_none()
 }
 
+test "a card says which joints a clip moves, and not those that only stand in it" {
+    let m = heron(crooked())
+    // what files have, too: a claw at rest in every key, once with the other sign, a mast that the loader gave one key, a boom that trembles
+    let c = m.clips[2].clone()
+    let (claw, mast) = (m.nodes[3].rest, m.nodes[1].rest)
+    let (times, turns) = (c.times.len(), c.values.len())
+    for k in 0..31u32 { c.times.push(k.to_f32() / 30.0) }
+    for k in 0..31u32 { let sign: f32 = if k % 2 == 0 { 1.0 } else { -1.0 } ; for x in [claw.turn.x, claw.turn.y, claw.turn.z, claw.turn.w] { c.values.push(x * sign) } }
+    c.tracks.push(model.Track { node: 3, path: .Turn, step: false, first_key: times, keys: 31, first_value: turns })
+    let moves = c.values.len()
+    for k in 0..31u32 { for x in [mast.move_by.x, mast.move_by.y, mast.move_by.z] { c.values.push(x + 0.0001 * (k % 2).to_f32()) } }
+    c.tracks.push(model.Track { node: 1, path: .Move, step: false, first_key: times, keys: 31, first_value: moves })
+    m.clips[2] = move c
+    let b = of(move m)?
+    assert b.moves("sway") == ["mast"] && b.moves("bow") == ["mast"] && b.moves("lift") == ["boom", "lamp"] && b.moves("fly").is_empty()
+    assert b.card().contains("\"moves\":[\"boom\",\"lamp\"]")
+}
+
 test "feet that reach ahead of the shins say where the front is" {
     for (way, says) in [(v3(0.0, 0.0, 1.0), "+z"), (v3(0.0, 0.0, -1.0), "-z"), (v3(1.0, 0.0, 0.0), "+x"), (v3(-1.0, 0.0, 0.0), "-x")] {
         let m = heron(STRAIGHT)

@@ -47,7 +47,7 @@ c.use_group(GROUP, crew.group())
 crew.draw(mut c)
 ```
 
-**When the game keeps what its figures do.** `f.act(body, act)` poses a figure out of plain numbers: clips with their seconds and shares, clips over a joint, and where joints look. Nothing is kept from one picture to the next, so a tool that draws one step in ten shows the same as a fast screen. `body.lacks(act, file)` tells of a name that isn't in the file and of a clip on a joint that it doesn't move, `body.at_rest()` how tall it is, `f.around(body)` the box round it now, and `body.glows()` what shines in it.
+**When the game keeps what its figures do.** `f.act(body, act)` poses a figure out of plain numbers: clips with their seconds and shares, clips over a joint, and where joints look. Nothing is kept from one picture to the next, so a tool that draws one step in ten shows the same as a fast screen. `body.lacks(act, file)` tells of a name that isn't in the file, `body.at_rest()` how tall it is, `f.around(body)` the box round it now, and `body.glows()` what shines in it.
 
 **What is in a file:** `body.card()` tells it as JSON: height and lowest point in the file's units, clips with their seconds, joints, shapes, the clip in which it stands still, and which way it seems to face, if its feet tell.
 

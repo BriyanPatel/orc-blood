@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import zlib from 'node:zlib';
 import { build } from '../lib/project.mjs';
+import { BLOOD } from '../lib/tools.mjs';
 
 const REPO = path.join(import.meta.dirname, '../..'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-figures-'));
 after(() => fs.rmSync(at, { recursive: true, force: true }));
@@ -36,7 +37,7 @@ async function built(name, change = () => {}) {
   take(path.join(REPO, 'figure'), path.join(engine, 'figure'));
   take(path.join(REPO, 'kit/example/game'), path.join(game, 'game'));
   fs.copyFileSync(path.join(REPO, 'package.lock'), path.join(game, 'package.lock'));
-  fs.writeFileSync(path.join(game, 'workspace.blood'), 'Workspace {\n    toolchain: "0.0.23"\n    members: ["game", "engine/*"]\n}\n');
+  fs.writeFileSync(path.join(game, 'workspace.blood'), `Workspace {\n    toolchain: "${BLOOD}"\n    members: ["game", "engine/*"]\n}\n`);
   change(engine);
   const { bytes, problems } = await build(game);
   assert.deepEqual(problems, []);
