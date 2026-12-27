@@ -27,7 +27,7 @@ priv fn heron(turns: [model.Quat; 5]) -> model.Model {
     let hull = model.Mesh { name: "hull", verts, skin, indices: [0, 1, 2], tangents: [], uv1: [], colors: [], morphs: [], primitives: [model.Primitive { first_index: 0, index_count: 3, first_vertex: 0, vertex_count: 3, material: .None, bounds: model.Box3 {} }] }
     let clips: Vec<model.Clip> = [
         made("sway", 1.0, [(1, about_x(0.5))], turns, ups), made("bow", 2.0, [(1, about_x(-0.5)), (2, about_x(0.4))], turns, ups)
-        made("lift", 1.0, [(2, about_x(-1.0)), (4, about_x(1.0))], turns, ups)
+        made("lift", 1.0, [(2, about_x(-0.8)), (4, about_x(0.8))], turns, ups)
     ]
     model.Model { nodes, meshes: [hull], skins: [model.Skin { joints: [0, 1, 2, 3, 4], inverse_bind, reach }], clips, materials: [], textures: [], images: [], morph_count: 0 }
 }
@@ -50,6 +50,8 @@ priv fn made(name: str, length: f64, parts: [(u64, model.Quat)], turns: [model.Q
 }
 priv const STRAIGHT: [model.Quat; 5] = [model.Quat {}, model.Quat {}, model.Quat {}, model.Quat {}, model.Quat {}]
 priv fn crooked() -> [model.Quat; 5] { [about_x(0.3), about_y(0.7).times(about_x(0.2)), about_x(-0.9), about_y(-0.4), about_x(0.6).times(about_y(1.3))] }
+/// A joint by its number: 0 foot, 1 mast, 2 boom, 3 claw, 4 lamp.
+priv fn j(node: u64) -> Joint { Joint { node } }
 priv const DT: f64 = 1.0 / 60.0
 
 test "a figure at rest stands as it was made, and a thing in its claw is upright" {
@@ -60,12 +62,12 @@ test "a figure at rest stands as it was made, and a thing in its claw is upright
         f.at = v3(10.0, 0.0, -5.0)
         f.turn = facing(v3(1.0, 0.0, 0.0))
         f.size = 2.0
-        let claw = b.joint("claw") ?? 99
-        assert claw == 3 && close(spot(f.place(claw)), v3(12.0, 4.0, -5.0))
+        let claw = b.joint("claw")
+        assert claw.is_there() && close(spot(f.place(claw)), v3(12.0, 4.0, -5.0))
         let h = f.holds(b, claw)
         assert close(spot(h), v3(12.0, 4.0, -5.0)) && close(way(h, v3(0.0, 0.0, 1.0)), v3(2.0, 0.0, 0.0)) && close(way(h, v3(0.0, 1.0, 0.0)), v3(0.0, 2.0, 0.0))
         // no such joint is the figure itself, and never a trap
-        assert close(spot(f.place(99)), f.at) && close(spot(f.holds(b, 99)), f.at) && b.joint("tail").is_none() && b.joints().len() == 6
+        assert close(spot(f.place(b.joint("tail"))), f.at) && close(spot(f.holds(b, b.joint("tail"))), f.at) && !b.joint("tail").is_there() && b.missing(["claw", "tail"]) == ["tail"] && b.joints().len() == 6
     }
 }
 
@@ -77,13 +79,13 @@ test "clips are known by name and fade into each other, whatever way the joints 
         assert b.clips() == ["sway", "bow", "lift"] && !f.play(b, "fly", 0.2) && f.is_over(b) && f.plays(b).is_none()
         assert f.play(b, "sway", 0.2) && b.once(["sway"]).is_empty()
         for _ in 0..40 { f.step(b, DT) }
-        let swayed = spot(f.place(3))
+        let swayed = spot(f.place(j(3)))
         // over by more than a quarter turn, claw down
         assert swayed.y < 0.0 && (swayed.z - 0.68).abs() < 0.01
         assert f.play(b, "bow", 0.5) && f.plays(b).is_some()
         // the first moment of a fade shows no leap
-        let last = spot(f.place(3))
-        for _ in 0..70 { f.step(b, DT) ; let now = spot(f.place(3)) ; assert now.minus(last).length() < 0.12 ; last = now }
+        let last = spot(f.place(j(3)))
+        for _ in 0..70 { f.step(b, DT) ; let now = spot(f.place(j(3))) ; assert now.minus(last).length() < 0.12 ; last = now }
         assert last.z < 0.2 && f.base.voices.len() == 1
         seen.push(last)
         // the same clip goes on, and `play_again` begins it anew
@@ -98,11 +100,11 @@ test "whoever changes their mind all the time gets no leaps and no heap of clips
     // these clips end elsewhere than they begin, and would leap by themselves if they repeated
     assert b.once(b.clips()).is_empty()
     let f = Figure.new(b)
-    let last = spot(f.place(3))
+    let last = spot(f.place(j(3)))
     for i in 0..600u64 {
         if i % 3 == 0 { let _ = f.play(b, ["sway", "bow", "lift"][(i / 3) % 3], 0.4) }
         f.step(b, DT)
-        let (now, sum) = (spot(f.place(3)), 0.0f32)
+        let (now, sum) = (spot(f.place(j(3))), 0.0f32)
         for v in f.base.voices { sum += v.share }
         assert (sum - 1.0).abs() < 0.0001 && f.base.voices.len() <= MOST_VOICES && now.minus(last).length() < 0.35
         last = now
@@ -120,16 +122,16 @@ test "a clip that plays once holds its end, and over a joint it goes by itself" 
     for _ in 0..45 { f.step(b, DT) }
     let plain = f.clone()
     // the lamp hangs on the mast and not on the boom: it does what the body does
-    assert f.play_over(b, "lift", "boom", 0.1) && !f.play_over(b, "lift", "tail", 0.1) && !f.play_over(b, "fly", "boom", 0.1)
+    assert f.play_over(b, "lift", b.joint("boom"), 0.1) && !f.play_over(b, "lift", b.joint("tail"), 0.1) && !f.play_over(b, "fly", b.joint("boom"), 0.1)
     for _ in 0..42 { f.step(b, DT) ; plain.step(b, DT) }
-    assert spot(f.place(3)).y > spot(plain.place(3)).y + 0.4 && close(spot(f.place(4)), spot(plain.place(4))) && f.over.len() == 1
+    assert spot(f.place(j(3))).y > spot(plain.place(j(3))).y + 0.4 && close(spot(f.place(j(4))), spot(plain.place(j(4)))) && f.over.len() == 1
     for _ in 0..30 { f.step(b, DT) ; plain.step(b, DT) }
-    assert f.over.is_empty() && close(spot(f.place(3)), spot(plain.place(3)))
+    assert f.over.is_empty() && close(spot(f.place(j(3))), spot(plain.place(j(3))))
     // one that repeats stays until it is stopped
-    let _ = f.play_over(b, "bow", "boom", 0.1)
+    let _ = f.play_over(b, "bow", b.joint("boom"), 0.1)
     for _ in 0..500 { f.step(b, DT) }
     assert f.over.len() == 1
-    f.stop_over(b, "boom", 0.1)
+    f.stop_over(b.joint("boom"), 0.1)
     for _ in 0..8 { f.step(b, DT) }
     assert f.over.is_empty()
 }
@@ -144,19 +146,19 @@ test "a joint looks at a place in the world, for any skeleton and wherever the f
         f.size = 0.5
         f.follow = 0.0
         let ball = v3(-4.0, 3.5, 6.0)
-        f.look(4, ball, 3.1)
+        f.look(j(4), ball, 3.1)
         for _ in 0..30 { f.step(b, DT) }
-        let h = f.holds(b, 4)
+        let h = f.holds(b, j(4))
         let (front, want) = (way(h, v3(0.0, 0.0, 1.0)).normalized(), ball.minus(spot(h)).normalized())
         assert close(front, want)
         // the boom points with the claw at its end
-        f.point(b, 2, 3, ball, 3.1)
+        f.point(j(2), j(3), ball, 3.1)
         f.step(b, DT)
-        let boom = spot(f.place(2))
-        assert close(spot(f.place(3)).minus(boom).normalized(), ball.minus(boom).normalized())
+        let boom = spot(f.place(j(2)))
+        assert close(spot(f.place(j(3))).minus(boom).normalized(), ball.minus(boom).normalized())
         // it lets go again
-        f.look_away(4)
-        f.look_away(2)
+        f.look_away(j(4))
+        f.look_away(j(2))
         f.step(b, DT)
         let free = Figure.new(b)
         let _ = free.play(b, "sway", 0.0)
@@ -164,31 +166,163 @@ test "a joint looks at a place in the world, for any skeleton and wherever the f
         free.turn = f.turn
         free.size = f.size
         for _ in 0..32 { free.step(b, DT) }
-        assert close(spot(free.place(3)), spot(f.place(3))) && f.aims.is_empty()
+        assert close(spot(free.place(j(3))), spot(f.place(j(3)))) && f.aims.is_empty()
     }
 }
 
 test "a look keeps to its limit, comes softly, and the turn by hand is in the figure's axes" {
     let b = of(heron(crooked()))?
     let f = Figure.new(b)
-    f.look(4, v3(0.0, 2.5, -9.0), 0.5)
+    f.look(j(4), v3(0.0, 2.5, -9.0), 0.5)
     let last = v3(0.0, 0.0, 1.0)
     for _ in 0..120 {
         f.step(b, DT)
-        let now = way(f.holds(b, 4), v3(0.0, 0.0, 1.0))
+        let now = way(f.holds(b, j(4)), v3(0.0, 0.0, 1.0))
         assert now.minus(last).length() < 0.09
         last = now
     }
     // the cosine of half a radian
     assert (last.z - 0.87758).abs() < 0.002
     let g = Figure.new(b)
-    g.bend(2, about_y(0.41421356))
+    g.bend(j(2), about_y(0.41421356))
     g.step(b, DT)
     // a quarter round to its left: what went ahead goes to +x
-    assert close(spot(g.place(3)), v3(1.0, 2.0, 0.0)) && close(spot(g.place(4)), v3(0.0, 2.5, 0.0))
-    g.bend(2, model.Quat {})
+    assert close(spot(g.place(j(3))), v3(1.0, 2.0, 0.0)) && close(spot(g.place(j(4))), v3(0.0, 2.5, 0.0))
+    g.bend(j(2), model.Quat {})
     g.step(b, DT)
-    assert close(spot(g.place(3)), v3(0.0, 2.0, 1.0)) && g.bends.is_empty()
+    assert close(spot(g.place(j(3))), v3(0.0, 2.0, 1.0)) && g.bends.is_empty()
+}
+
+/// The front of a joint as it is really drawn, stretched and mirrored as it may be.
+priv fn front(f: Figure, b: Body, k: u64) -> model.Vec3 { if b.back[k] is .Some(r) { along(f.place(j(k)).times(r), FRONT).normalized() } else { v3(0.0, 0.0, 0.0) } }
+
+test "a short clip over a joint is seen in full, and asking for it in every step doesn't begin it anew" {
+    let b = of(heron(crooked()))?
+    let _ = b.once(["lift"])
+    let f = Figure.new(b)
+    let (most, times, was) = (0.0f32, 0u64, 0.0f64)
+    for _ in 0..58 {
+        // a fade three times as long as the clip
+        assert f.play_over(b, "lift", j(2), 3.0)
+        f.step(b, DT)
+        let v = f.over[0].voices[0]
+        if v.at < was { times += 1 }
+        was = v.at
+        most = std.f32.max(most, f.over[0].shows)
+    }
+    assert most == 1.0 && times == 0 && was > 0.9
+    for _ in 0..4 { f.step(b, DT) }
+    assert f.over.is_empty()
+    // taken away and wanted again, it goes on; asked for anew, it begins
+    let _ = f.play_over(b, "lift", j(2), 0.1)
+    for _ in 0..20 { f.step(b, DT) }
+    f.stop_over(j(2), 0.5)
+    f.step(b, DT)
+    let _ = f.play_over(b, "lift", j(2), 0.1)
+    f.step(b, DT)
+    assert f.over[0].voices[0].at > 0.3 && f.over[0].going == .Stays
+    let _ = f.play_over_again(b, "lift", j(2), 0.1)
+    assert f.over[0].voices[f.over[0].voices.len() - 1].at == 0.0
+}
+
+test "of two clips over joints the one further out counts, whichever began first" {
+    let b = of(heron(crooked()))?
+    let ends: Vec<model.Vec3> = []
+    for first in [true, false] {
+        let f = Figure.new(b)
+        if first { let _ = f.play_over(b, "lift", j(2), 0.1) }
+        let _ = f.play_over(b, "bow", j(1), 0.1)
+        if !first { let _ = f.play_over(b, "lift", j(2), 0.1) }
+        for _ in 0..30 { f.step(b, DT) }
+        assert f.over.len() == 2 && f.over[0].from == 1
+        ends.push(spot(f.place(j(3))))
+    }
+    let alone = Figure.new(b)
+    let _ = alone.play_over(b, "bow", j(1), 0.1)
+    for _ in 0..30 { alone.step(b, DT) }
+    assert close(ends[0], ends[1]) && !close(ends[0], spot(alone.place(j(3))))
+}
+
+test "a fade that is taken back goes back, and doesn't play the same clip twice" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let _ = f.play(b, "sway", 0.4)
+    for _ in 0..20 { f.step(b, DT) }
+    let _ = f.play(b, "bow", 0.4)
+    for _ in 0..3 { f.step(b, DT) }
+    let _ = f.play(b, "lift", 0.4)          // never seen: not a step in between
+    let _ = f.play(b, "sway", 0.4)
+    assert f.base.voices.len() == 2 && (f.plays(b) ?? ("", 0.0)).1 > 0.35
+    for _ in 0..4 { f.step(b, DT) }
+    assert f.base.voices.len() == 1
+}
+
+test "looks, points and things in hands are right on mirrored and squashed joints" {
+    for scale in [v3(-1.0, 1.0, 1.0), v3(3.0, 1.0, 1.0), v3(1.0, 0.3, -2.0), v3(0.01, 0.01, 0.01)] {
+        let m = heron(crooked())
+        m.nodes[1].rest.scale = scale
+        let b = of(move m)?
+        let f = Figure.new(b)
+        f.follow = 0.0
+        f.turn = facing(v3(0.4, 0.0, -1.0))
+        f.size = 1.7
+        let _ = f.play(b, "sway", 0.0)
+        let ball = v3(4.0, 3.0, -2.0)
+        f.look(j(4), ball, 3.1)
+        f.point(j(2), j(3), ball, 3.1)
+        for _ in 0..12 { f.step(b, DT) }
+        assert close(front(f, b, 4), ball.minus(spot(f.place(j(4)))).normalized())
+        let boom = spot(f.place(j(2)))
+        assert close(spot(f.place(j(3))).minus(boom).normalized(), ball.minus(boom).normalized())
+        // what is held faces as the joint is drawn, as large as the figure, square and not mirrored
+        let h = f.holds(b, j(4))
+        let (x, y, z) = (way(h, v3(1.0, 0.0, 0.0)), way(h, v3(0.0, 1.0, 0.0)), way(h, v3(0.0, 0.0, 1.0)))
+        assert close(z.normalized(), front(f, b, 4)) && (z.length() - 1.7).abs() < 0.001 && close(x.cross(y).normalized(), z.normalized()) && x.dot(y).abs() < 0.001
+    }
+}
+
+test "a neck on a chest that turns too doesn't go too far and back" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let ball = v3(9.0, 2.5, 4.0)
+    f.look(j(1), ball, 0.6)
+    f.look(j(4), ball, 1.5)
+    let last: f32 = 0.0
+    for _ in 0..200 {
+        f.step(b, DT)
+        let to = ball.minus(spot(f.place(j(4)))).normalized()
+        // how far round it is: past the ball this would grow above the ball's own
+        let now = front(f, b, 4)
+        assert now.x <= to.x + 0.002 && now.x >= last - 0.0001
+        last = now.x
+    }
+    assert close(front(f, b, 4), ball.minus(spot(f.place(j(4)))).normalized())
+}
+
+test "who looks behind turns round, and doesn't fall over backwards" {
+    for turns in [STRAIGHT, crooked()] { for ahead in [v3(0.0, 0.0, 1.0), v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.2)] {
+        let b = of(heron(turns))?
+        let f = Figure.new(b)
+        f.turn = facing(ahead)
+        let eye = spot(f.place(j(4)))
+        f.look(j(4), eye.minus(ahead.times(5.0)).plus(v3(0.0, 0.5, 0.0)), 1.2)
+        for _ in 0..200 { f.step(b, DT) ; assert way(f.holds(b, j(4)), v3(0.0, 1.0, 0.0)).y > 0.9 }
+        // as far round as it may: the cosine of 1.2
+        assert (front(f, b, 4).dot(ahead.normalized()) - 0.3624).abs() < 0.02
+    } }
+}
+
+test "another body, even with the same joints, is not taken" {
+    let b = of(heron(crooked()))?
+    let poor = heron(crooked())
+    poor.clips = []
+    let p = of(move poor)?
+    let f = Figure.new(b)
+    let _ = f.play(b, "lift", 0.0)
+    f.step(b, DT)
+    let was = spot(f.place(j(3)))
+    f.step(p, 0.3)
+    assert f.plays(p).is_none() && f.is_over(p) && !f.play(p, "lift", 0.1) && !f.play_over(p, "lift", j(2), 0.1) && close(spot(f.place(j(3))), was) && close(spot(f.holds(p, j(3))), f.at)
 }
 
 test "numbers that are none move nothing and trap nowhere" {
@@ -196,20 +330,27 @@ test "numbers that are none move nothing and trap nowhere" {
     let f = Figure.new(b)
     let no = std.f32.NAN
     let _ = f.play(b, "sway", std.f64.NAN)
-    let _ = f.play_over(b, "bow", "boom", -1.0)
+    let _ = f.play_over(b, "bow", b.joint("boom"), -1.0)
     f.set_speed(std.f64.INFINITY)
-    f.look(4, v3(no, 0.0, 0.0), 1.0)
-    f.look(4, v3(0.0, 2.5, 0.0), 1.0)       // the joint's own place
-    f.look(77, v3(0.0, 0.0, 0.0), 1.0)
-    f.point(b, 2, 2, v3(1.0, 1.0, 1.0), no)
-    f.point(b, 2, 77, v3(1.0, 1.0, 1.0), 1.0)
-    f.bend(1, model.Quat { x: no, y: 0.0, z: 0.0, w: 1.0 })
-    f.bend(77, about_x(1.0))
-    f.look_away(77)
+    f.look(j(4), v3(no, 0.0, 0.0), 1.0)
+    f.look(j(4), v3(0.0, 2.5, 0.0), 1.0)       // the joint's own place
+    f.look(j(77), v3(0.0, 0.0, 0.0), 1.0)
+    f.point(j(2), j(2), v3(1.0, 1.0, 1.0), no)
+    f.point(j(2), j(77), v3(1.0, 1.0, 1.0), 1.0)
+    f.bend(j(1), model.Quat { x: no, y: 0.0, z: 0.0, w: 1.0 })
+    f.bend(j(77), about_x(1.0))
+    f.look_away(j(77))
     for dt in [std.f64.NAN, -1.0, std.f64.INFINITY, 0.0, 1.0e9, DT] { f.step(b, dt) }
-    for i in 0..6u64 { for x in f.place(i).m { assert x.is_finite() } ; for x in f.holds(b, i).m { assert x.is_finite() } }
-    f.size = 0.0
-    f.step(b, DT)
+    for i in 0..6u64 { for x in f.place(j(i)).m { assert x.is_finite() } ; for x in f.holds(b, j(i)).m { assert x.is_finite() } }
+    for (size, x, dt) in [(0.0f32, 0.0f32, DT), (-2.0f32, 1.0f32, DT), (no, no, 1.0e38f64), (std.f32.INFINITY, 1.0f32, std.f64.INFINITY), (1.0f32, 1.0f32, DT)] {
+        f.size = size
+        f.at = v3(x, 0.0, 0.0)
+        f.turn = model.Quat { x, y: 0.0, z: 0.0, w: 1.0 }
+        f.follow = size
+        f.look(j(4), v3(1.0, 2.0, 3.0), 1.0)
+        f.step(b, dt)
+        for i in 0..6u64 { for v in f.place(j(i)).m { assert v.is_finite() } ; for v in f.holds(b, j(i)).m { assert v.is_finite() } }
+    }
     // another kind's body is refused, not used
     let other = heron(STRAIGHT)
     other.nodes.push(model.Node { name: "more", parent: .None, rest: model.Trs {}, mesh: .None, skin: .None, first_morph: 0, extras: "" })
@@ -245,7 +386,7 @@ test "the same steps give the same bits" {
         let f = Figure.new(b)
         for i in 0..240u64 {
             if i % 50 == 0 { let _ = f.play(b, ["sway", "bow"][(i / 50) % 2], 0.3) }
-            f.look(4, v3(i.to_f32() * 0.1 - 10.0, 2.0, 5.0), 1.0)
+            f.look(j(4), v3(i.to_f32() * 0.1 - 10.0, 2.0, 5.0), 1.0)
             f.step(b, DT)
         }
         let sum: u64 = 0
@@ -255,4 +396,4 @@ test "the same steps give the same bits" {
     // the same on Apple's chips, on x86-64 and in WebAssembly, or a replay goes another way elsewhere
     assert sums[0] == sums[1] && sums[0] == BITS
 }
-priv const BITS: u64 = 2081235785
+priv const BITS: u64 = 52668708
