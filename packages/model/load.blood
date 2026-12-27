@@ -100,7 +100,8 @@ priv fn check_header(root: std.json.DocNode, loose: bool) fails { LoadError } {
         for i in 0..list.len() {
             let .Some(name) = list.at(i) else { break }
             let known = name.as_str() ?? ""
-            if known != "KHR_materials_specular" && !(loose && known == "KHR_mesh_quantization") { fail unsupported("extension ${name.encode()}") }
+            // read here, so a file may call them necessary
+            if known != "KHR_materials_specular" && !(loose && (known == "KHR_mesh_quantization" || known == "KHR_texture_transform" || known == OLDER)) { fail unsupported("extension ${name.encode()}") }
         }
     }
     for key in ["accessors", "bufferViews", "nodes", "meshes", "skins", "animations", "materials", "textures", "images", "samplers", "scenes", "buffers"] {
@@ -208,13 +209,16 @@ priv fn turn_of(x: Vec3, y: Vec3, z: Vec3) -> Quat {
     q.normalized()
 }
 
-/// Of several scenes only the one that the file shows is drawn. Joints of the others stay, without their meshes.
+/// Only what the file's own scene shows is drawn. Joints that lie elsewhere stay, without their meshes.
 priv fn leave_out_other_scenes(root: std.json.DocNode, list: std.json.DocNode, place: Vec<u64>, mut nodes: Vec<Node>) fails { LoadError } {
     let .Some(scenes) = root.get("scenes") else { return }
-    if scenes.len() < 2 { return }
+    if scenes.len() == 0 { return }
     let shown: Vec<bool> = Vec.filled(nodes.len(), false)
-    let .Some(tops) = item(scenes, index_at(root, "scene", scenes.len())? ?? 0, "scene")?.get("nodes") else { return }
-    for i in 0..tops.len() { if tops.at(i) is .Some(v) { shown[place[as_index(v, "node", list.len())?]] = true } }
+    // a scene without nodes shows nothing
+    if item(scenes, index_at(root, "scene", scenes.len())? ?? 0, "scene")?.get("nodes") is .Some(tops) {
+        if !tops.is_array() { fail invalid("nodes is not a list") }
+        for i in 0..tops.len() { if tops.at(i) is .Some(v) { shown[place[as_index(v, "node", list.len())?]] = true } }
+    }
     // parents come before their children
     for i in 0..nodes.len() {
         if nodes[i].parent is .Some(p) { if shown[p] { shown[i] = true } }
@@ -597,7 +601,8 @@ priv fn read_laid(list: std.json.DocNode) -> Vec<Laid> fails { LoadError } {
         for t in [pbr.get("baseColorTexture"), pbr.get("metallicRoughnessTexture"), j.get("normalTexture"), j.get("occlusionTexture"), j.get("emissiveTexture")] {
             if t is .Some(one) { all.push(laid_of(one)?) }
         }
-        if j.get("extensions") is .Some(more) { if more.get(OLDER) is .Some(o) { if o.get("diffuseTexture") is .Some(one) { all.push(laid_of(one)?) } } }
+        // read_materials takes these only where there are no newer ones; their glossiness picture is left out
+        if j.get("pbrMetallicRoughness").is_none() && j.get("extensions") is .Some(more) { if more.get(OLDER) is .Some(o) { if o.get("diffuseTexture") is .Some(one) { all.push(laid_of(one)?) } } }
         for l in all { if l != all[0] { fail unsupported("a material whose pictures are moved in different ways") } }
         out.push(if all.is_empty() { Laid {} } else { all[0] })
     }

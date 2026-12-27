@@ -108,3 +108,20 @@ test "of several scenes only the one that is shown is drawn, and points before a
     let flat = r#"{"name":"stem","children":[1]},{"name":"leaf","matrix":[-1,0,0,0,1,0,0,0,0,0,1,0,0,0,0,1]},{"mesh":0,"skin":0}"#
     match try load(glb(flat, WORN, ""), OPEN) { .Ok(_) => { assert false }, .Err(e) => { assert e.message().contains("squeezed") } }
 }
+
+test "what is read here may be called necessary, a scene without nodes shows nothing, and clips of what isn't shown are no matter" {
+    for name in ["KHR_texture_transform", "KHR_materials_pbrSpecularGlossiness"] { assert load(glb(TWO, WORN, r#","extensionsRequired":["NAME"]"#.replace("NAME", name)), OPEN)?.is_whole() }
+    let none = load(glb(TWO, WORN, r#","scenes":[{"name":"empty"}]"#), OPEN)?
+    for n in none.nodes { assert n.mesh.is_none() }
+    match try load(glb(TWO, WORN, r#","scenes":[{"nodes":3}]"#), OPEN) { .Ok(_) => { assert false }, .Err(e) => { assert e.message().contains("not a list") } }
+    // both kinds of material in one: the newer one counts, and how the older one's picture lies is no matter
+    let both = r#","textures":[{}],"materials":[{"pbrMetallicRoughness":{"metallicFactor":0.5},"extensions":{"KHR_materials_pbrSpecularGlossiness":{"diffuseTexture":{"index":0,"extensions":{"KHR_texture_transform":{"scale":[2,2]}}}}}}]"#
+    let doc = std.json.Doc.parse("{${both[1..both.len()]}}") catch { _ => { assert false; return } }
+    let list = doc.root().get("materials") ?? doc.root()
+    assert read_laid(list)? == [Laid {}] && read_materials(list, 1, true)?[0].metallic == 0.5
+    // a clip that moves a shape of something that isn't shown
+    let far = r#"{"name":"stem","children":[1]},{"name":"leaf","translation":[0,1,0]},{"name":"skin","mesh":0,"skin":0},{"name":"other","mesh":0,"skin":0}"#
+    let clip = r#"{"samplers":[{"input":3,"output":3},{"input":3,"output":4}],"channels":[{"sampler":0,"target":{"node":3,"path":"weights"}},{"sampler":1,"target":{"node":1,"path":"rotation"}}]}"#
+    let m = load(glb_with(far, WORN, r#","scenes":[{"nodes":[0,2]}]"#, "", clip), OPEN)?
+    assert m.clips[0].tracks.len() == 1
+}

@@ -57,8 +57,9 @@ priv fn read_clip(src: Source, j: std.json.DocNode, m: Model, place: Vec<u64>, o
         let weights: Option<Keys> = .None
         if g.morphs.is_some() {
             let count = if node.mesh is .Some(mi) { m.meshes[mi].morphs.len() } else { 0 }
-            if count == 0 { fail invalid("morph weights for a node without morph targets") }
-            weights = read_keys(src, samplers, g.morphs, count, true)?
+            // in a file from anywhere it may be something that isn't shown
+            if count == 0 && !src.loose { fail invalid("morph weights for a node without morph targets") }
+            if count > 0 { weights = read_keys(src, samplers, g.morphs, count, true)? }
             end = std.num.max(end, last_time(weights))
         }
         if end > MAX_CLIP_SECONDS { fail .TooBig { what: "seconds in a clip", got: end.to_u64(), limit: MAX_CLIP_SECONDS.to_u64() } }
