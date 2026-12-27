@@ -27,7 +27,8 @@ const clear = (file) => {
   try { const text = read(file); if (text !== null && !alive(text)) fs.rmSync(file, { force: true }); } finally { fs.rmSync(broom, { force: true }); }
 };
 
-/** Runs `work` when nobody else works in `folder` any more. `name` is what the others are told. */
+/** Runs `work` when nobody else works in `folder` any more. `name` is what the others are told. `work` gets a function: what it
+ *  hands over is called at the first Ctrl+C or kill instead of the end, to save what is there. The second one ends at once. */
 export async function inLine(folder, name, work) {
   const line = path.join(folder, '.orc/line'), works = path.join(line, 'works');
   fs.mkdirSync(line, { recursive: true });
@@ -36,18 +37,20 @@ export async function inLine(folder, name, work) {
   do { mine = String(Number(tickets().at(-1) ?? 0) + 1); me = `${process.pid} ${mine} ${name}`; } while (!claim(path.join(line, mine), me));
   const ticket = path.join(line, mine);
   const leave = () => { fs.rmSync(ticket, { force: true }); if (read(works) === me) fs.rmSync(works, { force: true }); };
-  const on = { exit: leave, SIGINT: () => { leave(); process.exit(130); }, SIGTERM: () => { leave(); process.exit(143); } };
-  for (const [event, f] of Object.entries(on)) process.once(event, f);
+  let first = null;
+  const end = (code) => () => { const f = first; first = null; if (f) f(); else { leave(); process.exit(code); } };
+  const on = { exit: leave, SIGINT: end(130), SIGTERM: end(143) };
+  for (const [event, f] of Object.entries(on)) process.on(event, f);
   try {
     for (let told = false; ; await wait(150)) {
-      let first = null;
-      for (const t of tickets()) { const text = read(path.join(line, t)); if (alive(text)) { first = t; break; } if (text !== null) clear(path.join(line, t)); }
-      if (first === mine && claim(works, me)) break;
+      let next = null;
+      for (const t of tickets()) { const text = read(path.join(line, t)); if (alive(text)) { next = t; break; } if (text !== null) clear(path.join(line, t)); }
+      if (next === mine && claim(works, me)) break;
       const who = read(works);
       if (who !== null && !alive(who)) { clear(works); continue; }
-      if (!told && (who || first !== mine)) { tell(`waiting: ${who?.split(' ').slice(2).join(' ') || 'another orc command'} works in this folder`); told = true; }
+      if (!told && (who || next !== mine)) { tell(`waiting: ${who?.split(' ').slice(2).join(' ') || 'another orc command'} works in this folder`); told = true; }
     }
-    return await work();
+    return await work((f) => { first = f; });
   } finally {
     leave();
     for (const [event, f] of Object.entries(on)) process.off(event, f);

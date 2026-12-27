@@ -12,7 +12,8 @@ import { webm } from './webm.mjs';
 
 export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
-orc see [PLAY] --film [--at TIME] [--for TIME]       a film without sound, 30 pictures a second (.webm)
+orc see [PLAY] --film [--at TIME] [--for TIME]       a film without sound, 30 pictures a second (.webm). It says how long it
+                                                     takes, and when it is ended early, what is there stays as a film
   One picture after the play has ended, or at the time --at. Without a play nobody touches the keys, and it is taken after 1s.
   SEVERAL IN ONE RUN, much quicker than one by one: --at 3s --at 16s, and --from .. --to .. as often as you like. Each camera
   takes each moment, and --from eyes is the player's own view among them:
@@ -20,7 +21,8 @@ orc see [PLAY] --film [--at TIME] [--for TIME]       a film without sound, 30 pi
   A strip or a film begins at --at and is --for long: --strip 12 --at 7.6s --for 1s shows how feet go.
   --from, --to   a free camera there that looks there; without them the player's own eyes
   --no-words     leaves out what the game writes over its picture
-  --seed N, --level low|medium|high          only without a play; a play says them itself
+  --level low|medium|high   also with a play; low is the quickest
+  --seed N       only without a play, which says its own
   Pictures go to .orc/see/ in the game's folder. --json tells the camera, what was drawn, the game's numbers and every error.
   It is drawn in software: good for looks and errors, and it says nothing about speed.`;
 
@@ -42,7 +44,7 @@ export function emptiness(seen, look) {
 }
 
 /** The cameras asked for: [eye, aim, lens] each, or null for the player's own eyes. */
-function cameras({ from = [], to = [], lens = [] }) {
+export function cameras({ from = [], to = [], lens = [] }) {
   const free = from.filter((f) => f !== 'eyes');
   if (free.length !== to.length) throw stopped('--from and --to go together', 'Say where the camera is and what it looks at: --from 0,20,30 --to 0,0,0');
   if (lens.length > 1 && lens.length !== free.length) throw stopped(`there are ${lens.length} --lens for ${free.length} cameras`, 'Give one for all of them, or one for each --from in the same order.');
@@ -66,23 +68,25 @@ export async function see(argv) {
   if (!size || size.some((n) => n < 64 || n > 4096)) throw stopped('--size is written as 1280x720, from 64 to 4096', 'For example: --size 640x360');
   const eyes = cameras(named), moments = [...new Set((named.at ?? []).map((w) => time('at', w)))].sort((a, b) => a - b);
   if (many && (eyes.length > 1 || moments.length > 1)) throw stopped(`a ${named.film ? 'film' : 'strip'} has one beginning and one camera`, 'Several --at or --from are for single pictures: leave --strip or --film away.');
-  if (eyes.length * Math.max(1, moments.length) > 60) throw stopped(`that is ${eyes.length * moments.length} pictures`, 'At most 60 in one run.');
+  const pictures = eyes.length * Math.max(1, moments.length);
+  if (pictures > 60) throw stopped(`that is ${pictures} pictures`, 'At most 60 in one run.');
   const play = plain.length ? loadPlay(game, plain[0]) : null;
-  if (play && (named.seed !== undefined || named.level !== undefined)) throw stopped('a play says its own seed and level', 'Write them into its first lines: seed 7');
+  if (play && named.seed !== undefined) throw stopped('a play says its own seed', 'Write it into its first lines: seed 7');
   if (named.level !== undefined && !(named.level in LEVELS)) throw stopped('a level is low, medium or high', 'For example: --level low');
   if (named.seed !== undefined && !/^\d+$/.test(named.seed)) throw stopped('a seed is a whole number', 'For example: --seed 7');
+  if (play && named.level !== undefined) play.level = LEVELS[named.level];
   if (play?.wrong.length) return { verdict: 'fail', problems: badLines(play), lines: [] };
 
-  return inLine(game, 'orc see', async () => {
+  return inLine(game, 'orc see', async (ended) => {
     const { bytes, module, problems } = await build(game);
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
-    const stage = await Stage.open(game, bytes, { width, height, seed, level });
-    try { return await look(stage, { game, play, eyes, width, height, count, film: named.film, plain: named['no-words'], moments, long: time('for', named.for), out: named.out }); } finally { await stage.close(); }
+    const stage = await Stage.open(game, bytes, { width, height, seed, level, ownEnd: named.film });
+    try { return await look(stage, { game, play, eyes, width, height, count, film: named.film, plain: named['no-words'], moments, long: time('for', named.for), out: named.out, ended }); } finally { await stage.close(); }
   });
 }
 
-async function look(stage, { game, play, eyes, width, height, count, film, plain, moments, long, out }) {
+async function look(stage, { game, play, eyes, width, height, count, film, plain, moments, long, out, ended }) {
   const taken = [], lines = [], empties = [], hints = [], [eye] = eyes, at = moments[0] ?? null;
   let last = null, step = 0, over = false, judged = [];
   const finish = async (more = {}) => {
@@ -144,8 +148,12 @@ async function look(stage, { game, play, eyes, width, height, count, film, plain
     return finish({ ...(several ? { looks } : looks[0]), width, height, pictures: looks.length, problems: empties, drawnIn: 'software' });
   } else {
     // How long it is shows only at its end: a play may wait for something. So a strip takes too many and drops some.
-    const begin = at ?? 0, most = Math.min(begin + (long ?? Infinity), play ? longest(play) : begin + 5 * STEPS);
-    const reel = film ? await stage.film({ width, height, rate: STEPS / 2 }) : null;
+    const begin = at ?? 0, most = Math.min(begin + (long ?? Infinity), play ? longest(play) : begin + (long ?? 5 * STEPS));
+    const reel = film ? await stage.film({ width, height, rate: STEPS / 2 }) : null, coded = [], all = Math.floor((most - begin) / 2) + 1;
+    // The film so far lies there whole at any time: a kill that nobody can hear leaves it, too.
+    let kept = 0, saved = 0, halted = false;
+    const save = () => { fs.writeFileSync(`${file}.new`, webm(coded, { width, height, long: coded.length * 2000 / STEPS })); fs.renameSync(`${file}.new`, file); [kept, saved] = [coded.length, performance.now()]; };
+    const cut = film && new Promise((done) => { ended(() => { if (coded.length) save(); halted = true; done('cut'); }); });
     let whole = most, expected = null;
     if (count && play) {
       // First without pictures, to learn how long it really is.
@@ -158,27 +166,53 @@ async function look(stage, { game, play, eyes, width, height, count, film, plain
     }
     // The first one is the beginning and the last one the very end.
     const stops = count ? [...new Set(Array.from({ length: count }, (_, i) => Math.round(begin + i * (whole - begin) / (count - 1))))] : null, blank = [];
-    if (!await go(0)) return finish();      // files come before the first picture too
-    while (step < begin && !over) if (!await go(Math.min(300, begin - step))) return finish();
-    if (begin && over) throw stopped(`the play is over after ${(step / STEPS).toFixed(2)}s, and --at is ${(begin / STEPS).toFixed(2)}s`, 'Begin earlier.');
-    for (let n = 0; ; n++) {
-      png = await take();
-      if (!png) return finish();
-      // A film's pictures are too many to look at each one's colours; whether anything was drawn is known of all.
-      if (count || !last.drawn.draws) { const e = emptiness(last, count ? await stage.colours(plain ? png : await stage.bare()) : { colours: 1, most: '' }); if (e) blank.push({ step, ...e }); }
-      if (reel) await reel.add(png); else taken.push({ png, step, label: `${step}  ${(step / STEPS).toFixed(2)}s  ${last.numbers.state}` });
-      if (film && n % 150 === 149) tell(`${n + 1} pictures`);
-      if (count ? n === stops.length - 1 : over || step >= most) break;
-      if (!await go(count ? stops[n + 1] - step : Math.min(2, most - step))) return finish();
+    /** Takes them all. It gives an answer only when something went wrong. Once it is cut off, it writes and says nothing more. */
+    const shoot = async () => {
+      if (!await go(0)) return finish();      // files come before the first picture too
+      while (step < begin && !over) if (!await go(Math.min(300, begin - step))) return finish();
+      if (begin && over) throw stopped(`the play is over after ${(step / STEPS).toFixed(2)}s, and --at is ${(begin / STEPS).toFixed(2)}s`, 'Begin earlier.');
+      const began = performance.now();
+      for (let n = 0; ; n++) {
+        png = await take();
+        if (!png) return finish();
+        // A film's pictures are too many to look at each one's colours; whether anything was drawn is known of all.
+        if (count || !last.drawn.draws) { const e = emptiness(last, count ? await stage.colours(plain ? png : await stage.bare()) : { colours: 1, most: '' }); if (e) blank.push({ step, ...e }); }
+        const parts = reel ? await reel.add(png) : [];
+        if (halted) return null;
+        coded.push(...parts);
+        if (!reel) taken.push({ png, step, label: `${step}  ${(step / STEPS).toFixed(2)}s  ${last.numbers.state}` });
+        if (film && coded.length && performance.now() - saved > 2000) save();
+        if (film && (n === 9 || n % 150 === 149) && n + 1 < all) {
+          const each = (performance.now() - began) / (n + 1), left = each * (all - n - 1) / 1000, name = short(game, file);
+          tell(`${n + 1} pictures in ${Math.round(each * (n + 1) / 1000)}s: ${play ? 'at most ' : ''}${all - n - 1} more, about ${left < 90 ? `${Math.ceil(left)}s` : `${Math.round(left / 60)} minutes`}. ${name} grows as it goes and can be played whenever you end this.${n === 9 && left > 30 ? ' Quicker: --level low, --size 320x180, or --for 2s.' : ''}`);
+        }
+        if (count ? n === stops.length - 1 : over || step >= most) break;
+        if (!await go(count ? stops[n + 1] - step : Math.min(2, most - step))) return finish();
+      }
+      look = await stage.colours(plain ? png : await stage.bare());
+      if (reel) {
+        const parts = await reel.end();
+        if (halted) return null;
+        coded.push(...parts);
+        save();
+        ended(null);      // it is whole now, so there is nothing left to save
+      }
+      return null;
+    };
+    // Whoever ends orc often ends its browser in the same moment, and which of the two is heard first is chance.
+    const moment = () => new Promise((done) => { setTimeout(done, 500); });
+    const early = cut ? await Promise.race([shoot().catch(async (e) => { if (await Promise.race([cut, moment()]) === 'cut') return 'cut'; throw e; }), cut]) : await shoot();
+    if (early === 'cut') {
+      stage.hangs = true;      // it may be in the middle of a picture: nobody waits for that
+      const name = short(game, file);
+      lines.push(kept ? `CUT OFF after ${kept} of ${play ? 'at most ' : ''}${all} pictures: ${name} is a film of the first ${(kept * 2 / STEPS).toFixed(2)}s and can be played` : 'CUT OFF before the first picture was ready: there is no film');
+      return { verdict: 'void', cut: true, ...(kept && { file: name, width, height }), pictures: kept, problems: [], lines };
     }
+    if (early) return early;
     if (expected) judged = expected;
-    look = await stage.colours(plain ? png : await stage.bare());
     if (blank.length) empties.push({ where: `${blank.length} of the pictures, first after ${blank[0].step} steps`, what: blank[0].what, fix: blank[0].fix });
-    if (reel) {
-      const pictures = await reel.end();
-      fs.writeFileSync(file, webm(pictures, { width, height, long: pictures.length * 2000 / STEPS }));
-      taken.length = pictures.length;
-    } else fs.writeFileSync(file, await stage.sheet(taken, { width, height, columns: Math.min(taken.length, Math.ceil(Math.sqrt(taken.length))) }));
+    if (reel) taken.length = coded.length;
+    else fs.writeFileSync(file, await stage.sheet(taken, { width, height, columns: Math.min(taken.length, Math.ceil(Math.sqrt(taken.length))) }));
   }
   const empty = empties.length ? null : emptiness(last, look), { camera, drawn, numbers } = last;
   tellOf(file, look, `${taken.length} pictures of ${width} x ${height}, ${at ? `from step ${at} (${(at / STEPS).toFixed(2)}s) on, ` : ''}the last one `);

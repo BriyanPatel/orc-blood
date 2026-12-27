@@ -1,7 +1,11 @@
 // orc see with the test game: pictures without a window and without a graphics card. Needs the browser.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
+import { cameras } from '../lib/see.mjs';
 import { game, says } from './kit.mjs';
 
 const g = game(({ write }) => {
@@ -95,20 +99,90 @@ test('a strip and a film begin where --at says', async () => {
   assert.match(JSON.stringify(late.json), /the play is over after 0\.83s, and --at is 9\.00s/);
 });
 
-test('a film plays in a browser and is as long as the play', async () => {
-  const { code, json } = await g.orc('see', 'win', '--film', '--size', '160x90', '--json');
-  assert.equal(code, 0, JSON.stringify(json.problems));
-  const film = g.read(json.file), browser = await launch(), page = await browser.newPage();
+test('several moments and cameras in one run: each camera takes each moment', async () => {
+  const all = await g.orc('see', ...Array(61).fill(['--from', 'eyes']).flat(), '--json');
+  assert.deepEqual([all.code, all.json.problems[0].what], [2, 'that is 61 pictures']);
+  const small = ['--size', '160x90'], eyes = ['--from', 'eyes', '--from', '1,2,8', '--to', '0,0,0'];
+  const [r, one, only, past, out] = await Promise.all([['win', '--at', '30', '--at', '10', ...eyes, ...small, '--json'], ['win', '--at', '30', '--out', 'one.png', ...small, '--json'], ['win', '--from', 'eyes', '--from', '0,2,8', '--to', '0,0,0', '--from', '0,9,1', '--to', '0,0,0', '--lens', '40', '--lens', '50', ...small, '--out', 'only.png', '--json'], ['win', '--at', '10', '--at', '9s', '--at', '10s', ...small, '--json'], ['--at', '10', '--at', '20', '--out', 'mine/out.png', ...small]].map((a) => g.orc('see', ...a)));
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.deepEqual(r.json.looks.map((l) => [l.step, l.file]), [[10, '.orc/see/picture-0.17s-eyes.png'], [10, '.orc/see/picture-0.17s-camera1.png'], [30, '.orc/see/picture-0.50s-eyes.png'], [30, '.orc/see/picture-0.50s-camera1.png']]);
+  assert.deepEqual([r.json.pictures, r.json.width], [4, 160]);
+  // The player's eyes come back after the free camera, and the picture is the one that a run of its own takes.
+  assert.ok(g.read('.orc/see/picture-0.50s-eyes.png').equals(g.read(one.json.file))); assert.ok(!g.read('.orc/see/picture-0.50s-camera1.png').equals(g.read(one.json.file)));
+  assert.deepEqual([one.json.step, one.json.numbers, one.json.looks], [30, r.json.looks[2].numbers, undefined]);
+  assert.deepEqual(only.json.looks.map((l) => [l.step, path.basename(l.file)]), [[50, 'only-0.83s-eyes.png'], [50, 'only-0.83s-camera1.png'], [50, 'only-0.83s-camera2.png']]);
+  // Each --to and --lens belongs to the --from of the same place in the row, and the player's eyes count for neither.
+  assert.deepEqual(cameras({ from: ['0,2,8', 'eyes', '0,9,1'], to: ['0,0,0', '1,1,1'], lens: ['40', '50'] }), [[[0, 2, 8], [0, 0, 0], 40], null, [[0, 9, 1], [1, 1, 1], 50]]);
+  assert.deepEqual([cameras({}), cameras({ from: ['0,2,8', '0,3,8'], to: ['0,0,0', '0,0,0'], lens: ['40'] }).map((c) => c[2]), cameras({ from: ['0,2,8'], to: ['0,0,0'] })[0][2]], [[null], [40, 40], 60]);
+  assert.deepEqual([past.code, past.json.looks.map((l) => l.step)], [0, [10, 50]]); assert.deepEqual(past.json.hints.map((h) => h.where), ['--at 9s', '--at 10s']); assert.match(past.json.hints[0].what, /over after 0\.83s/);
+  assert.match(out.text, /mine\/out-0\.17s\.png: 160 x 90, after 10 steps[\s\S]*mine\/out-0\.33s\.png/); assert.ok(fs.existsSync(g.file('mine/out-0.33s.png')));
+});
+test('what doesn\'t go together is said before anything runs', async () => {
+  for (const [a, why] of [[['--strip', '3', '--at', '1s', '--at', '2s'], /one beginning/], [['--film', '--from', 'eyes', '--from', '0,2,8', '--to', '0,0,0'], /one camera/], [['--from', '0,2,8', '--from', '0,3,8', '--to', '0,0,0'], /go together/], [['--to', '0,0,0'], /go together/], [['--from', '0,2,8', '--to', '0,0,0', '--lens', '50', '--lens', '60'], /2 --lens for 1/], [['--at', '1s', '--at', 'soon'], /soon is no time/], [Array.from({ length: 61 }, (_, i) => ['--at', String(i + 1)]).flat(), /61 pictures/], [['win', '--seed', '3'], /its own seed/]]) {
+    const r = await g.orc('see', ...a, '--json');
+    assert.equal(r.code, 2, a.join(' ')); assert.match(r.json.problems[0].what, why);
+  }
+});
+
+/** What a browser says of a film: [width, height, seconds]. */
+async function played(film) {
+  const browser = await launch(), page = await browser.newPage();
   try {
-    const got = await page.evaluate(async (b64) => {
+    return await page.evaluate(async (b64) => {
       const v = document.createElement('video');
       v.src = URL.createObjectURL(await (await fetch(`data:video/webm;base64,${b64}`)).blob());
       await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(Error(v.error.message)); });
       return [v.videoWidth, v.videoHeight, v.duration];
     }, film.toString('base64'));
-    assert.deepEqual(got.slice(0, 2), [160, 90]);
-    assert.ok(Math.abs(got[2] - json.pictures / 30) < 0.05, String(got));
   } finally { await browser.close(); }
+}
+/** Begins orc see in a group of its own, sends `signal` as soon as `when` says so, and gives what it said until then. */
+const ended = (args, signal, when, whole) => new Promise((done) => {
+  const c = spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'see', ...args], { cwd: g.at, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  let out = '', err = '', sent = false;
+  const look = setInterval(() => { if (!sent && when(err)) { sent = true; if (whole) process.kill(-c.pid, signal); else c.kill(signal); } }, 20);
+  c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
+  c.on('close', (code) => { clearInterval(look); done({ code, out, err }); });
+});
+test('a film says how long it takes, and one that is ended early stays as a film', async () => {
+  const long = (name) => ['--film', '--for', '300s', '--size', '160x90', '--level', 'low', '--out', name, '--json'], told = (err) => /pictures in/.test(err);
+  // one alone, the whole group with its browser (as `timeout` does it), and a kill that nobody hears
+  const [term, int, group, hard] = await Promise.all([ended(long('term.webm'), 'SIGTERM', told), ended(long('int.webm'), 'SIGINT', told), ended(long('group.webm'), 'SIGTERM', told, true), ended(long('hard.webm'), 'SIGKILL', () => fs.existsSync(g.file('hard.webm')), true)]);
+  assert.match(term.err, /10 pictures in \d+s: 8991 more, about \d+(s| minutes)\. term\.webm grows as it goes/);
+  for (const [r, name] of [[term, 'term'], [int, 'int'], [group, 'group']]) {
+    const json = JSON.parse(r.out);
+    assert.deepEqual([r.code, json.verdict, json.cut, json.file, json.problems], [2, 'void', true, `${name}.webm`, []], r.out + r.err);
+    const [w, h, seconds] = await played(g.read(`${name}.webm`));
+    assert.deepEqual([w, h], [160, 90]); assert.ok(json.pictures >= 5 && Math.abs(seconds - json.pictures / 30) < 0.05, `${seconds} ${json.pictures}`);
+  }
+  assert.equal(hard.out, ''); assert.equal((await played(g.read('hard.webm')))[0], 160);
+  assert.equal((await g.orc('see', 'win', '--size', '160x90', '--json')).code, 0, 'and the next one doesn\'t wait for them');
+});
+test('a film that is ended while its last pictures are written is cut or whole, and never broken', async () => {
+  // 13 pictures, of which it speaks after the tenth. From there on the end comes a little later each time; ORC_ENDS=40 tries more moments.
+  const many = Number(process.env.ORC_ENDS) || 8;
+  await Promise.all(Array.from({ length: many }, async (_, i) => {
+    let from = 0;
+    const name = `end${i}.webm`, r = await ended(['--film', '--for', '24', '--size', '160x90', '--level', 'low', '--out', name, '--json'], i % 4 < 2 ? 'SIGTERM' : 'SIGINT', (err) => /pictures in/.test(err) && performance.now() - (from ||= performance.now()) >= i * 400 / many, i % 2 === 1), said = `${i}: ${r.code} ${r.out} ${r.err}`;
+    assert.ok(!/broke/.test(r.out + r.err), said);
+    const json = r.out ? JSON.parse(r.out) : null;      // killed after the film was whole, it says nothing more
+    if (json) assert.deepEqual([r.code, json.verdict, json.problems], json.cut ? [2, 'void', []] : [0, 'pass', []], said);
+    assert.ok(!json || json.cut || json.pictures === 13, said); assert.ok(!fs.existsSync(g.file(`${name}.new`)), said);
+    const seconds = (await played(g.read(name)))[2];
+    assert.ok(Math.abs(seconds - (json?.pictures ?? 13) / 30) < 0.02, `${seconds} ${said}`);
+  }));
+});
+test('a level goes together with a play', async () => {
+  const [low, own] = await Promise.all([['--level', 'low', '--out', 'low.png'], ['--out', 'own.png']].map((a) => g.orc('see', 'win', ...a, '--size', '160x90', '--json')));
+  assert.deepEqual([low.code, low.json.step, low.json.expected.every((e) => e.ok)], [0, own.json.step, true]);
+});
+
+test('a film plays in a browser and is as long as the play', async () => {
+  const { code, json } = await g.orc('see', 'win', '--film', '--size', '160x90', '--json');
+  assert.equal(code, 0, JSON.stringify(json.problems));
+  const got = await played(g.read(json.file));
+  assert.deepEqual(got.slice(0, 2), [160, 90]);
+  assert.ok(Math.abs(got[2] - json.pictures / 30) < 0.05, String(got));
 });
 
 test('a black picture under words is still a finding, and so is a strip that begins with nothing', async () => {

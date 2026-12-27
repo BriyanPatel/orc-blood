@@ -46,13 +46,13 @@ const FIXES = {
 // Seconds for one answer: drawing in software on a busy computer takes its time.
 const PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 export class Stage {
-  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files }) {
+  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files, ownEnd }) {
     const s = new Stage();
     s.game = game;
     s.found = [];
     try {
       // One after the other, and what is open is closed whatever happens: an open server or browser keeps orc from ending.
-      s.browser = await launch();
+      s.browser = await launch({ ownEnd });
       s.server = await serve(game, wasm, files);
       s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
@@ -164,7 +164,7 @@ export class Stage {
     }, { all: pictures.map((p) => p && ({ png: p.png.toString('base64'), label: p.label })), width, height, columns });
     return Buffer.from(b64, 'base64');
   }
-  /** Begins a film: { add(png), end() }, and `end` gives the coded pictures for webm.mjs. */
+  /** Begins a film: { add(png), end() }. Both give the coded pictures that are ready since the last call, for webm.mjs. */
   async film({ width, height, rate }) {
     const desk = await this.desk();
     const can = await desk.evaluate(async ({ width, height, rate }) => {
@@ -177,18 +177,20 @@ export class Stage {
       return true;
     }, { width, height, rate });
     if (!can) throw stopped('this browser can\'t write films', 'Run: orc doctor --install. Or use --strip.');
+    const ready = (out) => out.map((p) => ({ ...p, data: Buffer.from(p.data, 'base64') }));
     return {
-      add: (png) => desk.evaluate(async (b64) => {
+      add: async (png) => ready(await desk.evaluate(async (b64) => {
         const f = globalThis.film, image = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
         const frame = new VideoFrame(image, { timestamp: Math.round(f.n * 1e6 / f.rate) });
         f.coder.encode(frame, { keyFrame: f.n % (f.rate * 4) === 0 });
         frame.close();
         f.n += 1;
-      }, png.toString('base64')),
+        return f.out.splice(0);
+      }, png.toString('base64'))),
       end: async () => {
         const r = await desk.evaluate(async () => { const f = globalThis.film; await f.coder.flush().catch((e) => { f.wrong ??= e.message; }); return { out: f.out, wrong: f.wrong }; });
         if (r.wrong) throw stopped(`the film could not be written: ${r.wrong}`, 'Use --strip.');
-        return r.out.map((p) => ({ ...p, data: Buffer.from(p.data, 'base64') }));
+        return ready(r.out);
       },
     };
   }

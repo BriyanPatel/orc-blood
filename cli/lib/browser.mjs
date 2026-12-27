@@ -24,12 +24,13 @@ export function bringsLibrary(library, has = (f) => fs.existsSync(f)) {
   return `Install the package of your system that has ${library}.`;
 }
 
-export async function launch() {
+/** `ownEnd`: whoever calls it ends the browser itself after Ctrl+C or a kill, and has something to save before. */
+export async function launch({ ownEnd = false } = {}) {
   if (!pins) throw stopped(`orc knows no browser for ${systemName}`, 'Use Linux on x86-64 or a Mac with Apple silicon.', 'system');
   for (const part of ['playwright', 'browser']) { const w = wrong(part); if (w) throw stopped(`${PARTS[part].name} ${w}`, 'Run: orc doctor --install', part); }
   let chromium;
   try { ({ chromium } = await import(pathToFileURL(path.join(folderOf('playwright'), 'index.mjs')).href)); } catch (e) { throw stopped(`Playwright can't be read: ${e.message.split('\n')[0]}`, ANEW, 'playwright'); }
-  try { return await chromium.launch({ executablePath: programOf('browser'), headless: true, args: FLAGS }); } catch (e) {
+  try { return await chromium.launch({ executablePath: programOf('browser'), headless: true, args: FLAGS, ...(ownEnd && { handleSIGINT: false, handleSIGTERM: false }) }); } catch (e) {
     const library = /error while loading shared libraries: (\S+?):/.exec(e.message)?.[1];
     if (library) throw stopped(`the browser doesn't start: this computer has no ${library}`, bringsLibrary(library), 'browser');
     throw stopped(`the browser doesn't start: ${e.message.split('\n')[0]}`, ANEW, 'browser');
