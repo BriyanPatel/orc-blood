@@ -72,3 +72,25 @@ test "the pictures of a flight are whole, on every level and at the end" {
         assert r.problem().is_empty()
     }
 }
+
+test "a new flight after the end is like the very first one" {
+    let first = kit.run<Play>(7, 1)
+    first.step(kit.Moves { held: kit.holding([GO]) })
+    first.step(kit.Moves {})
+    let r = whole(7)
+    for _ in 0..200 { r.step(kit.Moves {}) }
+    r.step(kit.Moves { held: kit.holding([GO]) })
+    r.step(kit.Moves {})
+    let (a, b) = (first.game.flight, r.game.flight)
+    assert a.ticks == 2 && b.ticks == 2 && a.at == b.at && a.speed == b.speed
+    assert r.game.ended == 0 && r.game.clock == first.game.clock && r.game.best > 0
+}
+
+test "no rock is jumped over at full speed, and its back is hard too" {
+    let r = rock(4)
+    for k in 0..12u32 {
+        let f = Flight { at: r.at.plus(kit.vec3(0.0, r.radius * 0.8, 6.0 + k.to_f32() * 0.09)), speed: 65.0, passed: 9, boost: 1.0, chain: 9 }
+        for _ in 0..14 { f.fly(0.0, 0.0, true) }
+        assert f.strikes == 1
+    }
+}

@@ -38,7 +38,7 @@ fn gates(mut p: kit.Picture, g: Play, pose: Pose) {
         // farther gates fade in
         let there = ((330.0 - far) / 60.0).clamp(0.0, 1.0)
         if far > 150.0 {
-            p.ring(target, turn, 2.55 * GATE_SIZE, 0.20, kit.rgb(hue), (if next { 4.0 } else { 1.4 }) * there)
+            p.ring(target, turn, 2.55 * GATE_SIZE, 0.20, kit.rgb(hue), (if next { 4.0 } else { 1.0 }) * there * there)
             continue
         }
         let size = kit.vec3(GATE_SIZE, GATE_SIZE, GATE_SIZE)
@@ -138,10 +138,12 @@ fn ribbons(mut p: kit.Picture, g: Play, pose: Pose, turn: kit.Turn) {
     for i in 1..g.tips.len() {
         let t = g.tips[i]
         let k = 1.0 - i.to_f32() / PAST.to_f32()
-        let fade = t.much * k * k
+        // thinner and fainter the longer ago, and gone before it reaches the eye
+        let fade = t.much * k * k * smooth((p.camera.at.z - last.left.z - 0.6) / 3.2) * 0.8
+        let size = 0.012 + 0.030 * k
         if fade > 0.01 {
-            p.sprite(kit.Sprite { look: .Spark, at: last.left, tail: t.left, size: 0.045, color: tint, bright: 2.8, fade })
-            p.sprite(kit.Sprite { look: .Spark, at: last.right, tail: t.right, size: 0.045, color: tint, bright: 2.8, fade })
+            p.sprite(kit.Sprite { look: .Spark, at: last.left, tail: t.left, size, color: tint, bright: 2.8, fade })
+            p.sprite(kit.Sprite { look: .Spark, at: last.right, tail: t.right, size, color: tint, bright: 2.8, fade })
         }
         last = t
     }
@@ -172,7 +174,7 @@ fn felt(mut p: kit.Picture, g: Play, pose: Pose, age: f32) {
             p.lamp(pose.at.plus(kit.vec3(0.0, 1.2, 0.8)), kit.rgb(0xFF8A3A), 6.0, k * 9.0)
             p.burst(g.seed, "blow", pose.at, age + 0.03, kit.Burst { count: if few { 40 } else { 110 }, color: kit.rgb(0xFFA24A), falls: 0.0, speed: 9.0, bright: 9.0, size: 0.06, life: 0.75, way: kit.vec3(0.0, 0.3, 1.0), spread: 0.75 })
             p.burst(g.seed, "grit", pose.at, age, kit.Burst { look: .Smoke, count: if few { 6 } else { 16 }, color: kit.rgb(0x8A7C70), falls: 0.0, speed: 7.0, bright: 1.0, size: 0.5, life: 0.7, way: kit.vec3(0.0, 0.2, 1.0), spread: 0.6 })
-            chips(mut p, g, pose.at, age, if few { 8 } else { 22 }, 12.0, 0.16)
+            shards(mut p, g, pose, age, if few { 10 } else { 34 })
             // the shield shows itself where it held
             let bright = (1.0 - age * 3.0).max(0.0)
             if bright > 0.0 { hoop(mut p, pose.at, pose.turn(), 1.55 + age * 0.8, bright, 0x7FD0FF, 4.0) }
@@ -186,7 +188,7 @@ fn wave(mut p: kit.Picture, pose: Pose, age: f32, life: f32, hue: u32, few: bool
     let k = age / life
     let out = 1.0 - (1.0 - k) * (1.0 - k)
     let middle = kit.vec3(pose.at.x, pose.at.y, pose.at.z - 1.2 + k * 3.4)
-    hoop(mut p, middle, kit.Turn {}, 1.7 + out * 4.2, 1.0 - k, hue, if few { 3.0 } else { 4.5 })
+    hoop(mut p, middle, kit.Turn {}, 1.7 + out * 4.2, 1.0 - k, hue, if few { 4.0 } else { 6.5 })
 }
 /// How many rings of light there are, from thick to as thin as a thread.
 const HOOPS: u32 = 10
@@ -195,7 +197,7 @@ const HOOPS: u32 = 10
 fn hoop_mesh(thin: u32) -> kit.Mesh {
     let m = kit.Mesh.new()
     let left = 1.0 - thin.to_f32() / HOOPS.to_f32()
-    let thick = 0.036 * left * left
+    let thick = 0.017 * left * left
     let (around, sides) = (96u32, 6u32)
     for i in 0..around {
         let a = i.to_f32() * std.f32.TAU / around.to_f32()
@@ -227,16 +229,18 @@ fn sparkle(mut p: kit.Picture, g: Play, pose: Pose, age: f32, hue: u32, count: u
         color: kit.rgb(hue), falls: 0.0, speed: 9.5, count, bright: 6.0, size: 0.042, life: 0.62, way: kit.vec3(0.0, 0.0, 1.0), spread: 0.72 })
 }
 
-/// Splinters that tumble away from a place, solid ones.
-fn chips(mut p: kit.Picture, g: Play, at: kit.Vec3, age: f32, count: u32, speed: f32, size: f32) {
-    let r = kit.dice(g.seed, "chips")
-    for _ in 0..count {
-        let way = kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0), r.range_f32(-0.5, 1.0)).unit_or(kit.UP)
-        let (quick, big, spin) = (r.range_f32(0.3, 1.0), r.range_f32(0.3, 1.0), r.range_f32(3.0, 11.0))
-        let left = (1.0 - age * 0.6).max(0.0) * size * big
-        if left <= 0.0 { continue }
-        p.add(kit.Thing { shape: .Model(4), at: at.plus(way.times(speed * quick * age)), size: kit.vec3(left, left, left),
-            turn: kit.turn_about(way.cross(kit.UP).unit_or(kit.RIGHT), age * spin), casts: false })
+/// The rock that was struck, in pieces. They keep half of the ship's speed, so one sees them a while.
+fn shards(mut p: kit.Picture, g: Play, pose: Pose, age: f32, count: u32) {
+    let r = kit.dice(g.seed, "shards")
+    let middle = pose.at.plus(kit.vec3(0.0, 0.0, -1.6 + 11.0 * age * age))
+    for k in 0..count {
+        let way = kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-0.9, 1.0), r.range_f32(-1.2, 0.2)).unit_or(kit.UP)
+        let (quick, big, spin) = (r.range_f32(0.25, 1.0), r.unit_f32(), r.range_f32(2.0, 8.0))
+        let size = (0.10 + 0.46 * big * big) * smooth((1.15 - age) * 2.5)
+        if size <= 0.01 { continue }
+        let gone = way.times(1.1 + quick * 11.0 * age)
+        p.add(kit.Thing { shape: .Model(9 + k % 2), at: middle.plus(gone), size: kit.vec3(size, size, size), casts: false,
+            turn: kit.turn_about(way.cross(kit.UP).unit_or(kit.RIGHT), quick * 6.0 + age * spin) })
     }
 }
 

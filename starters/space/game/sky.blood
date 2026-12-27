@@ -19,6 +19,7 @@ fn sky(mut p: kit.Picture, g: Play, pose: Pose) {
         size: kit.vec3(124.0, 124.0, 124.0), glow: -0.935, casts: false })
     // the rocks one can run into
     for i in 0..ROCKS {
+        if g.flight.broken >> i & 1 == 1 { continue }
         let r = rock(i)
         stone(mut p, g, pose, r.model, r.at, r.radius, i)
     }

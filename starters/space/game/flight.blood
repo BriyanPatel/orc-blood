@@ -22,7 +22,7 @@ const GRIP: f32 = 95.0
 const CRUISE: f32 = 35.0
 const PUSH: f32 = 18.0
 /// The ship as a ball, a good deal smaller than it looks.
-const BODY: f32 = 0.6
+const BODY: f32 = 0.5
 const ROCKS: u32 = 20
 
 fn gate(k: u32) -> kit.Vec3 {
@@ -97,6 +97,8 @@ struct Flight {
     longest: u32 = 0
     shields: u32 = SHIELDS
     strikes: u32 = 0
+    /// Bit i: rock i is in pieces.
+    broken: u32 = 0
     /// The last gate brought back a shield.
     mended: bool = false
     /// 0 empty to 1 full.
@@ -134,9 +136,9 @@ fn Flight.fly(mut f: Flight, right: f32, up: f32, push: bool) {
     if f.over() { return }
     f.ticks += 1
     let want = kit.vec3(right, up, 0.0).at_most(1.0).times(STEER)
-    // whoever lets go near the middle is drawn into it, gently
+    // whoever lets go near the middle is drawn into it, gently, but never towards a rock
     let d = gate(f.passed).minus(f.at)
-    if d.z > -80.0 && off_middle(f.at, gate(f.passed)) < CATCH {
+    if d.z > -80.0 && off_middle(f.at, gate(f.passed)) < CATCH && !f.blocked() {
         if right == 0.0 { want.x = (d.x * 2.5).clamp(-5.0, 5.0) }
         if up == 0.0 { want.y = (d.y * 2.5).clamp(-5.0, 5.0) }
     }
@@ -154,22 +156,36 @@ fn Flight.fly(mut f: Flight, right: f32, up: f32, push: bool) {
     if f.shields > 0 { f.meet_gate(from) }
 }
 
-fn Flight.meet_rocks(mut f: Flight, from: kit.Vec3) {
+/// Whether a rock lies before the ship on the way to the next gate, near enough to run into it.
+fn Flight.blocked(f: Flight) -> bool {
     for i in 0..ROCKS {
+        if f.broken >> i & 1 == 1 { continue }
         let r = rock(i)
-        // only the one step in which it goes past the rock's middle, or into its front
-        if f.at.z > r.at.z + r.radius || from.z < r.at.z { continue }
-        let off = kit.vec3(f.at.x - r.at.x, f.at.y - r.at.y, 0.0)
-        let deep = (f.at.z - r.at.z).max(0.0)
-        if (off.dot(off) + deep * deep).sqrt() < r.radius * 0.86 + BODY {
-            if f.ticks < f.hurt + 40 && f.hurt > 0 { continue }
+        if r.at.z < f.at.z + r.radius && r.at.z > gate(f.passed).z && off_middle(f.at, r.at) < r.radius + 4.0 { return true }
+    }
+    false
+}
+
+fn Flight.meet_rocks(mut f: Flight, from: kit.Vec3) {
+    let way = f.at.minus(from)
+    for i in 0..ROCKS {
+        if f.broken >> i & 1 == 1 { continue }
+        let r = rock(i)
+        let reach = r.radius * 0.80 + BODY
+        if from.z < r.at.z - reach || f.at.z > r.at.z + reach { continue }
+        // the nearest place of the whole step, not only of its end
+        let share = (r.at.minus(from).dot(way) / way.dot(way).max(0.000001)).clamp(0.0, 1.0)
+        let off = from.plus(way.times(share)).minus(r.at)
+        let safe = f.hurt > 0 && f.ticks < f.hurt + 60
+        if off.length() < reach && !safe {
             f.harm(.Struck)
             f.strikes += 1
+            f.broken |= 1 << i
             f.speed *= 0.62
-            f.velocity = off.unit_or(kit.UP).times(16.0)
+            f.velocity = kit.vec3(off.x, off.y, 0.0).unit_or(kit.UP).times(9.0)
             return
         }
-        if f.at.z <= r.at.z && off.length() < r.radius + 2.0 && f.ticks > f.hurt + 40 {
+        if from.z > r.at.z && f.at.z <= r.at.z && off_middle(f.at, r.at) < r.radius + 2.0 && !safe {
             f.boost = (f.boost + 0.1).min(1.0)
             f.say(.Close)
         }

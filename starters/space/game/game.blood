@@ -7,9 +7,9 @@ const DOWN: u32 = 3
 const GO: u32 = 4
 const RESTART: u32 = 5
 /// So many steps after the end a key is not yet a new flight: it was meant for the old one.
-const REST: u32 = 45
+const REST: u32 = 75
 /// How many places of the wing tips are remembered, for their trails.
-const PAST: u64 = 14
+const PAST: u64 = 11
 
 pub struct Play {
     // Keep the course fixed for practice. The seed scatters the dust and the far rocks.
@@ -41,7 +41,7 @@ impl kit.Game for Play {
             .action("right", ["KeyD", "ArrowRight"])
             .action("up", ["KeyW", "ArrowUp"])
             .action("down", ["KeyS", "ArrowDown"])
-            .action("go", ["Space", "Enter"])
+            .action("go", ["Space", "Enter", "ShiftLeft"])
             .action("restart", ["KeyR"])
     }
 
@@ -56,6 +56,8 @@ impl kit.Game for Play {
             g = Play.start(g.seed, g.detail)
             g.flying = true
             g.best = best
+            // whatever was before is over: this is the first step of a new flight
+            over = false
         }
         g.clock += 1
         g.before = g.pose
@@ -70,7 +72,7 @@ impl kit.Game for Play {
             g.ended += 1
             g.flight.glide()
         }
-        g.pose.follow(g.flight, g.flying)
+        g.pose.follow(g.flight, g.flying, g.flying && !over)
         if again { g.before = g.pose }
         let tips: Vec<Tips> = [g.pose.tips()]
         for t in g.tips { if tips.len() < PAST { tips.push(t) } }
@@ -110,6 +112,6 @@ impl kit.Game for Play {
 
     fn draw(g: Self, mut p: kit.Picture) {
         race(mut p, g)
-        words(mut p.words, g, p.between)
+        words(mut p.words, g)
     }
 }
