@@ -80,7 +80,8 @@ fn ship(mut p: kit.Picture, g: Play, pose: Pose, ended: f32) {
     p.add(kit.Thing { shape: .Model(0), at, turn, glow: 0.25 + pose.power * 0.55 })
     let back = turn.apply(kit.vec3(0.0, 0.0, 1.0))
     // what the engines throw out stays behind when the ship slips aside
-    let drag = f.velocity.times(-0.028 * pose.chase)
+    // but never up into the eye when it dives
+    let drag = kit.vec3(f.velocity.x * -0.028, f.velocity.y * (if f.velocity.y > 0.0 { -0.028 } else { -0.004 }), 0.0).times(pose.chase)
     for s in [-1.0f32, 1.0] {
         let nozzle = at.plus(turn.apply(kit.vec3(s * 0.46, 0.05, 0.72)))
         let way = back.plus(drag)

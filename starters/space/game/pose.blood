@@ -36,10 +36,11 @@ fn near(from: f32, to: f32, k: f32) -> f32 { from + (to - from) * k }
 fn Pose.follow(mut p: Pose, f: Flight, flying: bool, flown: bool) {
     let (side, rise) = (f.velocity.x / STEER, f.velocity.y / STEER)
     p.at = f.at
+    // the camera looks down on it from behind: a nose far down would turn the tail right into the eye
     p.bank = near(p.bank, side * 0.95, 0.17)
-    p.nose = near(p.nose, rise * 0.23, 0.17)
+    p.nose = near(p.nose, rise * (if rise > 0.0 { 0.23 } else { 0.06 }), 0.17)
     p.swing = near(p.swing, side * 0.20, 0.13)
-    p.eye = kit.vec3(near(p.eye.x, f.at.x, 0.125), near(p.eye.y, f.at.y, 0.23), 0.0)
+    p.eye = kit.vec3(near(p.eye.x, f.at.x, 0.125), near(p.eye.y, f.at.y, 0.27), 0.0)
     p.roll = near(p.roll, side * 0.23, 0.08)
     let fast = ((f.speed - CRUISE) / 30.0).clamp(-0.3, 1.2)
     p.lens = near(p.lens, LENS + fast * 15.0, 0.07)
