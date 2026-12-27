@@ -53,7 +53,7 @@ test('sound files are read as the page reads them, and what is wrong with one is
 test('a file has to have a line of its own in CREDITS.md, with something in it', () => {
   const f = ['a.wav'];
   for (const line of ['- assets/a.wav: made by myself', '| `assets/a.wav` | Jo Doe | CC0 |', 'Rain in assets/a.wav. By Jo Doe', 'not my assets/a.wav.bak, but assets/a.wav: by Jo']) assert.deepEqual(nameless(`# x\n${line}\n`, f), [], line);
-  for (const line of ['', 'assets/a.wav', '- assets/a.wav:', 'a.wav: by Jo', 'assets/a.wav.mp3: by Jo', 'my assets are by Jo', 'assets/a.wav2: by Jo', 'old/assets/a.wav: by Jo', '- assets/a.wav: WHO MADE IT, WHERE FROM, LICENCE', '- assets/a.wav: Jo Doe, https://x.example, LICENCE', 'For each file in `assets/`: who made it']) assert.deepEqual(nameless(line, f), f, line);
+  for (const line of ['', 'assets/a.wav', '- assets/a.wav:', 'a.wav: by Jo', 'assets/a.wav.mp3: by Jo', 'my assets are by Jo', 'assets/a.wav2: by Jo', 'old/assets/a.wav: by Jo', '- assets/a.wav: WHO MADE IT, WHERE FROM, LICENCE', '- assets/a.wav: Jo Doe, https://x.example, LICENCE', '- `assets/a.wav: Jo Doe, LICENCE`.', 'For each file in `assets/`: who made it']) assert.deepEqual(nameless(line, f), f, line);
   assert.deepEqual(nameless(null, f), f);
   assert.deepEqual(nameless('- assets/steps/: Jo Doe, CC0', ['steps/1.wav', 'steps/wet/2.wav', 'steps2/1.wav', '1.wav']), ['steps2/1.wav', '1.wav']);
 });
@@ -63,7 +63,7 @@ test('only files that every browser reads, and only from assets/', () => {
   for (const file of ['a.ogg', '../a.wav', '/a.wav', 'b\\a.wav', 'a', '', 7]) assert.throws(() => of(file), /comes from the file/, String(file));
 });
 test('a whole buffer is played as it is', async () => {
-  const buffer = { whole: true }, s = new Sounds(SOUNDS, async () => ({ buffer }), { store: null, page: null });
+  const buffer = { length: 9 }, s = new Sounds(SOUNDS, async () => ({ buffer }), { store: null, page: null });
   s.begins(new Set()); await new Promise((d) => setTimeout(d));
   assert.equal(s.buffer('gate'), buffer); assert.equal(s.buffer('gate'), buffer); assert.equal(s.ready.size, 1);
 });
@@ -94,4 +94,8 @@ test('the advice for a file is something one can do with a file', () => {
   const told = [tone(0.5), new Float32Array(4800), Float32Array.from({ length: 24000 }, (_, i) => Math.sin(2 * Math.PI * 60 * i / RATE) * 0.5), Float32Array.from({ length: 24000 }, (_, i) => Math.sin(2 * Math.PI * 9000 * i / RATE) * 0.5)]
     .flatMap((x) => { const { problems, hints } = judged('a', measure(x), false, 'a.wav'); return [...problems, ...hints]; });
   assert.ok(told.length >= 4); for (const { what, fix } of told) assert.doesNotMatch(fix, /like|body|rough|bright/, what);
+});
+test('a buffer with nothing in it is no sound', async () => {
+  const s = new Sounds(SOUNDS, async () => ({ buffer: { length: 0 } }), { store: null, page: null });
+  s.begins(new Set()); await new Promise((d) => setTimeout(d)); assert.equal(s.ready.size, 0);
 });

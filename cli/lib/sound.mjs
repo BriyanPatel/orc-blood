@@ -107,7 +107,7 @@ const FORM = 'WHO MADE IT, WHERE FROM, LICENCE';
 /** Those of these files of which CREDITS.md doesn't say whose they are: a line with the path, or with that of a folder below assets/, and words behind
  *  it. One that still has the words of the form to fill in says nothing. */
 export function nameless(credits, files) {
-  const lines = (credits ?? '').split('\n').filter((l) => !/WHO MADE IT|WHERE FROM|(^|[,:]\s*)LICENCE\s*$/.test(l));
+  const lines = (credits ?? '').split('\n').filter((l) => !/WHO MADE IT|WHERE FROM|(^|[,:]\s*)LICENCE[\s.`]*$/.test(l));
   const says = (line, name, end) => {
     for (let at = -1; (at = line.indexOf(name, at + 1)) >= 0;) { const rest = line.slice(at + name.length); if (!/[\w./-]/.test(line[at - 1] ?? ' ') && !end.test(rest) && /[\p{L}\p{N}]{2}/u.test(rest)) return true; }
     return false;
@@ -142,6 +142,7 @@ async function unpack(files) {
           new Uint8Array(x.buffer).set(b);
           out[name].channels.push(x);
         }
+        await page.evaluate(() => { last = null; });      // one whole file in memory at a time
       }
     }
   } finally { await browser.close(); }

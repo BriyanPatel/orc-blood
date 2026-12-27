@@ -17,7 +17,7 @@ function serve(game, wasm, files = {}) {
     let name;
     try { name = decodeURIComponent(new URL(ask.url, 'http://x').pathname).slice(1) || 'index.html'; } catch { name = ''; }
     const body = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(path.join(game, name)) : null;
-    answer.writeHead(body === null ? 404 : 200, { 'content-type': name === 'blank' ? 'text/html' : TYPES[path.extname(name)] ?? 'application/octet-stream', 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store' });
+    answer.writeHead(body === null ? 404 : 200, { 'content-type': name === 'blank' ? 'text/html' : TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store' });
     answer.end(body);
   });
   return new Promise((done, fail) => {

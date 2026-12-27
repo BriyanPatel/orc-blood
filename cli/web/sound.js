@@ -20,7 +20,7 @@ export function softened(x) {
 let reader = null;
 export async function decoded(bytes, once) {
   reader ??= new OfflineAudioContext(1, 1, RATE);
-  const whole = await reader.decodeAudioData(bytes.buffer);
+  const whole = await reader.decodeAudioData(bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer);
   if (once) for (let c = 0; c < whole.numberOfChannels; c++) softened(whole.getChannelData(c));
   return whole;
 }
@@ -64,7 +64,7 @@ export class Sounds {
     this.used = true;
     const all = this.list.map((s, i) => ({ s, i })), is = ({ s }) => first.has(s.name);
     for (const { s, i } of [...all.filter(is), ...all.filter((x) => !is(x))]) Promise.resolve().then(() => this.make(i)).then((made) => {
-      if (!made?.samples?.length && !made?.buffer) return;
+      if (!made?.samples?.length && !made?.buffer?.length) return;
       this.ready.set(s.name, { ...made, ...s });
       // The very first one was asked for before it was there. A moment later it still belongs to what is seen.
       const l = this.late.get(s.name);

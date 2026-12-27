@@ -87,7 +87,7 @@ function serve(game, now, port) {
     let body;
     try { body = fs.readFileSync(file); } catch { return send(404, 'text/plain', 'the file is just gone'); }
     if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm)).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
-    return send(200, TYPES[path.extname(name)] ?? 'application/octet-stream', body);
+    return send(200, TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', body);
   });
   const say = (event, data = '') => { for (const l of listeners) l.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
   return new Promise((done, fail) => {

@@ -23,7 +23,7 @@ export async function visit(folder, keys = [], later = []) {
     const body = fs.readFileSync(path.join(folder, name));
     asked.add(name);
     bytes += body.length;
-    answer.writeHead(200, { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream' });
+    answer.writeHead(200, { 'content-type': TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream' });
     answer.end(body);
   });
   const desk = Object.assign(new Stage(), { serves: false }), blocked = (e) => stopped(`the finished page can't be opened on this computer: ${(e.code ?? e.message).split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the visit');
