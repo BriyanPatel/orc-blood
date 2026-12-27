@@ -18,10 +18,15 @@ put('kit/example/game/package.blood', 'Package { name: "game" }');
 put('packages/other/package.blood', 'Package { name: "other" }');
 put('starters/tiny/game/package.blood', 'Package { name: "game", caps: [], deps: [Dep { name: "plain" }] }');
 put('packages/fetches/package.blood', 'Package { name: "fetches", deps: [Dep { name: "image", source: .Blood, caps: [] }] }');
+put('packages/fetches/example/notes.md', 'an example that is no package');
 put('package.lock', 'Lock { }');
 put('starters/more/game/package.blood', 'Package { name: "game", caps: [], deps: [Dep { name: "fetches" }] }');
 put('workspace.blood', 'Workspace { members: ["packages/*", "kit", "beside", "gone/*"] }');
 put('beside/package.blood', 'Package { name: "beside" }');
+put('beside/README.md', '# Beside');
+put('beside/files/made.glb', 'glTF');
+put('beside/example/game/package.blood', 'Package { name: "game" }');
+put('beside/example/game/low.blood', 'namespace game');
 put('starters/wide/game/package.blood', 'Package { name: "game", caps: [], deps: [Dep { name: "beside" }] }');
 put('starters/tiny/CREDITS.md', '# Credits\n\nTiny was made by the engine\'s people. MIT.\n');
 put('starters/tiny/plays/win.play', 'expect state = won');
@@ -56,9 +61,16 @@ test('a package in a folder of its own is found by the workspace', () => {
   assert.deepEqual(orc('widest', '--from', 'wide').json.engine, ['beside']);
 });
 
+test('only the kit\'s example comes along, and nothing that is there for tests', () => {
+  assert.deepEqual(fs.readdirSync(path.join(at, 'widest/engine/beside')).sort(), ['README.md', 'package.blood']);
+  assert.ok(!Object.keys(JSON.parse(fs.readFileSync(path.join(at, 'widest/engine/sums.json'), 'utf8')).files).some((f) => /files|example/.test(f)));
+  assert.ok(fs.existsSync(path.join(at, 'my-game/engine/kit/example/game/package.blood')));
+});
+
 test('a package that uses a fetched one brings the lock along, and only then', () => {
   assert.equal(orc('fetching', '--from', 'more').code, 0);
   assert.ok(fs.existsSync(path.join(at, 'fetching/package.lock')));
+  assert.ok(!fs.existsSync(path.join(at, 'fetching/engine/fetches/example')));
   assert.ok(!fs.existsSync(path.join(at, 'my-game/package.lock')));
 });
 

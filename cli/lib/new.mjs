@@ -32,10 +32,10 @@ function packages() {
   return out;
 }
 const needs = (folder) => [...bare(fs.readFileSync(path.join(folder, 'package.blood'), 'utf8')).matchAll(/Dep\s*\{([^}]*)\}/g)].filter((m) => !/source:/.test(m[1])).map((m) => /name:\s*"([^"]+)"/.exec(m[1])?.[1]).filter(Boolean);
-/** A package's own files, without its tests and without the folders in it that hold other packages. */
+/** A package's own files, without its tests, what they read (files/), its example, and the folders in it that hold other packages. */
 const own = (folder) => {
   const inner = filesIn(folder).filter((f) => f.endsWith('/package.blood')).map((f) => `${f.split('/')[0]}/`);
-  return filesIn(folder).filter((f) => !f.endsWith('_tests.blood') && !inner.some((i) => f.startsWith(i)));
+  return filesIn(folder).filter((f) => !f.endsWith('_tests.blood') && !/^(files|example)\//.test(f) && !inner.some((i) => f.startsWith(i)));
 };
 
 /** The docs of the engine name places in its own repository. In a game the same things lie in engine/. */
@@ -63,8 +63,9 @@ export function assemble(from, stage, name) {
   for (const p of names) {
     const folder = engine.get(p);
     for (const f of own(folder)) { const bytes = fs.readFileSync(path.join(folder, f)); copy(`${p}/${f}`, f.endsWith('.md') ? forGames(bytes.toString()) : bytes); }
-    // Its example is what an agent reads first. It lies there for reading and is no part of the game.
-    for (const f of filesIn(path.join(folder, 'example/game'))) copy(`${p}/example/game/${f}`, fs.readFileSync(path.join(folder, 'example/game', f)));
+    // The kit's example is what an agent reads first. It lies there for reading and is no part of the game. Those of other
+    // packages use what lies below the kit, and whoever reads them would build a game that way.
+    if (p === 'kit') for (const f of filesIn(path.join(folder, 'example/game'))) copy(`${p}/example/game/${f}`, fs.readFileSync(path.join(folder, 'example/game', f)));
   }
   for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md']) copy(f, read(f));
   copy('cli/CONTRACT.md', read('cli/CONTRACT.md'));
