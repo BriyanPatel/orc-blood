@@ -4,7 +4,7 @@ The one command of ORC BLOOD. It is written in Node, without packages. It brings
 
 ```sh
 node cli/orc.mjs doctor --install    # once: 470 MB to fetch, about 700 MB on the disk
-npm link ./cli                       # once, if you like: then it is just `orc`
+npm install -g ./cli                # once, if you like: then it is just `orc`; keep this folder
 orc help
 ```
 
