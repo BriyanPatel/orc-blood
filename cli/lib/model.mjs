@@ -26,8 +26,10 @@ export const help = `orc model FILE.glb [--out SHEET.png] [--json]
   own, with its origin at the joint.
   A file with bones is a figure: the kit gives it its size and turns it, so those rules don't hold for it. It says its
   clips, its joints and which way it seems to face, and the sheet shows it at rest, two metres long, its front to you.
-  Of each clip it says the uppermost joints that it moves, for play_on, and how fast its feet go, in heights a second. With
-  the pace that stands there they keep up with the ground: speed in metres a second, tall in metres. Rough for a run.
+  Of each clip it says how fast its feet go, in heights a second: with the pace that stands there they keep up with the
+  ground, speed in metres a second, tall in metres, rough for a run. When a foot comes down, for the sound of a step. At
+  which second it stands with all feet down, for stay. And the uppermost joints that it moves, for play_on: what hangs on
+  them moves along.
   WRONG makes it fail. LOOK may be meant so.`;
 
 // Where the eye is, seen from the model's middle. The front looks to -z, so the eye that sees it stands there.
@@ -113,10 +115,16 @@ async function views({ game, bytes: wasm }, bytes, flat, figure) {
   } finally { await stage.close(); }
 }
 
-/** `goes`: heights a second, as text, and empty when its feet stand. */
-export function clipLine({ name, seconds, goes, moves = [] }) {
-  const short = (x) => Number(Number(x).toFixed(2)), feet = Number(goes) > 0 ? `, its feet go ${short(goes)} heights a second: pace = speed / (${short(goes)} * tall)` : '';
-  return `${name} (${short(seconds)} s${feet}${moves.length ? `${feet ? ';' : ','} moves ${moves.slice(0, 4).join(', ')}${moves.length > 4 ? `, and ${moves.length - 4} more` : ''}` : ''})`;
+/** A clip in one line. `goes`: heights a second; `lands`: the seconds at which a foot comes down; `stands`: the one at which all are down. All as
+ *  text, and empty where the engine can't tell. */
+export function clipLine({ name, seconds, goes, lands = [], stands, moves = [] }) {
+  const short = (x) => String(Number(Number(x).toFixed(2))), whole = (x) => (/\./.test(short(x)) ? short(x) : `${short(x)}.0`);      // Blood wants 1.0 beside an f32
+  const down = [...new Set(lands.map(short))], parts = [];
+  if (Number(goes) > 0) parts.push(`its feet go ${short(goes)} heights a second: pace = speed / (${whole(goes)} * tall)`);
+  if (down.length) parts.push(`a foot comes down at ${down.slice(0, 8).join(', ')}${down.length > 8 ? ', ..' : ''} s`);
+  if (stands) parts.push(`stands at ${short(stands)} s`);
+  if (moves.length) parts.push(`moves ${moves.slice(0, 4).join(', ')}${moves.length > 4 ? `, and ${moves.length - 4} more` : ''}`);
+  return `${name} (${short(seconds)} s${parts.length ? `, ${parts.join('; ')}` : ''})`;
 }
 
 export async function model(argv) {
@@ -184,7 +192,9 @@ export async function model(argv) {
   if (card) {
     const some = (all, most) => `${all.slice(0, most).join(', ') || 'none'}${all.length > most ? `, and ${all.length - most} more` : ''}`;
     lines.push(`a figure, ${card.tall} tall, its lowest place at ${card.lowest}. ${card.faces ? `It seems to face ${card.faces}, so that is the front on the sheet` : 'Which way it faces can\'t be read from its feet: +z is assumed, and is the front on the sheet'}. The kit gives it its size and turns it`);
-    lines.push(`clips: ${some(card.clips.map(clipLine), 24)}`);
+    lines.push(...(card.clips.length ? ['clips:', ...card.clips.slice(0, 24).map((c) => `  ${clipLine(c)}`)] : ['clips: none']));
+    if (card.clips.length > 24) lines.push(`  and ${card.clips.length - 24} more, all in --json`);
+    if (card.clips.some((c) => c.lands?.length) && !card.resting && !card.clips.some((c) => c.stands)) lines.push('  No moment with all feet down: to stand it needs a clip for standing.');
     lines.push(`joints: ${some(card.joints, 40)}`);
     if (card.shapes.length) lines.push(`shapes: ${some(card.shapes, 24)}`);
     unchecked.push('how its clips look: the sheet shows it at rest');
