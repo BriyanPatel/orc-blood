@@ -3,6 +3,7 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { STEPS, readNumbers } from '../web/game.js';
 import { Player } from '../web/play.js';
+import { readWords } from '../web/words.js';
 import { asProblem, isGameError, newGame, reader } from './project.mjs';
 import { stopped } from './say.mjs';
 
@@ -42,6 +43,8 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       Atomics.store(beat, 0, n + 1);
       await one.settle(files.read);
       await two.settle(files.read);
+      // The very first picture is shown before the first step.
+      if (!n) readWords(two.words());
       text = one.numbersText();
       if (!same(text)) break;
       numbers = Object.fromEntries(readNumbers(text));
@@ -60,7 +63,10 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       inputs.push(input);
       one.step(input);
       two.step(input);
+      // Each step fills its picture, painted or not: orc_words does that without painting. So a name that isn't there is
+      // told by orc_problem, however short the thing was there that asked for it, and a line that can't be read is found.
       if (n < STEPS || n % LOOKS === 0) two.draw(640, 360, 1);
+      readWords(two.words());
       // Now a slow computer and now a quick one: the picture may follow that, the game may not.
       if (one.i.has('orc_took')) { const ms = n % 240 < 120 ? 60 : 4; two.took(ms, ms); }
     }

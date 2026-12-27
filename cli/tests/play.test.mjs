@@ -99,3 +99,18 @@ test('a game whose numbers follow the speed of the computer is found', async () 
     assert.ok(says(json, /win\.play/, /isn't the same every time/).fix.includes('orc_took'), JSON.stringify(json.problems));
   } finally { g.end(); }
 });
+
+test('what is wrong with the picture of one single step is found, also when that step is not painted', async () => {
+  // The 101st step is none of those that are painted.
+  const words = (then) => ({ swap, write }) => { swap('game/web.blood', 'let text = "box', `if g.steps == 101 { ${then} }\n    let text = "box`); write('plays/long.play', 'wait 200\nexpect state = playing\n'); };
+  const told = game((o) => { words('g.got = 99')(o); o.swap('game/game.blood', 'files ${g.got}', 'files 1'); o.swap('game/web.blood', 'pub fn c_problem(_h: u64, mut _out: [u8]) -> u32 { 0 }', 'pub fn c_problem(h: u64, mut out: [u8]) -> u32 {\n    let g = std.hot.box_take<Game>(h)\n    let bad = g.got == 99\n    std.hot.box_put(h, move g)\n    if bad { copy_out(mut out, "fox.glb has no clip Wlak") } else { 0 }\n}'); });
+  const unreadable = game(({ swap, write }) => { swap('game/web.blood', 'text b 0 4 6 ffcc00ff', 'text b 0 4 ${if g.steps == 101 { "six" } else { "6" }} ffcc00ff'); write('plays/long.play', 'wait 200\nexpect state = playing\n'); });
+  // And the picture before the first step, also in a play that takes none.
+  const first = game(({ swap, write }) => { swap('game/web.blood', 'text b 0 4 6 ffcc00ff', 'text b 0 4 ${if g.steps == 0 { "six" } else { "6" }} ffcc00ff'); write('plays/none.play', 'expect state = playing\n'); write('plays/ten.play', 'wait 10\nexpect state = playing\n'); });
+  try {
+    for (const name of ['none', 'ten']) { const { code, json } = await first.orc('play', name, '--json'); assert.ok(code === 1 && says(json, new RegExp(`${name}\\.play`), /orc_words wrote a line that can't be read/), JSON.stringify(json)); }
+    const [a, b] = await Promise.all([told.orc('play', 'long', '--json'), unreadable.orc('play', 'long', '--json')]);
+    assert.ok(a.code === 1 && says(a.json, /long\.play/, /after 101 steps: fox\.glb has no clip Wlak/), JSON.stringify(a.json.problems));
+    assert.ok(b.code === 1 && says(b.json, /long\.play/, /orc_words wrote a line that can't be read/), JSON.stringify(b.json.problems));
+  } finally { told.end(); unreadable.end(); first.end(); }
+});
