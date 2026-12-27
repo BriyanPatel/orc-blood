@@ -30,7 +30,7 @@ Then start your agent in `my-game` and tell it what the game should become. It f
 | `orc play` | Plays written input, the same every time, and says whether what you expect came true |
 | `orc sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `orc open` | The game in your own browser, built again when a file changes |
-| `orc model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides |
+| `orc model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `orc publish` | The finished game as a plain folder with its licences. You put it online yourself |
 
 Games have models, figures that move by the clips in their file, light and shadows, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. `orc help` says more about each command.

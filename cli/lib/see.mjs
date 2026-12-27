@@ -42,10 +42,11 @@ export async function see(argv) {
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
-  const many = named.strip !== undefined || named.film, time = (k) => (named[k] === undefined ? null : named[k] === '0' ? 0 : readSteps(named[k]) ?? (() => { throw stopped(`--${k} ${named[k]} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })());
+  const many = named.strip !== undefined || named.film, time = (k) => (named[k] === undefined ? null : /^0+(\.0+)?s?$/.test(named[k]) ? 0 : readSteps(named[k]) ?? (() => { throw stopped(`--${k} ${named[k]} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })());
   const count = named.strip === undefined ? 0 : Number(named.strip);
   if (named.strip !== undefined && !(Number.isInteger(count) && count >= 2 && count <= 60)) throw stopped('--strip needs a number from 2 to 60', 'For example: --strip 12');
   if (!many && named.for !== undefined) throw stopped('--for is for a strip or a film', 'Use --at TIME to say when the picture is taken.');
+  if (time('for') === 0) throw stopped('--for has to be longer than nothing', 'For example: --for 1s');
   const size = /^(\d+)x(\d+)$/.exec(named.size ?? (named.film ? '640x360' : many ? '480x270' : '1280x720'))?.slice(1).map(Number);
   if (!size || size.some((n) => n < 64 || n > 4096)) throw stopped('--size is written as 1280x720, from 64 to 4096', 'For example: --size 640x360');
   if (!!named.from !== !!named.to) throw stopped('--from and --to go together', 'Say where the camera is and what it looks at: --from 0,20,30 --to 0,0,0');

@@ -14,7 +14,7 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 |---|---|
 | `lib/visit.mjs` | Opens a published folder like somebody who has never been there |
 | `lib/open.mjs` | Serves a game for a person's own browser, and builds again when a file changes |
-| `viewer/` | The small game that shows a model for `orc model` |
+| `viewer/` | The two small games that show a model or a figure for `orc model` |
 | `CONTRACT.md` | What a game exports so that this command and the page can run it |
 | `orc.mjs`, `lib/` | The commands |
 | `web/` | The page of every game, and what plays its drawing commands. `game.js` and `play.js` run in Node too |

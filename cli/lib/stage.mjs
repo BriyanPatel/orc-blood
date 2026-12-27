@@ -141,13 +141,14 @@ export class Stage {
       return n / (x.length / 4);
     }, [a.toString('base64'), b.toString('base64')]);
   }
-  /** Several pictures on one sheet, each with its step on it. */
+  /** Several pictures on one sheet, each with its step on it. One that is null leaves its place empty. */
   async sheet(pictures, { width, height, columns }) {
     const b64 = await (await this.desk()).evaluate(async ({ all, width, height, columns }) => {
       const c = new OffscreenCanvas(columns * (width + 4) - 4, Math.ceil(all.length / columns) * (height + 4) - 4), g = c.getContext('2d');
       g.fillStyle = '#fff';
       g.fillRect(0, 0, c.width, c.height);
       for (const [i, p] of all.entries()) {
+        if (!p) continue;
         const x = (i % columns) * (width + 4), y = Math.floor(i / columns) * (height + 4);
         g.drawImage(await createImageBitmap(new Blob([Uint8Array.from(atob(p.png), (ch) => ch.charCodeAt(0))])), x, y);
         g.font = '14px sans-serif';
@@ -160,7 +161,7 @@ export class Stage {
       let s = '';
       for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
       return btoa(s);
-    }, { all: pictures.map((p) => ({ png: p.png.toString('base64'), label: p.label })), width, height, columns });
+    }, { all: pictures.map((p) => p && ({ png: p.png.toString('base64'), label: p.label })), width, height, columns });
     return Buffer.from(b64, 'base64');
   }
   /** Begins a film: { add(png), end() }, and `end` gives the coded pictures for webm.mjs. */

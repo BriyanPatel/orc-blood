@@ -1,11 +1,12 @@
 // A figure at rest as a plain model: the engine takes a file with bones from anywhere, works out where every corner stands,
-// and hands that out (viewer/game/card.blood). Here it becomes a .glb without bones that is measured and drawn like any
+// and hands that out (viewer/figure/game/card.blood). Here it becomes a .glb without bones that is measured and drawn like any
 // other: two metres long, its front to -z, its feet on the ground. So nobody has to read such files a second time.
 const LONG = 2, FLOAT = 5126, WHOLE = 5125;
 /** What brings its front to -z. When its feet don't tell, it is taken to look to +z, as glTF has it and the kit takes it. */
 const TURNS = { '-z': (x, z) => [x, z], '+x': (x, z) => [z, -x], '-x': (x, z) => [-z, x] };
 
-/** { glb, scale }: `scale` is how many metres one unit of the file became. Null when nothing of it has any size. */
+/** { glb, scale, tall, feet, there }: `scale` is how many metres one unit of the file became. As an actor it stands in the same place when it is `tall`
+ *  metres and its feet are at `feet`, x and z; `there` brings a place of the file there. Null when nothing of it has any size. */
 export function atRest(raw, faces) {
   const b = Buffer.from(raw);
   let at = 0;
@@ -70,5 +71,26 @@ export function atRest(raw, faces) {
   }
   json.buffers.push({ byteLength: size });
   const pad = Buffer.from(JSON.stringify(json)), words = Buffer.concat([pad, Buffer.alloc((4 - pad.length % 4) % 4, 32)]), u32 = (...v) => Buffer.from(Uint32Array.from(v).buffer);
-  return { scale, glb: Buffer.concat([u32(0x46546c67, 2, 28 + words.length + size, words.length, 0x4e4f534a), words, u32(size, 0x004e4942), ...bins]) };
+  const feet = turn((lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2).map((v) => -v * scale), there = ([x, y, z]) => { const [a, c] = turn(x, z); return [a * scale + feet[0], (y - lo[1]) * scale, c * scale + feet[1]]; };
+  return { scale, tall: (hi[1] - lo[1]) * scale, feet, there, glb: Buffer.concat([u32(0x46546c67, 2, 28 + words.length + size, words.length, 0x4e4f534a), words, u32(size, 0x004e4942), ...bins]) };
+}
+
+/** The same file with numbers for the names of its clips: the viewer is built once and can't know any name. */
+export function numbered(file) {
+  const long = file.readUInt32LE(12), json = JSON.parse(file.toString('utf8', 20, 20 + long));
+  json.animations?.forEach((a, i) => { a.name = String(i); });
+  const raw = Buffer.from(JSON.stringify(json)), words = Buffer.concat([raw, Buffer.alloc((4 - raw.length % 4) % 4, 32)]), rest = file.subarray(20 + long), head = Buffer.from(file.subarray(0, 20));
+  head.writeUInt32LE(20 + words.length + rest.length, 8);
+  head.writeUInt32LE(words.length, 12);
+  return Buffer.concat([head, words, rest]);
+}
+
+/** What orc_moments gives of one clip: [{ second, lo, hi }], as the actor stands. A clip without any length is one moment. */
+export function moments(raw, there) {
+  const b = Buffer.from(raw), f = (i) => b.readFloatLE(i * 4), long = f(0), all = Array.from({ length: (b.length / 4 - 1) / 6 }, (_, k) => {
+    const [p, q] = [0, 3].map((o) => there([0, 1, 2].map((a) => f(1 + k * 6 + o + a))));
+    return { second: 0, lo: p.map((x, a) => Math.min(x, q[a])), hi: p.map((x, a) => Math.max(x, q[a])) };
+  });
+  all.forEach((m, k) => { m.second = long * k / (all.length - 1); });
+  return (long > 0.01 ? all : all.slice(0, 1)).filter((m) => [...m.lo, ...m.hi].every(Number.isFinite));
 }

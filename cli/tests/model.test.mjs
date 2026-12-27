@@ -143,7 +143,7 @@ function changed(name, change) {
   json.buffers[0].byteLength = size();
   const raw = Buffer.from(JSON.stringify(json)), text = Buffer.concat([raw, Buffer.alloc((4 - raw.length % 4) % 4, 32)]), u32 = (...v) => Buffer.from(Uint32Array.from(v).buffer);
   fs.writeFileSync(path.join(at, name), Buffer.concat([u32(0x46546c67, 2, 28 + text.length + size(), text.length, 0x4e4f534a), text, u32(size(), 0x004e4942), ...bins]));
-  return orc(name);
+  return orc(name, '--quick');
 }
 
 test('a clip in one line: its seconds, how fast its feet go, and what it moves', () => {
@@ -157,8 +157,9 @@ test('a clip in one line: its seconds, how fast its feet go, and what it moves',
 });
 
 test('a figure with bones: the engine\'s own card, and none of the rules for stiff things', () => {
-  const make = (name, ...how) => { const r = spawnSync(process.execPath, [path.join(FIGURES, 'make.mjs'), path.join(at, name), ...how], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return orc(name, '--out', `${name}.png`); };
-  const { code, json } = orc(STRIDER, '--out', 'strider.png');
+  const make = (name, ...how) => { const r = spawnSync(process.execPath, [path.join(FIGURES, 'make.mjs'), path.join(at, name), ...how], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return orc(name, '--out', `${name}.png`, '--quick'); };
+  const { code, json } = orc(STRIDER, '--out', 'strider.png', '--quick');
+  assert.equal(json.clipSheet, undefined);
   assert.equal(code, 0, JSON.stringify(json.problems));
   assert.equal(json.figure.faces, '+z');
   for (const name of ['Walk', 'Stand', 'Wave']) assert.ok(json.figure.clips.some((c) => c.name === name && Number(c.seconds) > 0), JSON.stringify(json.figure.clips));
@@ -239,4 +240,24 @@ test('a figure from anywhere: whatever the engine takes is no fault, and it is d
   const none = changed('none.glb', (j) => { j.skins = [{ joints: [] }]; });
   assert.equal(none.code, 1);
   assert.deepEqual(none.json.problems.map((p) => p.where), ['the figure']);
+});
+
+test('the clips of a figure on a sheet: twelve moments each, one of them alone, and what makes no sense is told', () => {
+  const picture = (f) => { const b = fs.readFileSync(path.join(at, f)); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+  const all = orc(STRIDER, '--out', 'figure-all.png');
+  assert.equal(all.code, 0, JSON.stringify(all.json.problems));
+  assert.equal(all.json.clipSheet, 'figure-all-clips.png');
+  assert.deepEqual(all.json.clipsShown.map((c) => [c.name, c.seconds.length, c.seconds[0]]), [['Walk', 12, 0], ['Stand', 12, 0], ['Wave', 12, 0]]);
+  for (const c of all.json.clipsShown) assert.ok(Math.abs(c.seconds[11] - Number(all.json.figure.clips.find((x) => x.name === c.name).seconds)) < 0.001, JSON.stringify(c));
+  // Its tail makes it long: six beside each other, and two rows for each clip.
+  assert.deepEqual(picture('figure-all-clips.png'), [6 * 334 - 4, 6 * 274 - 4]);
+  const [wave, stand] = ['Wave', 'Stand'].map((clip) => orc(STRIDER, '--clip', clip, '--out', `figure-${clip}.png`));
+  assert.deepEqual([wave.code, wave.json.clipsShown.map((c) => c.name), picture('figure-Wave-clips.png')], [0, ['Wave'], [4 * 364 - 4, 3 * 274 - 4]]);
+  assert.equal(stand.code, 0);
+  assert.ok(!fs.readFileSync(path.join(at, 'figure-Wave-clips.png')).equals(fs.readFileSync(path.join(at, 'figure-Stand-clips.png'))), 'each clip looks its own way');
+  fs.writeFileSync(path.join(at, 'no-bones.glb'), glb([good]));
+  const none = orc(STRIDER, '--clip', 'Wlak'), stiff = orc('no-bones.glb', '--clip', 'Walk');
+  assert.ok(none.code === 2 && /no clip Wlak/.test(JSON.stringify(none.json)) && /Walk, Stand, Wave/.test(JSON.stringify(none.json)), JSON.stringify(none.json));
+  assert.ok(stiff.code === 2 && /no bones/.test(JSON.stringify(stiff.json)), JSON.stringify(stiff.json));
+  assert.equal(orc(STRIDER, '--clip', 'Walk', '--quick').code, 2);
 });
