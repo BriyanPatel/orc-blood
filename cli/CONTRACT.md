@@ -88,7 +88,7 @@ A game has all three for sound or none of them. One without is silent.
 
 ### Sound
 
-`orc_sounds` gives JSON, in the order of `orc_sound`: `[{"name": "pass", "loops": false, "vary": 0}]`. A name begins with a small letter and has only small letters, digits, `_` and `-`; each comes once. `vary` is how far the pitch may differ from one time to the next, 0.03 for three hundredths. The samples are 32-bit numbers from -1 to 1, 48,000 a second, one channel. A loop has to go on at its beginning without a seam. After the sounds there may be some `{"name": "hit", "wrong": "loop"}`: what the game's `about` asks of a sound and can't be, `loop` (one that goes on made into one that sounds once, or the other way) or `own` (one of the game's own retuned). The page passes them over, `orc sound` and `orc check` tell them.
+`orc_sounds` gives JSON, in the order of `orc_sound`: `[{"name": "pass", "loops": false, "vary": 0}]`. A name begins with a small letter and has only small letters, digits, `_` and `-`; each comes once. `vary` is how far the pitch may differ from one time to the next, 0.03 for three hundredths. The samples are 32-bit numbers from -1 to 1, 48,000 a second, one channel. A loop has to go on at its beginning without a seam. After the sounds there may be some `{"name": "hit", "wrong": "loop"}`: what the game's `about` asks of a sound and can't be, `loop` (one that goes on made into one that sounds once, or the other way), `own` (one of the game's own retuned) or `like` (built on one of the game's own). The page passes them over, `orc sound` and `orc check` tell them.
 
 `orc_heard` gives one thing a line. The host reads it after every step:
 
@@ -103,7 +103,7 @@ wrong NAME WHY                  number: one of its numbers is infinite or none; 
 - `LOUD` is 0 to 1, `PITCH` 0.1 to 4, 1 as made.
 - The page passes over a name that doesn't exist and a `wrong` line. The tools call both a fault, and a line that hasn't this form.
 - The same name played twice in a step is heard once, the louder one. At most 24 sounds are heard at once; the faintest ends first.
-- The host says when sound may begin: after the first key or click, never in a hidden page, and not while it is muted. M mutes and unmutes, and the page remembers it. In a game that has `KeyM` in one of its actions, M is the game's, and there is no other way to mute it. Nothing of that comes back to the game.
+- The host says when sound may begin: after the first key or click, never in a hidden page, and not while it is muted. Once the game has asked for a sound, M mutes and unmutes, and the page remembers it. In a game that has `KeyM` in one of its actions, M is the game's, and there is no other way to mute it. Nothing of that comes back to the game.
 - In plays, `sound.NAME` is how often a sound was begun so far, as it is heard: twice in a step counts once, and a loop counts when it begins. So no number of the game may begin with `sound.`.
 
 ### Text and boxes

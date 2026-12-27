@@ -99,6 +99,7 @@ export function heardOf(module, only = [], each = () => {}) {
   let instance = new Instance(module);
   const list = readSounds(instance), hints = [], problems = list.odd.filter((s) => !only.length || only.includes(s.name)).map(({ name, wrong }) => ({ where: name, ...(wrong === 'own'
     ? { what: '`about` retunes a sound of the game\'s own, and that does nothing', fix: 'Write the numbers into its `.sound(..)`.' }
+    : wrong === 'like' ? { what: 'its `like` is one of the game\'s own sounds, and it is made from a click instead', fix: 'Take one of the kit\'s own as `like`: .Pass, .Hit, .Engine, ...' }
     : { what: '`about` retunes it with a `like` that ' + (list.find((s) => s.name === name)?.loops ? 'sounds once, and this one is a loop' : 'is a loop, and this one sounds once') + ': it stays as the kit made it', fix: 'Take a `like` of the same kind, or add a sound of your own with `.sound(..)`.' }) }));
   for (const [i, s] of list.entries()) {
     if (only.length && !only.includes(s.name)) continue;

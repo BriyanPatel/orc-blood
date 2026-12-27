@@ -89,22 +89,28 @@ async function keyboard({ actions }) {
   if (running) stopped.hidden = true;      // meanwhile the card may be lost, and that has to stay on the page
 }
 
-/** The game's sounds, made in a worker of their own that holds nothing up. A click or a key of any kind lets them begin. */
+/** The game's sounds, made in a worker of their own that holds nothing up, once the game asks for the first. A click or a key
+ *  of any kind lets them begin. A game without any is left alone: no worker, no M. */
 function sounds({ game, module }) {
   if (!game.sounds.length) return null;
-  const made = game.sounds.map(() => { let done; const p = new Promise((d) => { done = d; }); p.done = done; return p; });
-  const w = maker = new Worker('sound-worker.js', { type: 'module' });
-  w.onmessage = ({ data }) => { if (data.done) w.terminate(); else made[data.i].done(data.samples && { samples: data.samples }); };
-  w.onerror = (e) => { e.preventDefault(); w.terminate(); };
-  w.postMessage({ module, count: made.length });
-  const own = game.about.actions.some((a) => a.keys.includes('KeyM')), s = new Sounds(game.sounds, (i) => made[i], { keep: !own }), sign = document.querySelector('#sound');
-  for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
+  const made = new Map(), order = [];
+  const make = (i) => new Promise((done) => {
+    made.set(i, done);
+    order.push(i);
+    if (order.length < game.sounds.length) return;      // all of them are asked for at once, in the order in which they are wanted
+    const w = maker = new Worker('sound-worker.js', { type: 'module' });
+    w.onmessage = ({ data }) => { if (data.done) w.terminate(); else made.get(data.i)(data.samples && { samples: data.samples }); };
+    w.onerror = (e) => { e.preventDefault(); w.terminate(); };
+    w.postMessage({ module, order });
+  });
+  const own = game.about.actions.some((a) => a.keys.includes('KeyM')), sign = document.querySelector('#sound');
   let gone = 0;
   const show = () => { sign.textContent = s.off ? 'Sound off (M)' : 'Sound on (M)'; sign.hidden = false; clearTimeout(gone); gone = setTimeout(() => { sign.hidden = true; }, 1500); };
-  if (!own) addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
-  // it was turned off another day, and nobody should look for the reason
-  if (s.off) addEventListener('keydown', (e) => { if (e.code !== 'KeyM') show(); }, { once: true });
+  // If it was turned off another day, nobody should look for the reason.
+  const s = new Sounds(game.sounds, make, { keep: !own, used: () => { if (s.off) show(); } });
+  for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
+  if (!own) addEventListener('keydown', (e) => { if (s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
   return s;
 }
 

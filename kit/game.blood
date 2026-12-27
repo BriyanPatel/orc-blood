@@ -65,13 +65,16 @@ pub fn About.all_sounds(a: About) -> Vec<(str, Tone)> {
     out
 }
 /// What a `retune` asked for and didn't get, for the tools: the sound's name, and `loop` (a loop can't become a sound that is
-/// played once, nor the other way) or `own` (the game's own are made as they should be, in `.sound`).
+/// played once, nor the other way), `own` (the game's own are made as they should be, in `.sound`) or `like` (its `like` is an
+/// `.Own`, and only the kit's can be built on).
 pub fn About.odd_sounds(a: About) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for (what, tone) in a.tones {
         if what is .Own(k) { out.push((if k.to_u64() < a.sounds.len() { a.sounds[k.to_u64()].0.clone() } else { "own" }, "own")) }
+        else if tone.like is .Own(_) { out.push((what.name(), "like")) }
         else if what.goes_on() != tone.like.goes_on() { out.push((what.name(), "loop")) }
     }
+    for (name, tone) in a.sounds { if tone.like is .Own(_) { out.push((name.clone(), "like")) } }
     out
 }
 fn About.own_sounds(a: About) -> Vec<(str, bool)> { [(s.0.clone(), s.1.like.goes_on()) for s in a.sounds] }

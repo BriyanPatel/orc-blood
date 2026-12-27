@@ -121,9 +121,16 @@ export async function judge(game, quick) {
   if (!made.module) return answer(rest('the game doesn\'t build yet'));
 
   let heard;
-  try { heard = heardOf(made.module); } catch (e) { if (!isGameError(e)) throw e; heard = { list: [0], problems: [{ where: 'the sounds', what: e.message, fix: e.fix }] }; }
+  try { heard = heardOf(made.module); } catch (e) {
+    if (!isGameError(e)) throw e;
+    // Nothing that runs the game gets past this: said once is enough.
+    problems.push({ where: 'the sounds', what: e.message, fix: e.fix });
+    add('sounds', problems.slice(-1), 'their names');
+    return answer(rest('the game doesn\'t start with such sounds'));
+  }
   problems.push(...heard.problems);
   if (heard.list.length) add('sounds', heard.problems, 'each made once and measured: not empty, not clipped, no tick at an end');
+  if (heard.hints.length) notes.push(`how the sounds are: orc sound has ${heard.hints.length} ${heard.hints.length === 1 ? 'hint' : 'hints'}`);
 
   // These three don't touch each other's files, so they go side by side.
   const clang = systemClang() >= 16, tests = filesIn(path.join(game, 'game')).filter((f) => f.endsWith('.blood') && /^\s*test\s+"/m.test(fs.readFileSync(path.join(game, 'game', f), 'utf8')));

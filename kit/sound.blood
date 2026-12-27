@@ -40,17 +40,18 @@ pub fn Sound.play(mut s: Sound, what: Like, how: How) { s.ask("play", what, how)
 pub fn Sound.hold(mut s: Sound, what: Like, how: How) { s.ask("hold", what, how) }
 
 priv fn Sound.ask(mut s: Sound, order: str, what: Like, how: How) {
-    let (name, goes_on) = (what.name(), what.goes_on())
+    let (name, goes_on, none) = (what.name(), what.goes_on(), false)
+    if what is .Own(k) {
+        none = k.to_u64() >= s.own.len()
+        name = if none { "own.$k" } else { s.own[k.to_u64()].0.clone() }
+        goes_on = !none && s.own[k.to_u64()].1
+    }
     if s.asked >= MOST_ASKED {
         if s.asked == MOST_ASKED { s.asked += 1 ; s.lines.push("wrong $name many\n") }
         return
     }
     s.asked += 1
-    if what is .Own(k) {
-        if k.to_u64() >= s.own.len() { s.lines.push("wrong own.$k none\n") ; return }
-        name = s.own[k.to_u64()].0.clone()
-        goes_on = s.own[k.to_u64()].1
-    }
+    if none { s.lines.push("wrong $name none\n") ; return }
     let at = how.at ?? Vec3 {}
     // lines for the tools, which name the step; the page passes them over
     if goes_on != (order == "hold") { s.lines.push("wrong $name $order\n") ; return }
@@ -84,6 +85,9 @@ test "what makes no sense is told and does no harm" {
     s.clear()
     for _ in 0..1000u32 { s.play(.Click, How {}) }
     assert s.lines().lines().len() == 65 && s.lines().ends_with("wrong click many\n")
+    s.clear()
+    for _ in 0..1000u32 { s.play(.Own(3), How {}) }
+    assert s.lines().lines().len() == 65 && s.lines().ends_with("wrong own.3 many\n")
 }
 test "a game changes the kit's sounds and adds its own" {
     let all = about("t").retune(.Hit, Tone { like: .Hit, pitch: 0.5 }).sound("gate", Tone { like: .Pass }).all_sounds()
@@ -93,7 +97,7 @@ test "a game changes the kit's sounds and adds its own" {
     assert hit == 0.5
 }
 test "a retune that can't be is told" {
-    let a = about("t").sound("gate", Tone { like: .Pass }).retune(.Hit, Tone { like: .Wind }).retune(.Own(0), Tone { like: .Win }).retune(.Pass, Tone { like: .Near })
+    let a = about("t").sound("gate", Tone { like: .Pass }).retune(.Hit, Tone { like: .Wind }).retune(.Own(0), Tone { like: .Win }).retune(.Pass, Tone { like: .Near }).sound("echo", Tone { like: .Own(0) })
     let wrong = a.odd_sounds()
-    assert wrong.len() == 2 && wrong[0].0 == "hit" && wrong[0].1 == "loop" && wrong[1].0 == "gate" && wrong[1].1 == "own"
+    assert wrong.len() == 3 && wrong[2].0 == "echo" && wrong[2].1 == "like" && wrong[0].0 == "hit" && wrong[0].1 == "loop" && wrong[1].0 == "gate" && wrong[1].1 == "own"
 }

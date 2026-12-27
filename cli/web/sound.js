@@ -6,6 +6,8 @@ export const RATE = 48000;
 export const MOST = 24;
 /** Seconds a change of loudness takes. A jump would be a click. */
 const SOFT = 0.02, FADE = 0.09;
+/** Seconds a sound may come too late. */
+const LATE = 0.25;
 
 /** The lines of orc_heard: [{ hold, name, loud, pitch, at, reach }], and for a loop its `key`. */
 export function readHeard(text) {
@@ -34,13 +36,26 @@ export function placed({ eye, ahead, up }, at, reach = 25) {
 export const varied = (step, vary = 0.03) => { const x = Math.sin(step * 12.9898) * 43758.5453; return 1 + ((x - Math.floor(x)) * 2 - 1) * vary; };
 
 export class Sounds {
-  /** `list`: what orc_sounds names. `make(i)`: a promise of its samples, { samples, channels }, or null. */
-  constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, store } = {}) {
-    Object.assign(this, { list, Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false });
+  /** `list`: what orc_sounds names. `make(i)`: a promise of its samples, { samples, channels }, or null. It is asked for all of
+   *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. */
+  constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, used = () => {}, store } = {}) {
+    Object.assign(this, { list, make, told: used, used: false, late: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false });
     // A game that uses M itself can't be unmuted, so it doesn't ask what another game on this address was told.
     this.store = !keep ? null : store ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
     try { this.off = this.store?.getItem('orc sound') === 'off'; } catch { this.off = false; }
-    list.forEach((s, i) => Promise.resolve(make(i)).then((made) => { if (made?.samples?.length) this.ready.set(s.name, { ...made, ...s }); }).catch(() => {}));
+  }
+  begins(first) {
+    this.used = true;
+    const all = this.list.map((s, i) => ({ s, i })), is = ({ s }) => first.has(s.name);
+    for (const { s, i } of [...all.filter(is), ...all.filter((x) => !is(x))]) Promise.resolve().then(() => this.make(i)).then((made) => {
+      if (!made?.samples?.length) return;
+      this.ready.set(s.name, { ...made, ...s });
+      // The very first one was asked for before it was there. A moment later it still belongs to what is seen.
+      const l = this.late.get(s.name);
+      this.late.delete(s.name);
+      if (l && this.ctx?.state === 'running' && this.ctx.currentTime - l.since < LATE) this.strike(l.a, l.chance);
+    }).catch(() => {});
+    this.safe(() => this.told());
   }
   safe(work) { try { return work(); } catch { return undefined; } }
   /** From a key or a click, as often as there is one: browsers let sound begin only there, and Safari stops it now and then. */
@@ -111,8 +126,11 @@ export class Sounds {
   look(camera) { if (this.places) this.safe(() => { this.camera = camera(); }); }
   /** After every step of the game: `text` is what orc_heard gave. What goes wrong with one sound leaves the others alone. */
   hear(text, step, camera) {
+    if (!this.used && !text) return;
+    const asked = readHeard(text);
+    if (!this.used && asked.length) this.begins(new Set(asked.map((a) => a.name)));
     if (!this.ctx || this.ctx.state !== 'running') return;
-    const asked = readHeard(text), still = new Set(), once = new Map();
+    const still = new Set(), once = new Map();
     if (asked.some((a) => a.at)) { this.places = true; if (!this.camera) this.look(camera); }
     for (const a of asked) {
       if (a.hold) { still.add(a.key); this.safe(() => this.go(a)); continue; }
@@ -132,10 +150,10 @@ export class Sounds {
   }
   strike(a, chance) {
     const v = this.begin(a.name, { ...a, pitch: a.pitch * varied(chance, this.list.find((s) => s.name === a.name)?.vary ?? 0.03) }, false);
-    if (!v) return;
+    if (!v) { if (!this.buffers.has(a.name)) this.late.set(a.name, { a, chance, since: this.ctx.currentTime }); return; }
     this.voices.add(v);
     if (this.voices.size > MOST) { const least = [...this.voices].reduce((x, y) => (y.level < x.level ? y : x)); this.voices.delete(least); this.end(least, 0.01); }
   }
   /** The game is over for good. */
-  close() { this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); }); }
+  close() { this.late.clear(); this.safe(() => { for (const v of [...this.held.values(), ...this.voices]) this.end(v); this.held.clear(); this.voices.clear(); }); }
 }

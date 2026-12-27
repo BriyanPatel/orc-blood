@@ -127,12 +127,13 @@ export function readSounds(instance) {
 }
 /** The samples of the `i`-th sound, copied out: a view would die when the module's memory grows. */
 export function makeSound(instance, i) {
-  for (let room = 1 << 20; ;) {
+  for (let room = 1 << 20, tries = 0; ;) {
     const at = instance.alloc(room * 4), n = instance.call('orc_sound', i, at, room) >>> 0;
     const made = n <= room ? new Float32Array(instance.e.memory.buffer, at, n).slice() : null;
     instance.call('blood_free', at, room * 4);
     if (made) return made;
     if (n > 60 * 48000) throw new GameError(`sound ${i} is ${Math.round(n / 48000)} seconds long`, 'A minute is the most.');
+    if (++tries === 3) throw new GameError(`sound ${i} gets longer each time it is asked for`, 'orc_sound has to give the same length for the same sound.');
     room = n;
   }
 }
@@ -185,6 +186,8 @@ export class Game {
     this.steps += 1;
     if (this.i.has('orc_heard')) this.listen();
   }
+  /** The same as `heard`, asked for again: it stays until the next step. */
+  hearAgain() { return this.i.has('orc_heard') ? this.i.text('orc_heard', this.h) : ''; }
   // After every step, for the page may take several for one picture.
   listen() {
     const were = this.holding ?? new Map(), once = new Set(), holding = this.holding = new Map();
