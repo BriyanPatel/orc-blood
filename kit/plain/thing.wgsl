@@ -224,6 +224,8 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
   s.roughness = clamp(s.roughness + made.rough * smoothstep(0.0, 0.3, s.roughness), 0.045, 1.0);
   s.metallic = select(s.metallic * made.metal, s.metallic, s.metallic < 0.0);
   s.occlusion *= made.open;
+  // dirt gathers where little sky comes in
+  if (kind == OLD_STONE) { s.albedo *= mix(vec3f(0.42, 0.37, 0.28), vec3f(1.0), smoothstep(0.30, 0.92, seen)); }
 
   let view = normalize(-p.place);
   let shine_of_its_own = p.glow * shine.rgb;

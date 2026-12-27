@@ -64,6 +64,8 @@ pub struct Thing {
     pub metal: f32 = 0.0
     /// What it is made of. A model says that by the names of its materials.
     pub stuff: Stuff = Stuff.Plain
+    /// For `Limestone` that has stood outside for long: rain streaks, lichen, dirt in its corners, moss on what looks up.
+    pub old: bool = false
     /// For `Leaves` that are leaves one by one (leaves.blood) and not a pattern on a body: the sun shines through them.
     pub thin: bool = false
     /// Equal things have the same spots in the same place. Another number for each, such as its place in the game's own list,
@@ -175,6 +177,8 @@ pub fn Picture.of(mut p: Picture, stuff: Stuff) {
     p.things[last].stuff = stuff
     if stuff == .Metal || stuff == .Rust { p.things[last].metal = 1.0 ; p.things[last].rough = 0.38 }
 }
+/// The last thing has stood outside for long: `p.solid(wall, kit.rgb(0xC8BCA2)) ; p.of(.Limestone) ; p.old()`.
+pub fn Picture.old(mut p: Picture) { if !p.things.is_empty() { let last = p.things.len() - 1 ; p.things[last].old = true } }
 pub fn Picture.box(mut p: Picture, middle: Vec3, size: Vec3, color: Color) { p.add(Thing { shape: .Box, at: middle, size, color }) }
 pub fn Picture.ball(mut p: Picture, middle: Vec3, radius: f32, color: Color) {
     p.add(Thing { shape: .Ball, at: middle, size: vec3(radius * 2.0, radius * 2.0, radius * 2.0), color })
