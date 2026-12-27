@@ -2,8 +2,8 @@
 import { part, plate, turn, sweep, rock, slab, tau, save } from './parts.mjs';
 
 import {shale} from './shale.mjs';
-import {fairing} from './panels.mjs';
-const enamel=fairing();
+import {fairing,clamps} from './panels.mjs';
+const enamel=fairing(), casing=clamps();
 
 const china = [0xeee7db,.27,.25], scarlet = [0xf53617,.24,.31], navy = [0x2d3650,.38,.7];
 const alloy = [0xb3bbce,.26,1], dark = navy, honey = [0xe0ab70,.28,.81];
@@ -122,8 +122,24 @@ for (let k=0;k<4;k++) {
     radial(alloy,[[-.30,2.674],[-.237,2.92],[.237,2.92],[.30,2.674]],0,.57,t,.031);
   }
   radial(china,[[-.23,2.677],[-.16,2.99],[.16,2.99],[.23,2.677]],0,.62,a+tau/8,.031);
+  // Insulated power lines arc behind each jaw. The bronze straps stand proud of the shell.
+  for(const sign of [-1,1]) {
+    const path = [.09,.27,.39,.59,.78].map((t,i)=>{
+      const r=[2.92,2.95,2.89,2.81,2.78][i];
+      return [sign*r*Math.sin(t),r*Math.cos(t),[.11,.16,.17,.22,.21][i],.043,.043];
+    });
+    part(honey,sweep(path,6,1,[0,0,1]),[0,0,0],[0,0,a]);
+    for(const t of [.29,.55]) {
+      radial(navy,[[-.067,2.71],[.067,2.71],[.067,2.99],[-.067,2.99]],.13,.26,a+sign*t,0);
+      radial(honey,[[-.03,2.77],[.03,2.77],[.03,2.95],[-.03,2.95]],.27,.023,a+sign*t,0);
+    }
+    for(let i=0;i<3;i++) {
+      const t=a+sign*(.47+i*.059);
+      radial(honey,[[-.06,2.60],[.024,2.60],[.057,2.70],[-.029,2.70]],.325,.03,t,0);
+    }
+  }
 }
-save('space','lock');
+save('space','lock',null,casing);
 const luminous = [0xf8fcff,.22,.07,1];
 rim(luminous,[[2.455,-.24],[2.514,-.24],[2.514,.31],[2.455,.31]],64);
 for (let i=0;i<4;i++) {

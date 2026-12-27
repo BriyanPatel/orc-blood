@@ -101,3 +101,23 @@ function agePaint(n,paint,normal,surface) {
     }
   }
 }
+export function clamps() {
+  trim(512,512,1024,1024,1,steel);
+  for(let k=0;k<4;k++) {
+    const angle=tau*k/4, c=Math.cos(angle), s=Math.sin(angle);
+    const pos=(u,v)=>[512+u*c-v*s,512+v*c+u*s];
+    const pad=(u,v,w,h,z,mat)=>trim(...pos(u,v),w,h,z,mat,angle);
+    pad(0,421,152,146,3,porcelain);
+    pad(0,452,90,6,4,joint);
+    for(const sign of [-1,1]) {
+      pad(sign*46,417,8,121,4,steel);
+      pad(sign*31,421,13,38,4,black);
+      for(let j=0;j<5;j++) pad(sign*31,407+j*7,11,3,5,bronze);
+      for(let i=0;i<8;i++) screw(...pos(sign*40,375+i*11),3.7);
+    }
+    const a=angle+tau/8;
+    trim(512-397*Math.sin(a),512+397*Math.cos(a),57,54,4,pearl,a);
+    for(let i=-2;i<=2;i++) trim(512-(397+i*7)*Math.sin(a),512+(397+i*7)*Math.cos(a),30,4,5,joint,a);
+  }
+  return relief(1024,{3:(x,y)=>[512+141*x,512-141*y]},agePaint);
+}
