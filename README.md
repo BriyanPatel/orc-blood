@@ -9,11 +9,13 @@ You need Linux on x86-64, Node 22 or newer, and Git.
 
 ```sh
 git clone https://github.com/TheOrcDev/orc-blood && cd orc-blood
-npm install -g ./cli                 # makes the command `orc`; keep this folder
+npm install -g ./cli                 # makes the command `orc`; keep this folder. npm comes with Node
 orc doctor --install                 # fetches 470 MB into one folder of yours, and tries everything once
 cd .. && orc new my-game --from space
 orc open my-game                     # play it in your browser, Ctrl+C ends it
 ```
+
+If npm may not write there, leave its line out and write `node cli/orc.mjs` with this folder's path wherever it says `orc`.
 
 If something is missing, `orc doctor` says what, and the command that brings it. To play you need a browser with WebGPU, such as a current Chrome or Edge; without it the page says what to do.
 
@@ -45,7 +47,6 @@ Games have models, light and shadows, text and bars on the screen, walking and j
 - [kit/README.md](kit/README.md): what games are made of, with a whole small game as an example
 - [docs/AGENTS.template.md](docs/AGENTS.template.md): the rules that every new game brings along for its agent
 - [cli/README.md](cli/README.md): the command itself
-- [AGENTS.md](AGENTS.md): for work on the engine
 
 ## Licence
 Our code is under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. You can sell your game and keep it closed. Parts taken from others keep their own licence: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
