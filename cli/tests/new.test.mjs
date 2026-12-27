@@ -96,7 +96,7 @@ test('the real engine: every file that a new game\'s docs name is there', () => 
   const ours = path.join(import.meta.dirname, '../..'), r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'whole', '--from', 'space'], { cwd: at, encoding: 'utf8' }), game = path.join(at, 'whole');
   assert.equal(r.status, 0, r.stdout);
   assert.ok(fs.existsSync(path.join(ours, 'starters/space')));
-  const docs = fs.readdirSync(game, { recursive: true }).filter((f) => f.endsWith('.md') && !f.endsWith('NOTICES.md')), missing = [];
+  const docs = fs.readdirSync(game, { recursive: true }).filter((f) => f.endsWith('.md') && !f.endsWith('NOTICES.md') && f !== 'CREDITS.md'), missing = [];      // credits say where something comes from, and that lies elsewhere
   assert.ok(docs.length >= 5, String(docs));
   for (const d of docs) {
     const text = fs.readFileSync(path.join(game, d), 'utf8');
