@@ -4,7 +4,7 @@
 export const ABI = 1;
 export const STEPS = 60;      // steps in a second of game time
 export const MUST = ['orc_abi', 'orc_about', 'orc_new', 'orc_step', 'orc_draw', 'orc_commands', 'orc_clear', 'orc_numbers', 'orc_camera', 'orc_problem', 'orc_free'];
-export const MAY = ['orc_auto', 'orc_free_camera', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done'];
+export const MAY = ['orc_auto', 'orc_free_camera', 'orc_took', 'orc_words', 'orc_want', 'orc_file', 'orc_job', 'orc_run_job', 'orc_job_done'];
 const PAIRS = [['orc_want', 'orc_file'], ['orc_job', 'orc_run_job'], ['orc_run_job', 'orc_job_done'], ['orc_job_done', 'orc_job'], ['orc_file', 'orc_want']];
 const STATES = ['playing', 'won', 'lost', 'menu'];
 
@@ -211,6 +211,8 @@ export class Game {
       if (round > 1000) throw new GameError('the game hands out work without end', 'A finished job must not lead to the same job again.');
     }
   }
+  /** Milliseconds between two pictures, and of the card's work on one. Only for how the picture is made. */
+  took(between, work) { this.i.call('orc_took', this.h, between, work); }
   memory() { return this.i.e.memory.buffer.byteLength; }
   free() { this.i.call('orc_free', this.h); }
 }

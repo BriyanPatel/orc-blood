@@ -112,6 +112,20 @@ test('a change is built and the page begins anew; one that doesn\'t build is tol
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+const TOOK = '@export("orc_took")\npub fn c_took(h: u64, between: f32, work: f32) {\n    let g = std.hot.box_take<Game>(h)\n    if between > 0.0 && between <= 1000.0 && work >= 0.0 { g.told += 1 }\n    std.hot.box_put(h, move g)\n}\n@export("orc_words")';
+test('the page tells the game how long its pictures take, unless the address names a level', async () => {
+  const g = game(({ swap }) => { swap('game/web.blood', '@export("orc_words")', TOOK); swap('game/web.blood', 'place ${g.x}', 'told ${g.told}'); swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub told: u32 = 0\n'); }), browser = await launch(), o = await start(g);
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } }), told = async () => Number(/told (\d+)/.exec(await page.locator('#words').innerText().catch(() => ''))?.[1] ?? -1);
+    await page.goto(o.url);
+    assert.ok(await until(async () => await told() > 3), await page.locator('body').innerText());
+    assert.ok(await until(() => page.evaluate(() => window.orcTook.between > 0 && window.orcTook.work > 0)));
+    await page.goto(`${o.url}?level=low`);
+    assert.ok(await until(() => page.evaluate(() => window.orcTook?.between > 0)), 'it is measured all the same');
+    assert.equal(await told(), 0);
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
 test('without WebGPU the page says in plain words what to do', async () => {
   const g = game(), browser = await launch(), o = await start(g);
   try {

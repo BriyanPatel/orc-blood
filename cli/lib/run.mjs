@@ -24,7 +24,7 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
     const other = two.numbersText();
     if (text !== other) {
       const [a, b] = [readNumbers(text), Object.fromEntries(readNumbers(other))], [key, value] = a.find(([k, v]) => b[k] !== v) ?? ['numbers', '?'];
-      problems.push({ where: where(), what: `the game isn't the same every time: after ${one.steps} steps ${key} is ${value} in one run and ${b[key]} in the other`, fix: 'The second run is also drawn. So look whether orc_draw changes the game; if not, look for something that isn\'t made from the seed.' });
+      problems.push({ where: where(), what: `the game isn't the same every time: after ${one.steps} steps ${key} is ${value} in one run and ${b[key]} in the other`, fix: 'The second run is also drawn. So look whether orc_draw or orc_took changes the game; if not, look for something that isn\'t made from the seed.' });
       return false;
     }
     for (const why of [one.problem(), two.problem()]) if (why) { problems.push({ where: where(), what: `the game says after ${one.steps} steps: ${why}`, fix: 'That sentence comes from the game (orc_problem). Mend what it names.' }); return false; }
@@ -61,6 +61,8 @@ async function playHere(game, module, play, beat, { name, watch = [], every = ST
       one.step(input);
       two.step(input);
       if (n < STEPS || n % LOOKS === 0) two.draw(640, 360, 1);
+      // Now a slow computer and now a quick one: the picture may follow that, the game may not.
+      if (one.i.has('orc_took')) { const ms = n % 240 < 120 ? 60 : 4; two.took(ms, ms); }
     }
     // Once more at the very end, where the last step's picture would show.
     if (!problems.length) { two.draw(640, 360, 1); same(one.numbersText()); }
