@@ -135,8 +135,9 @@ fn World.draw(mut w: World, width: u32, height: u32) {
     for x in w.camera.matrix(width.to_f32() / height.to_f32()) { m.push_u32_le(x.to_bits()) }
     w.c.write_buffer(FRAME, 0, m.view_of())
     w.crew.clear(v3(eye.x, eye.y, eye.z))
-    for f in w.all { let _ = w.crew.put(w.strider, w.kind, f) }
-    w.crew.send(mut w.c)
+    let n: u32 = 0
+    for f in w.all { let _ = w.crew.put(w.strider, w.kind, f, n) ; n += 1 }
+    let _ = w.crew.send(mut w.c)
 
     let ahead = w.camera.ahead
     let day = sun.Day { to_sun: render.vec3(0.6, 0.75, 0.35), shade: 0.4, haze: 90.0 }
@@ -168,10 +169,10 @@ fn World.draw(mut w: World, width: u32, height: u32) {
 }
 
 priv const SKIN_IN: str = r#"
-struct Corner { @location(0) at: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) joints: vec4u, @location(4) weights: vec4f, @builtin(instance_index) instance: u32 }
+struct Corner { @location(0) at: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) joints: vec4u, @location(4) weights: vec4f, @location(5) figure: u32, @location(6) number: u32 }
 "#
 priv const SKIN_CAST: str = r#"
-@vertex fn vs(v: Corner) -> @builtin(position) vec4f { return shadow_place(posed(v.instance, v.at, v.normal, v.joints, v.weights).place); }
+@vertex fn vs(v: Corner) -> @builtin(position) vec4f { return shadow_place(posed(v.figure, v.at, v.normal, v.joints, v.weights).place); }
 "#
 priv const BOX_IN: str = r#"
 struct Corner { @location(0) at: vec3f, @location(1) normal: vec3f, @location(2) x: vec4f, @location(3) y: vec4f, @location(4) z: vec4f, @location(5) color: vec4f }
@@ -187,8 +188,8 @@ fn on_screen(c: vec3f) -> vec4f { let v = c / (1.0 + max(c.r, max(c.g, c.b)) * 0
 "#
 priv const SKIN_VS: str = r#"
 @vertex fn vs(v: Corner) -> Point {
-  let p = posed(v.instance, v.at, v.normal, v.joints, v.weights);
-  return Point(view * vec4f(p.place, 1.0), p.place, p.normal, vec4f(0.52, 0.30, 0.20, 0.0));
+  let p = posed(v.figure, v.at, v.normal, v.joints, v.weights);
+  return Point(view * vec4f(p.place, 1.0), p.place, p.normal, vec4f(array(vec3f(0.52, 0.30, 0.20), vec3f(0.24, 0.36, 0.42), vec3f(0.55, 0.47, 0.30))[v.number % 3u], 0.0));
 }
 "#
 priv const BOX_VS: str = r#"

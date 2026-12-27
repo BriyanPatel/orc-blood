@@ -30,15 +30,15 @@ let lantern = f.holds(fox, hand)                           // where a thing in i
 | A thing in a hand | `holds(body, joint)`: put it there as it would be at rest, upright and facing +z |
 | Steps that keep up with the ground | `set_speed(speed / the clip's own)` |
 
-**Drawing.** `Crew` keeps the meshes and all joints on the graphics card. Your pipelines, light and pictures stay yours; the head of `crew.blood` shows how it goes together:
+**Drawing.** `Crew` keeps the meshes and all joints on the graphics card. A hundred of a kind are as many draws as one, and cost 48 bytes for each joint in every picture. Your pipelines, light and pictures stay yours; the head of `crew.blood` shows how it goes together:
 
 ```blood
 let crew = figure.Crew.new(960, mut c)
 let foxes = crew.add(fox, mut c) ?? 0
 // each picture
 crew.clear(eye)
-for f in all { let _ = crew.put(foxes, fox, f) }
-crew.send(mut c)
+for f in all { let _ = crew.put(foxes, fox, f, 0) }
+let _ = crew.send(mut c)
 // in the sun's shadow pass and in your own: your pipeline, then
 c.use_group(GROUP, crew.group())
 crew.draw(mut c)
