@@ -14,6 +14,10 @@
 // So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
 // `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
+// The packed points of a JPEG or PNG, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
+// a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
+// is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, what stands
+// behind the end. A picture that isn't built as it has to be is read whole, and such a .glb is refused.
 // A grant is for a page of ours that has to say one of those words, and never for what goes into a repo. It stands in a private file of its own,
 // ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json (chmod 600, or it is refused), and nothing uses it that doesn't name it:
 //   { "NAME": { "folder": "/the/one/folder", "texts": { "index.html": { "Zorb Quest": 3, "https://zorb.example/": 1 } }, "names": ["pictures/zorb.webp"] } }
@@ -160,11 +164,98 @@ function lookText(where, bytes, allowed, places) {
   look(where, bytes.toString('utf8'), true, allowed, words, places);
   if (bytes.toString('utf8').includes('\ufffd')) look(where, bytes.toString('latin1'));
 }
+/** Where the packed points of a picture lie: [from, to] each. None when anything about it is odd. */
+function pointsOf(b) {
+  const out = [];
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2, frame = false; i + 2 <= b.length;) {
+      const m = b[i + 1];
+      if (b[i] !== 0xff) return [];
+      if (m === 0xff) { i += 1; continue; }
+      if (m === 0xd9) return out;
+      if (m < 0xc0 || (m >= 0xd0 && m <= 0xd8) || i + 4 > b.length) return [];
+      const next = i + 2 + b.readUInt16BE(i + 2);
+      if (next < i + 4 || next > b.length || (m === 0xda && !frame)) return [];
+      if (m <= 0xc2) frame = true;
+      i = next;
+      if (m !== 0xda) continue;
+      // To the next mark: FF 00 is a point's own byte, and FF D0 to FF D7 only count the pieces.
+      do { i = b.indexOf(0xff, i); if (i < 0 || i + 1 >= b.length) return []; if (b[i + 1] !== 0 && (b[i + 1] < 0xd0 || b[i + 1] > 0xd7)) break; i += 2; } while (true);
+      out.push([next, i]);
+    }
+    return [];
+  }
+  if (b.toString('latin1', 0, 8) !== '\x89PNG\r\n\x1a\n' || b.toString('latin1', 12, 16) !== 'IHDR') return [];
+  for (let i = 8; i + 12 <= b.length;) {
+    const next = i + 12 + b.readUInt32BE(i), what = b.toString('latin1', i + 4, i + 8);
+    if (next > b.length) return [];
+    if (what === 'IDAT') out.push([i + 8, next - 4]);
+    if (what === 'IEND') return out;
+    i = next;
+  }
+  return [];
+}
+/** What a .glb has in its second part: `pictures`, whole files, and `numbers`, the corners and triangles of its shapes: [from, to] each.
+ *  Null when the file isn't built as it has to be. */
+function modelOf(b) {
+  const NUMBER = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 }, MANY = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+  const need = (ok) => { if (!ok) throw new Error('odd'); }, whole = (...n) => need(n.every((x) => Number.isInteger(x) && x >= 0));
+  try {
+    const long = b.readUInt32LE(12), begin = 20 + long + 8, j = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(20, 20 + long)));
+    need(b.readUInt32LE(4) === 2 && b.readUInt32LE(8) === b.length && b.toString('latin1', 16, 20) === 'JSON');
+    const pictures = [], numbers = [], spans = [];
+    if (20 + long === b.length) return { pictures, numbers };
+    const size = b.readUInt32LE(20 + long);
+    need(b.toString('latin1', begin - 4, begin) === 'BIN\0' && begin + size <= b.length);
+    const viewOf = (n) => { const v = j.bufferViews[n], from = v.byteOffset ?? 0; whole(from, v.byteLength); need((v.buffer ?? 0) === 0 && from + v.byteLength <= size); return { ...v, from: begin + from, to: begin + from + v.byteLength }; };
+    for (const m of j.images ?? []) if (m.bufferView !== undefined) { const v = viewOf(m.bufferView); pictures.push([v.from, v.to]); }
+    const seen = new Set();
+    const take = (n, corners) => {
+      const a = j.accessors[n];
+      // What is packed or patched is read like everything else.
+      if (a.bufferView === undefined || a.sparse || j.bufferViews[a.bufferView].extensions) return;
+      const v = viewOf(a.bufferView), one = NUMBER[a.componentType] * MANY[a.type], step = v.byteStride ?? one, from = v.from + (a.byteOffset ?? 0), to = from + step * (a.count - 1) + one;
+      whole(a.byteOffset ?? 0, a.count, step); need(a.count > 0 && one > 0 && step >= one && to <= v.to);
+      if (corners !== undefined) {
+        need(a.type === 'SCALAR' && [5121, 5123, 5125].includes(a.componentType));
+        for (let i = from; i < to; i += step) need(b.readUIntLE(i, one) < corners);
+      } else if (a.componentType === 5126) for (let i = from; i < to; i += step) for (let k = 0; k < one; k += 4) need(Number.isFinite(b.readFloatLE(i + k)));
+      if (seen.has(n)) return;
+      seen.add(n);
+      spans.push([from, to]);
+      if (step === one) numbers.push([from, to]); else for (let i = from; i < to; i += step) numbers.push([i, i + one]);
+    };
+    for (const p of (j.meshes ?? []).flatMap((m) => m.primitives)) {
+      for (const n of [p.attributes, ...(p.targets ?? [])].flatMap((x) => Object.values(x))) take(n);
+      if (p.indices !== undefined) take(p.indices, j.accessors[p.attributes.POSITION].count);
+    }
+    need(!pictures.some(([a, z]) => spans.some(([from, to]) => from < z && a < to)));
+    return { pictures, numbers };
+  } catch { return null; }
+}
+// With so many letters before and behind the @ that chance doesn't write it.
+const PLAIN_MAIL = /[A-Za-z0-9._%+-]{4,64}@(?:[A-Za-z0-9-]{3,63}\.){1,8}[A-Za-z]{2,24}/g;
+function lookAtNoise(where, bytes) {
+  const ways = [bytes.toString('utf8'), bytes.toString('latin1')];
+  for (const from of [0, 1]) { const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1))); ways.push(half.toString('utf16le'), half.swap16().toString('utf16le')); }
+  for (const s of ways.map(same)) {
+    for (const [what, re, fine] of PATTERNS) for (const m of s.matchAll(what === MAIL ? PLAIN_MAIL : re)) if (!fine?.(m[0])) say(where, what, 'Take it out, or write a made-up one (example.com)');
+    for (const [n, re, short] of everywhere) if (!short && s.search(re) >= 0) word(where, n);
+  }
+}
 // `name`: what the file is called without the endings of what was unpacked already.
 function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, places = undefined) {
   if (isText) {
     lookText(where, bytes, allowed, places);
   } else {
+    const whole = bytes, model = whole.toString('latin1', 0, 4) === 'glTF' ? modelOf(whole) : { pictures: [], numbers: [] };
+    if (!model) say(where, 'a model that isn\'t built as a .glb has to be', 'Make it again');
+    const { pictures, numbers } = model ?? { pictures: [], numbers: [] };
+    // Each picture as a file of its own, so that packed words in it are opened, too.
+    for (const [from, to] of pictures) lookIn(where, whole.subarray(from, to), false, deep, [], '');
+    const noise = [...pointsOf(whole), ...numbers, ...pictures.flatMap(([a, z]) => pointsOf(whole.subarray(a, z)).map(([from, to]) => [a + from, a + to]))];
+    // The whole file and not each piece: a word may lie across two of them.
+    if (noise.length) { lookAtNoise(where, whole); bytes = Buffer.from(whole); for (const [from, to] of noise) bytes.fill(0, from, to); }
     const s = bytes.toString('utf8');
     lookAmong(where, s);
     // One byte a letter. Only the longer words: whatever has only English letters was found above, and here noise is full of letters.
@@ -195,6 +286,7 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, plac
     const zero = data.indexOf(0);
     if (kind === 'tEXt' || (kind === 'iTXt' && data[zero + 1] !== 1)) lookText(where, data);
     if (kind === 'zTXt') open('words in a picture', () => zlib.inflateSync(data.subarray(zero + 2), most), true);
+    if (kind === 'iCCP') open('a colour profile in a picture', () => zlib.inflateSync(data.subarray(zero + 2), most));
     if (kind === 'iTXt' && data[zero + 1] === 1) open('words in a picture', () => zlib.inflateSync(data.subarray(data.indexOf(0, data.indexOf(0, zero + 3) + 1) + 1), most), true);
     at += 12 + long;
   }
