@@ -234,8 +234,8 @@ struct Ease {
 priv const LOW: Ease = Ease { scale: 1.0, high: 100000.0, detail: 0.0, lamps: 4, looks: 4, corners: false }
 priv const MEDIUM: Ease = Ease { scale: 1.5, high: 1080.0, detail: 1.0, lamps: 12, looks: 8, corners: true }
 priv const HIGH: Ease = Ease { scale: 1.5, high: 100000.0, detail: 2.0, lamps: 16, looks: 12, corners: true }
-/// The steps of the pace, and what each costs the card beside the others, by the number of its pixels and what is done for
-/// each. The painter begins on the third.
+/// The steps of the pace, and what each costs the card beside the others. Measured on an Apple M4 in Slipstream: the light
+/// takes about 3 ms for each million pixels, and what is done for each pixel changes little. The painter begins on the third.
 priv const STEPS: [Ease; 7] = [
     Ease { scale: 1.0, high: 432.0, detail: 0.0, lamps: 3, looks: 3, corners: false },
     Ease { scale: 1.0, high: 540.0, detail: 0.0, lamps: 4, looks: 4, corners: false },
@@ -245,7 +245,7 @@ priv const STEPS: [Ease; 7] = [
     Ease { scale: 1.5, high: 1080.0, detail: 1.0, lamps: 12, looks: 8, corners: true },
     Ease { scale: 1.5, high: 1300.0, detail: 2.0, lamps: 16, looks: 12, corners: true },
 ]
-priv const COSTS: [f32; 7] = [1.0, 1.4, 2.6, 3.5, 4.8, 6.2, 9.0]
+priv const COSTS: [f32; 7] = [1.0, 1.5, 2.8, 3.9, 5.4, 7.1, 10.4]
 priv const FIRST_STEP: u32 = 2
 
 /// How long pictures take on this computer. Only on the medium level, and only the page calls it, so written plays and

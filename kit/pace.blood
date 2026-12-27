@@ -9,8 +9,9 @@ namespace kit
 priv const LATE_MS: f32 = 18.5
 /// What takes the card less than this isn't what makes a picture late.
 priv const LIGHT_MS: f32 = 8.0
-/// A richer step has to stay below this, so that there is room for a moment with more in it.
-priv const ROOM_MS: f32 = 9.5
+/// A richer step has to stay below this, so that there is room for a moment with more in it. What the page measures is
+/// about 3 ms more than the card really works.
+priv const ROOM_MS: f32 = 12.0
 /// Pictures that are judged together, and those that are passed over after a change: they pay for the change itself.
 priv const WINDOW: u64 = 40
 priv const SETTLE: u32 = 24
