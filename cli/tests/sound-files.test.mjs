@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { isWavOrMp3, judged, measure, measureAll, wav } from '../lib/sound.mjs';
+import { isWavOrMp3, judged, measure, measureAll, partOf, wav } from '../lib/sound.mjs';
 import { nameless } from '../lib/credits.mjs';
 import { readSounds } from '../web/game.js';
 import { RATE, Sounds, softened } from '../web/sound.js';
@@ -96,4 +96,28 @@ test('a buffer with nothing in it is no sound', async () => {
 test('what is inside a file is told by its first bytes', () => {
   assert.ok(isWavOrMp3(wav(tone(0.01)))); for (const b of ['ID3\x04', '\xff\xfb\x90', '\xff\xf3\x40']) assert.ok(isWavOrMp3(Buffer.from(b, 'latin1')));
   for (const b of ['\xff\xf1\x50', '\xff\xf9\x50', 'OggS\0', 'fLaC', '\0\0\0\x20ftypM4A', 'RIFF1234AVI ', '']) assert.ok(!isWavOrMp3(Buffer.from(b, 'latin1')), b);
+});
+test('a part of a file goes round, and its two numbers have to be some', () => {
+  const of = (more) => readSounds({ has: () => true, text: () => JSON.stringify([{ name: 'music', loops: true, file: 'music.mp3', ...more }]) });
+  assert.deepEqual([of({ from: 0.12, long: 2 })[0].from, of({ from: 0, long: 2 })[0].long, of({})[0].long], [0.12, 2, undefined]);
+  for (const more of [{ from: 0.12 }, { long: 2 }, { from: -1, long: 2 }, { from: 0, long: 0 }, { from: null, long: 2 }, { from: 0, long: 2, loops: false }, { from: 0, long: 2, file: undefined }]) assert.throws(() => of(more), /goes round/, JSON.stringify(more));
+});
+test('the page lets exactly that part go round, and other loops whole', async () => {
+  for (const [duration, want] of [[2.24, [true, 0.12, 2.12, [0, 0.12]]], [2.1, [true, undefined, undefined, [0, 0]]]]) {
+  const made = [], node = () => new Proxy({}, { get: (t, k) => t[k] ??= ['gain', 'frequency', 'pan', 'playbackRate', 'threshold', 'knee', 'ratio', 'attack', 'release'].includes(k) ? { setTargetAtTime() {} } : () => {} });
+  class Context { state = 'running'; currentTime = 1; createGain = node; createDynamicsCompressor = node; createBiquadFilter = node; createStereoPanner = node; createBufferSource() { const n = { playbackRate: { setTargetAtTime() {} }, connect: (x) => x, start(...a) { this.began = a; } }; made.push(n); return n; } }
+  const s = new Sounds([{ name: 'music', loops: true, file: 'm.mp3', from: 0.12, long: 2 }, { name: 'rain', loops: true, file: 'r.wav' }], async () => ({ buffer: { length: 9, duration } }), { Context, store: null, page: null, user: null });
+  s.begins(new Set()); await new Promise((d) => setTimeout(d)); s.wake();
+  s.hear('hold music 0.2 1\nhold rain 1 1\n', 1, () => null);
+  assert.deepEqual(made.map((n) => [n.loop, n.loopStart, n.loopEnd, n.began]), [want, [true, undefined, undefined, [0, 0]]]);
+  }
+});
+test('only the part is measured; a file that ends too soon and one that goes on otherwise are told', () => {
+  // 300 Hz, two seconds round, with a tenth more on both sides and a silence before it, as an .mp3 gets one
+  const whole = (late) => Float32Array.from({ length: Math.round(RATE * 2.24) }, (_, i) => (i < late ? 0 : Math.sin(2 * Math.PI * 300 * (i - late) / RATE) * 0.5));
+  for (const late of [0, 1105, 2257]) { const p = partOf([whole(late), whole(late)], { from: 0.12, long: 2 }); assert.deepEqual(p.hints, []); assert.equal(p.channels[1].length, RATE * 2); const { m } = measureAll(p.channels, true); assert.ok(m.seam <= m.step * 1.5 + 0.002, `${late}: ${m.seam}`); }
+  assert.match(partOf([whole(0)], { from: 0.12, long: 2.2 }).wrong.what, /begins at 0\.12 s and is 2\.2 s long, and the file ends at 2\.24 s/);
+  assert.match(partOf([whole(0)], { from: 0.02, long: 2 }).hints[0].what, /more before the part/); assert.match(partOf([whole(0)], { from: 0.22, long: 2 }).hints[0].what, /more behind the part/);
+  assert.match(partOf([whole(0)], { from: 0.12, long: 2.0016 }).hints[0].what, /before it isn't what it ends with, and what lies behind it isn't/);
+  const { m } = measureAll([whole(0)], true); assert.ok(judged('a', m, true, 'a.mp3').hints.some((h) => /gap/.test(h.what))); assert.ok(!judged('a', m, true, 'a.mp3', true).hints.some((h) => /gap/.test(h.what)));
 });

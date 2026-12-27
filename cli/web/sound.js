@@ -113,6 +113,10 @@ export class Sounds {
     if (!buffer) return null;
     const { ctx } = this, source = ctx.createBufferSource(), gain = ctx.createGain(), dull = ctx.createBiquadFilter(), side = ctx.createStereoPanner?.();
     Object.assign(source, { buffer, loop });
+    // Only a part of a file goes round: around it lies more of the same, so it fits wherever unpacking has moved it. If the file ends before the part
+    // does, all of it goes round.
+    const part = loop && this.list.find((s) => s.name === name && s.from + s.long <= buffer.duration);
+    if (part) Object.assign(source, { loopStart: part.from, loopEnd: part.from + part.long });
     dull.type = 'lowpass';
     gain.gain.value = 0;
     source.connect(dull); dull.connect(gain);
@@ -120,7 +124,7 @@ export class Sounds {
     const v = { source, gain, dull, side, one };
     this.set(v, one, true);
     source.onended = () => { this.voices.delete(v); this.safe(() => (side ?? gain).disconnect()); };
-    source.start();
+    source.start(0, part ? part.from : 0);
     return v;
   }
   from(one) { return one.at && this.camera ? placed(this.camera, one.at, one.reach) : { loud: 1, side: 0, open: 20000 }; }

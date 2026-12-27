@@ -44,8 +44,10 @@ pub enum Made {
     Tone(Tone)
     /// A file below `assets/`, and whether it is a loop.
     File(str, bool)
+    /// A loop from a file of which only a part goes round: from this second on, and so many long.
+    Part(str, f32, f32)
 }
-pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops } }
+pub fn Made.goes_on(m: Made) -> bool { match m { .Tone(t) => t.like.goes_on(), .File(_, loops) => loops, .Part(_, _, _) => true } }
 
 pub struct About { priv name: str, priv mouse: Mouse, priv actions: Vec<(str, Vec<str>)>, priv models: Vec<str>, priv sounds: Vec<(str, Made)>, priv tones: Vec<(Like, Tone)> }
 
@@ -63,6 +65,10 @@ pub fn About.sound(move a: About, name: str, tone: Tone) -> About { a.sounds.pus
 pub fn About.sound_file(move a: About, name: str, file: str) -> About { a.sounds.push((name.clone(), Made.File(file.clone(), false))) ; a }
 /// The same for a loop, which is held. Take a .wav: many an .mp3 begins with a short silence.
 pub fn About.loop_file(move a: About, name: str, file: str) -> About { a.sounds.push((name.clone(), Made.File(file.clone(), true))) ; a }
+/// A long loop, such as music, from an .mp3: `.loop_part("music", "music.mp3", 0.12, 55.38)`. Only a part of the file goes round,
+/// `from` this second on and so many seconds `long`. Before and behind it the file has a little more of the same, a tenth of a
+/// second, so there is no gap where it begins again, however much silence a browser puts before an .mp3.
+pub fn About.loop_part(move a: About, name: str, file: str, from: f32, long: f32) -> About { a.sounds.push((name.clone(), Made.Part(file.clone(), from, long))) ; a }
 /// One of the kit's own, made differently: `.retune(.Hit, kit.Tone { like: .Hit, body: 0.9 })`.
 pub fn About.retune(move a: About, what: Like, tone: Tone) -> About { a.tones.push((what, tone)) ; a }
 /// All that can be asked for: the kit's own, then the game's.

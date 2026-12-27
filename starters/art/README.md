@@ -1,6 +1,11 @@
-# Remaking the models
+# Remaking the models and the music
 
-The games use the finished files in their own `assets/` folders. Only the modeller needs what is described here.
+The games use the finished files in their own `assets/` folders. Only whoever changes them needs what is described here.
+
+## Music
+Node and ffmpeg: `node starters/art/music.mjs`, or with `slipstream` or `sun-court` behind it. Notes, instruments and the
+room around them are numbers in that one file. If a piece gets longer or shorter, `.loop_part` in the game's `about` needs
+the new length, which the script prints.
 
 ## Sun Court
 Needs nothing but Node: `node starters/art/courier.mjs` and `node starters/art/court.mjs`, or with names behind it

@@ -113,3 +113,12 @@ test "files count with the game's other sounds, and a loop has to be held" {
     s.play(.Own(2), How {})
     assert s.lines() == "play gate 1 1\nhold rain 1 1\nwrong rain play\n"
 }
+test "a part of a file goes round as a loop" {
+    let a = about("t").loop_part("music", "music.mp3", 0.12, 55.38)
+    let all = a.all_sounds()
+    assert all[all.len() - 1].0 == "music" && all[all.len() - 1].1.goes_on() && a.odd_sounds().is_empty()
+    let s = Sound.new(a)
+    s.hold(.Own(0), How { loud: 0.2 })
+    s.play(.Own(0), How {})
+    assert s.lines() == "hold music 0.2 1\nwrong music play\n"
+}

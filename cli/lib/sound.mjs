@@ -16,7 +16,7 @@ export const help = `orc sound [NAME...] [--json]
   low (below 250 Hz), middle and high (above 2000 Hz), how much a laptop's small speakers carry well (150 to 1500 Hz),
   and its strongest tones. It finds what is clipped, silent, ticks at
   an end, or beeps, and loops whose end doesn't fit their beginning.
-  Files of the game's own (.sound_file, .loop_file in its about) are read by the browser and measured like the others, and
+  Files of the game's own (.sound_file, .loop_file, .loop_part in its about) are read by the browser and measured like the others, and
   CREDITS.md has to say whose each is before orc publish takes the game: - assets/rain.wav: WHO MADE IT, LICENCE
   With names it also writes, for each, .orc/sound/NAME.png (above the wave, below the tones over time, 20 Hz at the bottom
   and 20,000 Hz at the top, brighter is louder) and .orc/sound/NAME.wav to listen to.
@@ -83,7 +83,7 @@ export function measure(x, loops = false) {
 
 const OTHER = 'Play it with another pitch in `kit.How`, or take another file.';
 /** { problems, hints } of one sound. Of a file less is a fault: whoever has a finished recording can't always mend it. */
-export function judged(name, m, loops, file = null) {
+export function judged(name, m, loops, file = null, part = false) {
   const problems = [], hints = [], wrong = (what, fix) => problems.push({ where: name, what, fix }), look = (what, fix) => hints.push({ where: name, what, fix });
   if (m.odd) wrong(`${m.odd} of its samples are infinite or no number`, 'Something is divided by 0 where it is made.');
   else if (!m.samples || m.peak < 0.01) wrong('nothing is to be heard of it', file ? 'The file is empty or almost silent. Take another one.' : 'Give it a `like` that makes a sound, and look at its numbers.');
@@ -95,7 +95,7 @@ export function judged(name, m, loops, file = null) {
     if (m.offset > 0.02) (file ? look : wrong)(`it lies ${m.offset} beside the middle, and that is a knock when it begins and ends`, `Take what is below 20 Hz out of it.${file ? ' With ffmpeg: -af highpass=f=20' : ''}`);
     if (m.one > 92 && m.tones[0] > 250) look(`${m.one} % of it is one tone of ${m.tones[0]} Hz: that is a beep`, file ? OTHER : 'Give it more body and more rough, or build it on another `like`.');
     if (m.carried < 25 && m.low > 50) look(`only ${m.carried} % of it lies between 150 and 1500 Hz and ${m.low} % below 250 Hz: the small speakers of a laptop hardly play it`, file ? 'Play it with a higher pitch in `kit.How`, or take one with more in the middle.' : 'More rough or bright, less body, or a higher pitch.');
-    if (file && loops && /\.mp3$/i.test(file)) look('a loop from an .mp3 may have a gap where it begins again, and not in every browser', 'Take a .wav for loops.');
+    if (file && loops && !part && /\.mp3$/i.test(file)) look('a loop from an .mp3 may have a gap where it begins again, and not in every browser', 'Take a .wav for loops, or for a long one .loop_part: see "Sound" in the kit\'s README.md.');
     if (m.seconds > 120) look(`it is ${Math.round(m.seconds / 60)} minutes long, and takes ${Math.round(m.samples * 4 * (m.channels ?? 1) / 1e6)} MB of the player's memory`, 'Make it shorter, if it can be.');
     if (m.high > 85) look(`${m.high} % of it lies above 2000 Hz: that is thin and sharp`, file ? OTHER : 'More body, less bright.');
   }
@@ -137,6 +137,22 @@ export function measureAll(channels, loops) {
   return { x: channels[all.indexOf(loudest)], m: { ...loudest, ...Object.fromEntries(['peak', 'clipped', 'odd', 'offset', 'begins', 'ends'].map((k) => [k, most(k)])), ...(loops && { seam: seam.seam, step: seam.step }), channels: channels.length } };
 }
 
+/** So much more of the same a file needs on both sides of the part that goes round, in seconds: some browsers move an .mp3 by up to 0.05. */
+const SPARE = 0.1;
+/** The part of a file that goes round: { channels, hints } or { wrong }. */
+export function partOf(channels, { from, long }) {
+  const at = Math.round(from * RATE), n = Math.round(long * RATE), spare = Math.round(SPARE * RATE), has = channels[0].length, hints = [], s = (v) => round(v, 3);
+  if (at + n > has) return { wrong: { what: `its part begins at ${s(from)} s and is ${s(long)} s long, and the file ends at ${s(has / RATE)} s`, fix: 'Look at the two numbers in .loop_part. While they don\'t fit, the page lets the whole file go round.' } };
+  // 2 ms less are no fault: an encoder counts in blocks
+  const short = [at < spare - 96 && 'before', has - at - n < spare - 96 && 'behind'].filter(Boolean);
+  if (short.length) hints.push({ what: `it has less than ${SPARE} s more ${short.join(' and ')} the part that goes round, and some browsers move an .mp3 by half of that`, fix: 'Put what the part ends with before it, and what it begins with behind it, a tenth of a second each.' });
+  // By the loudness of the difference, for the packing changes a little everywhere. Two pieces that have nothing in common give 1.
+  const differs = (a, b, m) => { let off = 0, all = 0; for (const x of channels) for (let i = 0; i < m; i++) { off += (x[a + i] - x[b + i]) ** 2; all += x[a + i] ** 2 + x[b + i] ** 2; } return all > 1e-9 && off / all > 0.5; };
+  const before = Math.min(spare, at), behind = Math.min(spare, has - at - n), other = [differs(at - before, at + n - before, before) && 'before it isn\'t what it ends with', differs(at, at + n, behind) && 'behind it isn\'t what it begins with'].filter(Boolean);
+  if (other.length) hints.push({ what: `what lies ${other.join(', and what lies ')}, so one may hear where the part begins again`, fix: `Look at its two numbers: from ${s(from)} s on, ${s(long)} s long.` });
+  return { channels: channels.map((x) => x.subarray(at, at + n)), hints };
+}
+
 /** All of a game's sounds, made or read, and measured: { list, problems, hints, unchecked }, and `each(sound, samples, measured)` on the way. */
 export async function heardOf(game, module, only = [], each = () => {}) {
   let instance = new Instance(module);
@@ -159,11 +175,14 @@ export async function heardOf(game, module, only = [], each = () => {}) {
     if (s.file) {
       if (one?.wrong && !wrong.has(s.file)) { wrong.add(s.file); problems.push({ where: `assets/${s.file}`, ...one.wrong }); }
       if (!one?.channels) continue;
-      ({ x, m } = measureAll(one.channels, s.loops));
+      const part = s.long ? partOf(one.channels, s) : one;
+      if (part.wrong) { problems.push({ where: s.name, ...part.wrong }); continue; }
+      for (const h of part.hints ?? []) hints.push({ where: s.name, ...h });
+      ({ x, m } = measureAll(part.channels, s.loops));
     // After a trap nothing works in that instance any more, and the other sounds are still to be judged.
     } else try { x = makeSound(instance, list.indexOf(s)); } catch (e) { if (!isGameError(e)) throw e; problems.push({ where: s.name, what: e.message, fix: e.fix }); instance = new Instance(module); continue; }
     m ??= measure(x, s.loops);
-    const j = judged(s.name, m, s.loops, s.file);
+    const j = judged(s.name, m, s.loops, s.file, Boolean(s.long));
     problems.push(...j.problems);
     hints.push(...j.hints);
     each(s, x, m);
