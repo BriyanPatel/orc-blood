@@ -152,7 +152,7 @@ pub fn Picture.held(mut p: Picture, by: Actor, joint: str, thing: Thing) { p.hel
 /// The same for a lantern or a bucket: it stays upright below the hand, however the arm swings, and turns only as the figure does. `p.held` is for a sword or a hat.
 pub fn Picture.hangs(mut p: Picture, by: Actor, joint: str, thing: Thing) { p.held.push(Held { by: by.clone(), joint: joint.clone(), thing, hangs: true }) }
 /// The light of a lantern in a hand, which only the picture knows the place of: `p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0),
-/// color: kit.rgb(0xFFB040), reach: 6.0, bright: 1.0 })`. Its `at` is as in `p.hangs`, so the same as the lantern's own.
+/// color: kit.rgb(0xFFB040), reach: 6.0, bright: 1.0 })`. Its `at` is by the axes of `p.hangs`: 0.2 m further out from the body than the lantern, or the outer side of the arm stays dark.
 pub fn Picture.lamp_on(mut p: Picture, by: Actor, joint: str, lamp: Lamp) { p.borne.push(Borne { by: by.clone(), joint: joint.clone(), lamp }) }
 /// What the last thing is made of: `p.solid(wall, kit.rgb(0x9A8F80)) ; p.of(.Stone)`. Metal is shiny too.
 pub fn Picture.of(mut p: Picture, stuff: Stuff) {
