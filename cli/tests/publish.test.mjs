@@ -5,13 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
+import { folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
 import { game, says } from './kit.mjs';
 
 const files = (g) => fs.readdirSync(g.file('publish'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(g.file('publish'), path.join(e.parentPath, e.name))).sort();
 
 test('a game without a fault: the folder, its licences, and what others put there stays', async () => {
-  const g = game(({ write, swap }) => { swap('game/game.blood', '"Test square"', '"Test <square> & more"'); write('CREDITS.md', 'Made by <nobody> & friends.'); write('assets/extra.txt', 'x'); });
+  const g = game(({ write, swap }) => { swap('game/game.blood', '"Test square"', '"Test <square> & more"'); write('CREDITS.md', 'Made by <nobody> & friends, me@example.com.'); write('assets/extra.txt', 'x'); });
   try {
     fs.mkdirSync(g.file('elsewhere/deep'), { recursive: true });
     fs.writeFileSync(g.file('elsewhere/deep/secret.txt'), 'secret');
@@ -24,6 +25,9 @@ test('a game without a fault: the folder, its licences, and what others put ther
     assert.match(page, /<title>Test &lt;square&gt; &amp; more<\/title>/);
     assert.match(page, /rel="license" href="licences\.html"/);
     for (const what of [/Made by &lt;nobody&gt; &amp; friends/, /The engine, ORC BLOOD/, /Apache License/, /Blood 0\.0\.23/, /Unicode/]) assert.match(licences, what);
+    assert.deepEqual(licences.match(/[\w.+-]+@[\w.-]+/g), ['me@example.com.'], 'only what the maker wrote stands there openly');
+    const shown = licences.replaceAll('&#64;', '@').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+    assert.ok(shown.includes(fs.readFileSync(path.join(folderOf('blood'), 'THIRD-PARTY-NOTICES.md'), 'utf8').trim()), 'the notices are word for word');
     assert.ok(json.unchecked.some((u) => /your web host/.test(u)));
     assert.ok(json.firstVisit.files.includes('game.wasm') && !json.firstVisit.files.includes('licences.html'));
 

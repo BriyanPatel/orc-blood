@@ -23,7 +23,9 @@ export const help = `orc publish [--out FOLDER] [--json]
 const html = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const MB = (n) => `${(n / 1e6).toFixed(n < 1e6 ? 2 : 1)} MB`;
 
-/** The page of licences. `parts`: [title, text]. */
+/** The page of licences. `parts`: [title, text, known]. The notices stay word for word. In the `known` ones, which come with
+ *  the engine and with Blood, an address is written so that a browser shows it and a program that collects them doesn't see
+ *  it. In what the game's maker wrote it stays open, so that whoever looks for private things finds it. */
 const licences = (name, parts) => `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -35,7 +37,7 @@ const licences = (name, parts) => `<!doctype html>
 <nav><ul>
 ${parts.map(([title], i) => `<li><a href="#part${i}">${html(title)}</a></li>`).join('\n')}
 </ul></nav>
-${parts.map(([title, text], i) => `<h2 id="part${i}">${html(title)}</h2>\n<pre>${html(text.trim())}</pre>`).join('\n')}
+${parts.map(([title, text, known], i) => `<h2 id="part${i}">${html(title)}</h2>\n<pre>${known ? html(text.trim()).replaceAll('@', '&#64;') : html(text.trim())}</pre>`).join('\n')}
 </html>
 `;
 
@@ -57,7 +59,7 @@ function writeFolder(game, to, bytes, about) {
   if (credits) parts.push([`${about.name}: who made it`, credits]);
   else hints.push({ where: 'CREDITS.md', what: `nobody says who made the game${assets.length ? ` and its ${assets.length} files in assets/` : ''}`, fix: 'Write it into CREDITS.md in the game\'s folder, with the licence of everything that is by others. It comes first on the page of licences.' });
   const own = [['The engine, ORC BLOOD: MIT or Apache 2.0, as you like. MIT', engine('LICENSE-MIT')], ['The engine: Apache 2.0', engine('LICENSE-APACHE')], ['What the engine has from others', engine('THIRD-PARTY-NOTICES.md')], [`Blood ${BLOOD}, the language, whose library is in the game: MIT`, blood('LICENSE')], ['What Blood has from others', blood('THIRD-PARTY-NOTICES.md')], ['Unicode\'s tables, in Blood\'s library', blood('UNICODE-LICENSE.txt')]];
-  for (const [title, text] of own) { if (!text) throw stopped(`the licence for "${title}" is not to be found`, 'Bring engine/ back from Git, or run: orc doctor --install --again'); parts.push([title, text]); }
+  for (const [title, text] of own) { if (!text) throw stopped(`the licence for "${title}" is not to be found`, 'Bring engine/ back from Git, or run: orc doctor --install --again'); parts.push([title, text, true]); }
   // Packages that Blood fetched. Its own are in its repository and under its licence, above.
   const others = [...(read(path.join(game, 'package.lock')) ?? '').matchAll(/name: "([^"]+)"\s+url: "([^"]+)"/g)].filter((m) => m[2] !== 'https://github.com/anomalyco/blood.git');
   if (others.length) hints.push({ where: 'package.lock', what: `packages of others are in the game: ${others.map((m) => `${m[1]} (${m[2]})`).join(', ')}`, fix: 'Look their licences up and put them into CREDITS.md.' });
