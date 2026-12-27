@@ -131,6 +131,9 @@ pub struct Picture {
     pub exposure: f32 = 1.0
     /// How far bright things spill over what is around them. 0 not at all.
     pub bloom: f32 = 1.0
+    /// Darker darks and fuller colours, as in a film: 0 none of it, 1 all. Shade gets darker and bluer with it, dark skin and dark
+    /// wood nearly black: so raise `shade` by about 0.1 and take a less blue `sky`.
+    pub vivid: f32 = 0.0
     /// Seconds of the game. The picture's own movements, such as sparks and clouds, go by it.
     pub time: f32 = 0.0
     /// So far one sees before everything has faded into the horizon, metres. Half as far, half the colour is left.

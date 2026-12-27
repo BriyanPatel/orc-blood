@@ -715,7 +715,7 @@ fn sprite_bytes(mut b: std.bytes.Bytes, s: kit.Sprite, eye: kit.Vec3) -> bool {
 fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: u32, lamps: [f32], aspect: f32, wide: f32, high: f32) -> bool {
     let c = p.camera
     // what follows would hide some of these
-    if !(p.mist.is_finite() && p.mist_level.is_finite() && p.mist_high.is_finite()) { return false }
+    if !(p.vivid.is_finite() && p.mist.is_finite() && p.mist_level.is_finite() && p.mist_high.is_finite()) { return false }
     if !(c.at.is_finite() && c.lens.is_finite() && p.sun.is_finite() && p.haze.is_finite() && p.bloom.is_finite() && p.stars.is_finite() && p.time.is_finite()) { return false }
     let edge = (c.lens * 0.5).tan()
     let (r, u) = (c.right().times(edge * aspect), c.up.times(edge))
@@ -729,7 +729,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: u32, 
     // each size of the glow adds its own; together they count the same on every level
     let glow = 0.30 * p.bloom.clamp(0.0, 4.0) / glows.to_f32().max(1.0)
     put(mut b, c.matrix(aspect)) && put(mut b, [
-        r.x, r.y, r.z, detail, u.x, u.y, u.z, 0.0, c.ahead.x, c.ahead.y, c.ahead.z, p.mist.clamp(0.0, 10.0) * 0.1,
+        r.x, r.y, r.z, detail, u.x, u.y, u.z, p.vivid.clamp(0.0, 1.0), c.ahead.x, c.ahead.y, c.ahead.z, p.mist.clamp(0.0, 10.0) * 0.1,
         sun.x, sun.y, sun.z, p.mist_level - c.at.y, tint.x, tint.y, tint.z, 1.0 / p.mist_high.clamp(0.05, 1000.0), sky.x, sky.y, sky.z, 0.0, horizon.x, horizon.y, horizon.z, 0.0,
         stars, haze, p.shade.clamp(0.0, 1.0), p.time,
         p.exposure.clamp(0.0, 100.0), glow, p.clouds.clamp(0.0, 1.0) * (1.0 - stars), p.nebula.clamp(0.0, 1.0),
