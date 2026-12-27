@@ -92,7 +92,7 @@ struct Painter {
     /// The meshes of each model, once its file has come: one for all that has no pictures, and one for each material with some.
     models: Vec<Vec<u32>>
     /// What each model shines by itself.
-    shines: Vec<Option<Shine>>
+    shines: Vec<Vec<Shine>>
     /// For each mesh the materials' pictures, by their place in `sets`.
     sets_of: Vec<Option<u64>>
     /// And whether one looks through it.
@@ -265,8 +265,8 @@ priv fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
 /// The model with this number has come. Its pictures become jobs; until they are done it shows its plain colours.
 fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
     let level = p.level
-    while p.models.len() <= n { p.models.push([]) ; p.shines.push(.None) }
-    p.shines[n] = shine_of(m)
+    while p.models.len() <= n { p.models.push([]) ; p.shines.push([]) }
+    p.shines[n] = shines_of(m)
     // a picture that several materials show is decoded once
     let tickets: Vec<Option<u64>> = [Option<u64>.None for _ in m.images]
     for piece in pieces(m) {
@@ -570,10 +570,10 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, level: u32, glows: u32, l
 priv struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32 }
 /// The lamps that count most for what the camera sees, eight numbers each: place and reach, light and size. What glows is a
 /// lamp too, whether the game says so or not.
-fn nearest_lamps(p: kit.Picture, shines: [Option<Shine>], most: u64) -> Vec<f32> {
+fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> {
     let all: Vec<Light> = []
     for l in p.lamps { if l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0 }) } }
-    for t in p.things { if glowing(t, shines) is .Some(l) { all.push(l) } }
+    for t in p.things { glowing(t, shines, mut all) }
     let weighed: Vec<(f32, u64)> = []
     for i in 0..all.len() {
         let l = all[i]
@@ -592,26 +592,24 @@ fn nearest_lamps(p: kit.Picture, shines: [Option<Shine>], most: u64) -> Vec<f32>
     }
     out
 }
-/// The light that a glowing thing throws on what is near it. None if it is too weak to be seen.
-priv fn glowing(t: kit.Thing, shines: [Option<Shine>]) -> Option<Light> {
-    let (at, light, size) = match t.shape {
-        .Model(n) => {
-            if n.to_u64() >= shines.len() { return .None }
-            let .Some(s) = shines[n.to_u64()] else { return .None }
-            let big = (t.size.x.abs() + t.size.y.abs() + t.size.z.abs()) / 3.0
-            (t.at.plus(t.turn.apply(s.at.stretched(t.size))), s.light.stretched(t.color.light()).times((1.0 + t.glow).max(0.0) * big * big), s.size * big)
-        }
-        _ => {
-            if t.glow <= 0.0 { return .None }
-            // seen from any side it is about a quarter of its surface
-            let area = (t.size.x * t.size.y).abs() + (t.size.y * t.size.z).abs() + (t.size.z * t.size.x).abs()
-            (t.at, t.color.light().times(t.glow * area * 0.5), t.size.length() * 0.3)
-        }
+/// Adds the lights that a glowing thing throws on what is near it.
+priv fn glowing(t: kit.Thing, shines: [Vec<Shine>], mut all: Vec<Light>) {
+    if t.shape is .Model(n) {
+        if n.to_u64() >= shines.len() { return }
+        let big = (t.size.x.abs() + t.size.y.abs() + t.size.z.abs()) / 3.0
+        let gain = t.color.light().times((1.0 + t.glow).max(0.0) * big * big)
+        for s in shines[n.to_u64()] { shine(t.at.plus(t.turn.apply(s.at.stretched(t.size))), s.light.stretched(gain), s.size * big, mut all) }
+        return
     }
+    if t.glow <= 0.0 { return }
+    // seen from any side it is about a quarter of its surface
+    let area = (t.size.x * t.size.y).abs() + (t.size.y * t.size.z).abs() + (t.size.z * t.size.x).abs()
+    shine(t.at, t.color.light().times(t.glow * area * 0.5), t.size.length() * 0.3, mut all)
+}
+/// One light, unless it is too weak to be seen. It reaches as far as it adds a tenth of white.
+priv fn shine(at: kit.Vec3, light: kit.Vec3, size: f32, mut all: Vec<Light>) {
     let strong = light.x.max(light.y).max(light.z)
-    if !(strong > 0.02) || !strong.is_finite() { return .None }
-    // as far as it adds a thirtieth of white
-    .Some(Light { at, reach: ((strong / 0.1).sqrt() + size).clamp(0.5, 60.0), light, size })
+    if strong > 0.02 && strong.is_finite() { all.push(Light { at, reach: ((strong / 0.1).sqrt() + size).clamp(0.5, 60.0), light, size }) }
 }
 /// What brightness 1 is: a white wall one metre away is twice as bright as in the sun.
 priv const LAMP_LIGHT: f32 = 7.0

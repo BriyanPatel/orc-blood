@@ -51,15 +51,39 @@ fn with_clouds(sky: vec3f, way: vec3f, much: f32) -> vec3f {
   return mix(sky, light, thick * 0.92 * smoothstep(0.015, 0.22, way.y));
 }
 
+// Thin bright threads where two billows meet, 0 to 1.
+fn threads(at: vec3f, layers: i32) -> f32 {
+  var p = at;
+  var sum = 0.0;
+  var size = 0.5;
+  var before = 1.0;
+  for (var i = 0; i < layers; i++) {
+    let ridge = 1.0 - abs(cloudy(p) * 2.0 - 1.0);
+    // small threads only on the big ones
+    let here = ridge * ridge * before;
+    sum += here * size;
+    before = clamp(here * 1.6, 0.0, 1.0);
+    size *= 0.55;
+    p = vec3f(p.x * 1.6 + p.z * 1.2, p.y * 2.03, p.z * 1.6 - p.x * 1.2) + 7.1;
+  }
+  return sum;
+}
+
 fn with_nebula(sky: vec3f, way: vec3f, much: f32) -> vec3f {
-  let bend = vec3f(billows(way * 1.7 + 3.0, 3), billows(way * 1.7 + 11.0, 3), billows(way * 1.7 + 23.0, 3)) - 0.5;
-  let gas = billows(way * 2.2 + bend * 2.6, 6);
-  let veil = billows(way * 3.4 - bend * 3.0 + 31.0, 5);
-  let bright = pow(smoothstep(0.40, 0.86, gas), 1.6);
+  // bent only a little: more of it smears everything into streaks
+  let bend = vec3f(billows(way * 1.9 + 3.0, 3), billows(way * 1.9 + 11.0, 3), billows(way * 1.9 + 23.0, 3)) - 0.5;
+  let at = way * 2.1 + bend * 0.9;
+  let gas = billows(at, 7);
+  let veil = billows(way * 3.1 - bend * 0.8 + 31.0, 6);
+  let cloud = pow(smoothstep(0.42, 0.80, gas), 1.5);
+  let thread = threads(at * 1.5 + 13.0, 6) * smoothstep(0.36, 0.66, gas);
   // a second colour next to the first, and dust before both
-  let near_by = mix(frame.nebula.rgb, frame.nebula.bgr * vec3f(0.55, 0.8, 1.25), smoothstep(0.35, 0.7, veil));
-  let dust = 1.0 - 0.75 * smoothstep(0.5, 0.72, veil);
-  return sky * (1.0 - 0.3 * much * smoothstep(0.55, 0.75, veil)) + near_by * bright * dust * much * 1.7 + vec3f(1.0, 0.9, 0.8) * pow(bright, 5.0) * much * 0.5;
+  let other = frame.nebula.bgr * vec3f(0.55, 0.8, 1.25);
+  let tint = mix(frame.nebula.rgb, other, smoothstep(0.38, 0.64, veil));
+  let dust = 1.0 - 0.85 * smoothstep(0.50, 0.68, veil);
+  let hot = mix(tint, vec3f(1.0, 0.9, 0.82), 0.55);
+  return sky * (1.0 - 0.4 * much * smoothstep(0.52, 0.7, veil))
+    + (tint * cloud * 1.15 + hot * thread * thread * 1.5 + hot * pow(cloud, 5.0) * 0.8) * dust * much;
 }
 
 // What one sees that way when nothing is before it. Stars are finer than a mirror shows.
@@ -75,7 +99,7 @@ fn heavens(way: vec3f, with_stars: bool) -> vec3f {
         let off = length(fract(grid) - 0.5 - (vec3f(chance(cell, 3u), chance(cell, 4u), chance(cell, 5u)) - 0.5) * 0.5);
         let warm = chance(cell, 6u);
         let tint = mix(vec3f(0.75, 0.85, 1.3), vec3f(1.3, 1.0, 0.7), warm * warm);
-        light += tint * smoothstep(select(0.17, 0.10, k == 1), 0.0, off) * (0.25 + select(1.0, 9.0, k == 1) * pow(chance(cell, 1u), 4.0));
+        light += tint * smoothstep(select(0.11, 0.065, k == 1), 0.0, off) * (0.5 + select(2.5, 22.0, k == 1) * pow(chance(cell, 1u), 4.0));
       }
     }
   }

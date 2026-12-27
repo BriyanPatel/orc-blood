@@ -295,11 +295,13 @@ test "what glows lights what is near it" {
     // red, at its place seen from the camera, and it reaches further than it is big
     assert l.len() == 8 && l[2] == -5.0 && l[3] > 3.0 && l[4] > 3.0 && l[5] < 0.01
     // a model by what its file says: the green part of ours, which lies five metres up and two wide
-    let .Some(s) = shine_of(a_model()) else { assert false ; return }
+    let own = shines_of(a_model())
+    assert own.len() == 1
+    let s = own[0]
     assert s.at.y > 5.0 && s.at.y < 6.0 && s.light.y > 0.9 && s.light.x == 0.0
     let m = kit.Picture.new()
     m.add(kit.Thing { shape: .Model(0), at: kit.vec3(10.0, 0.0, 0.0) })
-    let shines: Vec<Option<Shine>> = [.Some(s)]
+    let shines = [own.clone()]
     assert nearest_lamps(m, shines, 8).len() == 8
     m.things[0].glow = -1.0
     assert nearest_lamps(m, shines, 8).is_empty()
@@ -353,4 +355,31 @@ test "glass is drawn last, over the sky, and throws no shadow" {
     let drawn = [c.code for c in painted(mut p, q, 640, 360) if c.code == 17 || c.code == OP_DRAW_INDEXED]
     // the solid part in the shadow; the mirror's sky and its five sizes; the solid part, the sky, the glass
     assert drawn[0] == OP_DRAW_INDEXED && drawn[7] == OP_DRAW_INDEXED && drawn[8] == 17 && drawn[9] == OP_DRAW_INDEXED
+}
+
+/// A model of loose glowing triangles at these places.
+fn lights_at(places: [kit.Vec3]) -> model.Model {
+    let m = a_model()
+    m.nodes[0].rest = model.Trs {}
+    let (verts, indices, parts) = (Vec.new<f32>(), Vec.new<u32>(), Vec.new<model.Primitive>())
+    for i in 0..places.len() {
+        for (x, y) in [(0.0f32, 0.0f32), (0.1, 0.0), (0.0, 0.1)] { for v in [places[i].x + x, places[i].y + y, places[i].z, 0.0, 0.0, 1.0, 0.0, 0.0] { verts.push(v) } }
+        for k in 0..3u64 { indices.push((i * 3 + k).to_u32()) }
+        parts.push(part(i * 3, 1))
+    }
+    m.meshes[0].verts = move verts
+    m.meshes[0].indices = move indices
+    m.meshes[0].primitives = move parts
+    m
+}
+test "a large ring is six lights round it, and a beam six along it" {
+    let ring = shines_of(lights_at([kit.way_of((k.to_f32() + 0.5) * std.f32.TAU / 60.0, 0.0).times(3.0) for k in 0..60u64]))
+    assert ring.len() == 6
+    for s in ring { assert s.at.length() > 2.7 && s.at.length() < 3.2 && s.size < 1.2 }
+    let beam = shines_of(lights_at([kit.vec3(k.to_f32() * 0.1 - 3.0, 0.0, 0.0) for k in 0..60u64]))
+    assert beam.len() == 6 && beam[0].at.x < -2.0 && beam[5].at.x > 2.0
+    // together they give as much light as before
+    let sum: f32 = 0.0
+    for s in ring { sum += s.light.y }
+    assert (sum - 60.0 * 0.005 * 0.25 * 4.0).abs() < 0.001
 }
