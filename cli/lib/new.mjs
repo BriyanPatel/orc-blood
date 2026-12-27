@@ -77,6 +77,9 @@ export function assemble(from, stage, name) {
   const fetches = [path.join(from, 'game'), ...engine.values()].some((f) => /source:/.test(bare(fs.readFileSync(path.join(f, 'package.blood'), 'utf8'))));
   if (fetches) write('package.lock', read('package.lock'));
   write('AGENTS.md', read('docs/AGENTS.template.md').replace(/^# AGENTS\.md$/m, `# ${name}: for agents`));
+  // Some agents look for a file of their own name. Both only lead to AGENTS.md, so there is one text to keep true.
+  write('CLAUDE.md', '@AGENTS.md\n');
+  write('GEMINI.md', '@./AGENTS.md\n');
   // The game is somebody's own from now on, and orc doesn't guess whose. What the starter brings stays named.
   const credits = path.join(from, 'CREDITS.md'), began = fs.existsSync(credits) ? fs.readFileSync(credits, 'utf8').replace(/^#.*\n+/, '').trim() : 'A starter of the ORC BLOOD engine.';
   write('CREDITS.md', `# Credits of ${name}\n\n## Who made this game\n${NOBODY}\n\n## What is by others\nNothing yet. For each file in \`assets/\` that somebody else made: the file, who made it, where it is from, and its licence. Each sound, model, picture and font needs its line in just this form, also one you made yourself: \`- assets/NAME.glb: WHO MADE IT, LICENCE\`.\n\n## What it began from\nThe starter \`${path.basename(from)}\` of the ORC BLOOD engine. ${began}\n`);

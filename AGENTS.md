@@ -25,6 +25,7 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 | `starters/` | Whole small games that `orc new` copies. `starters/art/` makes their models |
 | `docs/` | [first-page.md](docs/first-page.md): up, ahead, units, depth. [blood.md](docs/blood.md): the language. `AGENTS.template.md`: the rules each new game gets |
 | `tools/` | The guard, and what brings and checks the copies |
+| `skills/orc-blood/`, `llms.txt` | How an agent from outside finds its way to a game. `CLAUDE.md` and `GEMINI.md` only lead here |
 
 ## Once per checkout
 1. `node cli/orc.mjs doctor --install`. Never call the compiler `blood` directly: `orc` and the scripts here set the way round its known mistakes and let two runs wait for each other.

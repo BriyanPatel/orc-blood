@@ -42,9 +42,10 @@ test('a new game has the starter, the packages it needs and theirs, sums and AGE
   assert.equal(code, 0, JSON.stringify(json));
   assert.deepEqual(json.engine, ['kit', 'plain']);
   const all = fs.readdirSync(path.join(at, 'my-game'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(path.join(at, 'my-game'), path.join(e.parentPath, e.name))).sort();
-  assert.deepEqual(all, ['.gitignore', 'AGENTS.md', 'CREDITS.md', 'engine/LICENSE-APACHE', 'engine/LICENSE-MIT', 'engine/THIRD-PARTY-NOTICES.md', 'engine/cli/CONTRACT.md', 'engine/docs/blood.md', 'engine/docs/first-page.md', 'engine/kit/README.md', 'engine/kit/example/game/package.blood', 'engine/kit/package.blood', 'engine/kit/vec.blood', 'engine/plain/a.wgsl', 'engine/plain/package.blood', 'engine/sums.json', 'game/package.blood', 'plays/win.play', 'workspace.blood']);
+  assert.deepEqual(all, ['.gitignore', 'AGENTS.md', 'CLAUDE.md', 'CREDITS.md', 'GEMINI.md', 'engine/LICENSE-APACHE', 'engine/LICENSE-MIT', 'engine/THIRD-PARTY-NOTICES.md', 'engine/cli/CONTRACT.md', 'engine/docs/blood.md', 'engine/docs/first-page.md', 'engine/kit/README.md', 'engine/kit/example/game/package.blood', 'engine/kit/package.blood', 'engine/kit/vec.blood', 'engine/plain/a.wgsl', 'engine/plain/package.blood', 'engine/sums.json', 'game/package.blood', 'plays/win.play', 'workspace.blood']);
   assert.match(read('workspace.blood'), /members: \["game", "engine\/kit", "engine\/plain"\]/);
   assert.match(read('AGENTS.md'), /^# my-game: for agents/);
+  assert.deepEqual([read('CLAUDE.md'), read('GEMINI.md')], ['@AGENTS.md\n', '@./AGENTS.md\n']);
   assert.equal(Object.keys(JSON.parse(read('engine/sums.json')).files).length, 12)
   assert.equal(read('engine/kit/README.md').trim(), '# Kit\n\nSee `engine/plain`.');
 });
@@ -100,7 +101,7 @@ test('a path is taken as it is said, an odd name and a link are not, and nothing
 test('five at once make one game, whole', async () => {
   const codes = await Promise.all(Array.from({ length: 5 }, () => new Promise((done) => { spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'same', '--from', 'tiny'], { cwd: at, stdio: 'ignore', env: { ...process.env, ORC_REPO: repo } }).on('close', done); })));
   assert.deepEqual(codes.sort(), [0, 2, 2, 2, 2]);
-  assert.deepEqual(fs.readdirSync(path.join(at, 'same')).sort(), ['.gitignore', 'AGENTS.md', 'CREDITS.md', 'engine', 'game', 'plays', 'workspace.blood']);
+  assert.deepEqual(fs.readdirSync(path.join(at, 'same')).sort(), ['.gitignore', 'AGENTS.md', 'CLAUDE.md', 'CREDITS.md', 'GEMINI.md', 'engine', 'game', 'plays', 'workspace.blood']);
   assert.ok(!fs.readdirSync(at).some((f) => f.startsWith('.same')));
 });
 
