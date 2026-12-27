@@ -19,6 +19,27 @@ Copy `forge.blood` into `src/examples/studies/foundry/` there. In that checkout 
 From this repository run `node starters/art/space.mjs "$BLOODSHOT/target/forge"` with
 `BLOODSHOT` set to the other checkout. This overwrites the matching models.
 
+For a byte-for-byte rebuild put `cjpeg` from libjpeg-turbo 3.2.1 on the path.
+Only the model baker uses it. The reference Linux x86-64 build uses these SHA-256 hashes.
+
+| File | SHA-256 |
+| --- | --- |
+| `cjpeg` | `b98b51e7c59ad1c10bbaaa1df7e2202f8ebcf7ebe426778b8a52fde2647fe409` |
+| `libjpeg.so.8` | `48fc7b690f980fc7c3401d6e532b8c80f25f6b7cf688997ab471e110a09f49ef` |
+
+The baker keeps the original texture sizes. It uses full chroma (4:4:4), the integer
+DCT and optimized Huffman tables. It keeps PNG wherever that is smaller.
+
+| Model | Colour quality | Normal | Packed surface |
+| --- | --- | --- | --- |
+| Kestrel and gate frame | 91 | PNG | PNG |
+| Gas giant and rings | 88 | — | — |
+| Shale | 88 | 94 | 88 |
+| Breccia and Slate | 94 | 94 | 88 |
+| Flint, Basalt and Schist | PNG | 94 | 88 |
+
+The planet's faint atmospheric glow stays lossless to avoid bands on the night side.
+
 The recipes give dimensions in metres. The three angles are pitch, yaw and roll in radians,
 applied in that order. Each finish is an sRGB hex colour followed by roughness, metallic
 and emission. Parts sharing a finish share a mesh. The builder passes these numbers to

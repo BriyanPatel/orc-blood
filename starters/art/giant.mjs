@@ -76,9 +76,9 @@ export function giant() {
   save('space','giant',null,(doc,bin)=>{
     const {image,pack}=pictures(doc,bin);
     const [planet,rings]=doc.materials;
-    planet.pbrMetallicRoughness.baseColorTexture=image(1024,texture(1024,768,(u,v)=>atmosphere(u,v,false)));
+    planet.pbrMetallicRoughness.baseColorTexture=image(1024,texture(1024,768,(u,v)=>atmosphere(u,v,false)),88);
     planet.emissiveTexture=image(512,texture(512,256,(u,v)=>atmosphere(u,v,true)));
-    const streaks=image(1024,texture(1024,192,particles));
+    const streaks=image(1024,texture(1024,192,particles),88);
     rings.pbrMetallicRoughness.baseColorTexture=streaks;
     rings.emissiveTexture=streaks;
     for(const mesh of doc.meshes) for(const p of mesh.primitives){

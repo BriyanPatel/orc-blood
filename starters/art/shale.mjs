@@ -96,7 +96,9 @@ function sculpt(name,seed,n,width,rows,scale,dip,radius) {
   }
   part([0xf5f2fb,1,1],shape,[0,0,0],[0,0,0],scale);
   save('space',name,null,(doc,bin)=>{
-    const maps=atlas(doc,bin,n,color,normal,orm);
+    // Tiny pyrite veins can be a single texel wide on the smaller rocks.
+    const paint=n<=320?0:n<=448?94:88;
+    const maps=atlas(doc,bin,n,color,normal,orm,{paint,bump:94,orm:88});
     maps.attach(doc.materials[0]);
     return maps.bytes;
   });

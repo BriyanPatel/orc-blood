@@ -1,5 +1,6 @@
 // Orthographic bake of a Bloodshot relief. The master is made in texel units, +Z towards the tool.
 // Only the normal, wear and surface maps ship with the small mesh.
+import { execFileSync } from 'node:child_process';
 import { crc32, deflateSync } from 'node:zlib';
 import { forge } from './parts.mjs';
 import assert from 'node:assert/strict';
@@ -31,24 +32,32 @@ function png(n, rgb) {
 export function pictures(doc,data) {
   const buffers=[data];
   doc.images=[]; doc.textures=[];
-  function image(n,rgb) {
-    const bytes=png(n,rgb), pad=Buffer.alloc((-bytes.length)&3);
+  // Zero keeps the lossless map. No subsampling, even for packed data channels.
+  function image(n,rgb,quality=0) {
+    let bytes=png(n,rgb), mimeType='image/png';
+    if(quality) {
+      const ppm=Buffer.concat([Buffer.from(`P6\n${n} ${rgb.length/(3*n)}\n255\n`),rgb]);
+      const jpg=execFileSync('cjpeg',['-quality',String(quality),'-sample','1x1','-dct','int','-optimize'],
+        {input:ppm,maxBuffer:8<<20});
+      if(jpg.length<bytes.length) { bytes=jpg; mimeType='image/jpeg'; }
+    }
+    const pad=Buffer.alloc((-bytes.length)&3);
     const bufferView=doc.bufferViews.length, index=doc.images.length;
     doc.bufferViews.push({buffer:0,byteOffset:doc.buffers[0].byteLength,byteLength:bytes.length});
     doc.buffers[0].byteLength+=bytes.length+pad.length;
     buffers.push(bytes,pad);
-    doc.images.push({mimeType:'image/png',bufferView});
+    doc.images.push({mimeType,bufferView});
     doc.textures.push({source:index});
     return {index};
   }
   return {image, pack:()=>Buffer.concat(buffers)};
 }
 
-export function atlas(doc,data,n,colors,normal,surface) {
+export function atlas(doc,data,n,colors,normal,surface,{paint=91,bump=0,orm=0}={}) {
   const {image,pack}=pictures(doc,data);
-  const baseColorTexture=image(n,colors);
-  const normalTexture=image(n,normal);
-  const metallicRoughnessTexture=image(n,surface);
+  const baseColorTexture=image(n,colors,paint);
+  const normalTexture=image(n,normal,bump);
+  const metallicRoughnessTexture=image(n,surface,orm);
   return {bytes:pack(),attach(mat) {
     Object.assign(mat.pbrMetallicRoughness,{baseColorTexture,metallicRoughnessTexture,roughnessFactor:1,metallicFactor:1});
     Object.assign(mat,{normalTexture,occlusionTexture:metallicRoughnessTexture});
