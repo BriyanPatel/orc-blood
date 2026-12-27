@@ -1,6 +1,12 @@
 /// Made by a script from the .wgsl files here. Do not edit.
 namespace lens
 
+/// Before the fragment shader of your last pass: `sharpened`, before the tone curve.
+pub const SHARPEN_WGSL: str = r#"// Gives back some of the sharpness that averaging pictures or smoothing edges takes away. `around`: the mean of the four pixels beside
+// it; `much`: 0 nothing, 0.35 usual. Bounded, so that bright edges get no halo.
+fn sharpened(mid: vec3f, around: vec3f, much: f32) -> vec3f { return clamp(mid + (mid - around) * much, mid * 0.6, mid * 1.5); }
+"#
+
 /// Before the fragment shader of the pass with depth and normals.
 pub const NORMAL_WGSL: str = r#"fn pack_normal(n: vec3f) -> vec2f {
   let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
