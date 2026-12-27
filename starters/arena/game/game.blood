@@ -2,7 +2,7 @@
 /// afternoon, dusk and night. Nothing moves before the first key. Who is hit begins the same round again.
 ///
 /// The rules are here; show.blood keeps what only the picture needs, picture.blood shows the court, runner.blood the
-/// courier, hud.blood the words.
+/// courier, hud.blood the words. heard.blood says what is heard.
 namespace game
 
 const LEFT: u32 = 0
@@ -118,6 +118,7 @@ impl kit.Game for Play {
             if retry { next.total = g.total ; next.falls = g.falls } else { next.show.day = 0.0 }
             g = next
             look(mut g)
+            heard(g, mut s)
             return
         }
         g.held = i.now.held
@@ -128,6 +129,7 @@ impl kit.Game for Play {
         }
         if g.state == .Playing { play(mut g, i) }
         look(mut g)
+        heard(g, mut s)
     }
 
     fn state(g: Self) -> kit.State { g.state }
