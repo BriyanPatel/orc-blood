@@ -236,16 +236,18 @@ priv const MEDIUM: Ease = Ease { scale: 1.5, high: 1080.0, detail: 1.0, lamps: 1
 priv const HIGH: Ease = Ease { scale: 1.5, high: 100000.0, detail: 2.0, lamps: 16, looks: 12, corners: true }
 /// The steps of the pace, and what each costs the card beside the others. Measured on an Apple M4 in Slipstream: the light
 /// takes about 3 ms for each million pixels, and what is done for each pixel changes little. The painter begins on the third.
-priv const STEPS: [Ease; 7] = [
+priv const STEPS: [Ease; 8] = [
     Ease { scale: 1.0, high: 432.0, detail: 0.0, lamps: 3, looks: 3, corners: false },
     Ease { scale: 1.0, high: 540.0, detail: 0.0, lamps: 4, looks: 4, corners: false },
     Ease { scale: 1.0, high: 680.0, detail: 1.0, lamps: 6, looks: 5, corners: true },
     Ease { scale: 1.0, high: 800.0, detail: 1.0, lamps: 8, looks: 6, corners: true },
     Ease { scale: 1.25, high: 940.0, detail: 1.0, lamps: 12, looks: 8, corners: true },
     Ease { scale: 1.5, high: 1080.0, detail: 1.0, lamps: 12, looks: 8, corners: true },
-    Ease { scale: 1.5, high: 1300.0, detail: 2.0, lamps: 16, looks: 12, corners: true },
+    Ease { scale: 1.5, high: 1300.0, detail: 2.0, lamps: 16, looks: 10, corners: true },
+    // as sharp as a large sharp screen is
+    Ease { scale: 1.5, high: 1760.0, detail: 2.0, lamps: 16, looks: 10, corners: true },
 ]
-priv const COSTS: [f32; 7] = [1.0, 1.5, 2.8, 3.9, 5.4, 7.1, 10.4]
+priv const COSTS: [f32; 8] = [1.0, 1.5, 2.8, 3.9, 5.4, 7.1, 10.4, 18.5]
 priv const FIRST_STEP: u32 = 2
 
 /// How long pictures take on this computer. Only on the medium level, and only the page calls it, so written plays and

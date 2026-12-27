@@ -502,3 +502,19 @@ test "the sea is one step over the picture, and only from above" {
     let _ = painted(mut p, q, 640, 360)
     assert p.wrong.contains("NaN")
 }
+
+test "a light game gets the whole sharpness of a sharp screen, a heavy one keeps its pace" {
+    // a card that needs so many milliseconds for a million pixels of light, on a screen of 3024 by 1722
+    for (ms, least, most) in [(1.1f32, 1700u32, 1722u32), (3.0, 800, 1300), (9.0, 432, 680)] {
+        let p = Painter.new(1)
+        p.prepare([])
+        p.took(16.667, 0.0)
+        for _ in 0..12000u64 {
+            let (w, h) = p.ease.size(3024, 1722)
+            let work = 3.0 + 1.8 + ms * w.to_f32() * h.to_f32() / 1000000.0
+            p.took(16.667 * (work / 16.667).ceil(), work)
+        }
+        let (_, high) = p.ease.size(3024, 1722)
+        assert high >= least && high <= most
+    }
+}
