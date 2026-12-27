@@ -26,12 +26,15 @@ struct Dot {
   let up = normalize(frame.up.xyz);
   let run = at.xyz - tail.xyz;
   let middle = (at.xyz + tail.xyz) * 0.5;
-  // drawn out along its way, as the camera sees it
-  let seen = vec2f(dot(run, right), dot(run, up));
-  let far = length(seen);
-  let along = select(vec2f(0.0, 1.0), seen / max(far, 0.000001), far > half_size * 0.05);
-  let across = vec2f(along.y, -along.x);
-  let place = middle + (right * across.x + up * across.y) * corner.x * half_size + (right * along.x + up * along.y) * corner.y * (half_size + far * 0.5);
+  // a stroke lies along its way in the world, turned about it to face the camera; so one that comes towards the camera
+  // points where it goes in the picture, too
+  let look_at = middle / max(length(middle), 0.0001);
+  let side = cross(run, look_at);
+  let far = length(side);
+  let is_long = far > half_size * 0.05;
+  let across = select(right, side / max(far, 0.000001), is_long);
+  let along = select(up, cross(look_at, across), is_long);
+  let place = middle + across * corner.x * half_size + along * corner.y * half_size + select(vec3f(0.0), run * 0.5 * corner.y, is_long);
   return Dot(frame.matrix * vec4f(place, 1.0), place, corner, light.rgb * share, look, 1.0 + far * 0.5 / max(half_size, 0.00001));
 }
 
