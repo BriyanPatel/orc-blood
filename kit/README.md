@@ -65,6 +65,7 @@ g.fox.step(g.at, g.way)                                      // last: where its 
 p.actor(g.fox)
 p.held(g.man, "hand.R", kit.Thing { shape: .Model(0), at: kit.vec3(0.0, -0.1, 0.0) })    // a sword: it turns with the hand
 p.hangs(g.man, "hand.L", kit.Thing { shape: .Model(1), at: kit.vec3(0.0, -0.2, 0.0) })   // a lantern: it stays upright
+p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0), color: kit.rgb(0xFFB040), reach: 7.0, bright: 2.0 })   // and its light
 ```
 - **`orc model assets/fox.glb` first:** it draws the figure and tells the names of its clips and joints. A name that isn't in the file stops the game at the next picture, with those that are: so draw every actor with `p.actor`, also one that lives for a moment, and run `orc play`.
 - **Tell it once in `start` as well,** `play` and `step` with a way: until its first step an actor stands as the file has it at rest, often with its arms out, and looks ahead. A game that begins again with `g = Play.start(..)` shows that for a picture, too.
@@ -134,7 +135,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. They don't mirror other things.
 
-**Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. The light grows with the size of what glows: a small lantern that is to light the ground needs a `p.lamp` beside it. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow.
+**Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. The light grows with the size of what glows: a small lantern that is to light the ground needs a lamp beside it. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. In a figure's hand it is `p.lamp_on(g.man, "hand.L", kit.Lamp { .. })`, because only the picture knows where the hand is; its `at` is the same as in `p.hangs`. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow.
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 

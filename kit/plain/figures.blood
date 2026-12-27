@@ -130,6 +130,7 @@ fn corners_of(m: model.Model) -> std.bytes.Bytes {
 fn Cast.names(c: Cast, picture: kit.Picture, mut p: Painter) {
     for a in picture.actors { c.knows(a, [], mut p) }
     for h in picture.held { c.knows(h.by, [h.joint.clone()], mut p) }
+    for b in picture.borne { c.knows(b.by, [b.joint.clone()], mut p) }
 }
 priv fn Cast.knows(c: Cast, a: kit.Actor, more: [str], mut p: Painter) {
     if !p.wrong.is_empty() { return }
@@ -153,19 +154,30 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
     // those that throw a shadow first, so that they are one draw as well
     for casts in [true, false] { for a in picture.actors { if a.casts == casts { c.put(a, picture.between, mut p) } } }
     for h in picture.held {
-        let .Some(r) = c.stand_up(h.by, picture.between) else { continue }
-        let g = c.roles[r].guest[0]
-        let joint = g.body.joint(h.joint)
-        if !joint.is_there() { continue }
-        let m = g.figure.holds(g.body, joint).m
-        // the hand's axes are the figure's at rest; ahead is -z in the kit, and the file's front there
-        // what hangs has the figure's way and is upright
-        let turn = if h.hangs { kit.turn_about(kit.UP, h.by.seen(picture.between).yaw) } else { file_way(h.by.front).then(turn_of(m)) }
+        let .Some((place, turn)) = c.hand(h.by, h.joint, h.hangs, picture.between) else { continue }
         let t = h.thing
-        t.at = kit.vec3(m[3], m[7], m[11]).plus(turn.apply(h.thing.at))
+        t.at = place.plus(turn.apply(h.thing.at))
         t.turn = h.thing.turn.then(turn)
         picture.things.push(t)
     }
+    for b in picture.borne {
+        let .Some((place, turn)) = c.hand(b.by, b.joint, true, picture.between) else { continue }
+        let l = b.lamp
+        l.at = place.plus(turn.apply(b.lamp.at))
+        picture.lamps.push(l)
+    }
+}
+/// Where a joint is, and how what is there is turned. None while the figure's file isn't there.
+priv fn Cast.hand(mut c: Cast, by: kit.Actor, name: str, hangs: bool, between: f32) -> Option<(kit.Vec3, kit.Turn)> {
+    let .Some(r) = c.stand_up(by, between) else { return .None }
+    let g = c.roles[r].guest[0]
+    let joint = g.body.joint(name)
+    if !joint.is_there() { return .None }
+    let m = g.figure.holds(g.body, joint).m
+    // the hand's axes are the figure's at rest; ahead is -z in the kit, and the file's front there
+    // what hangs has the figure's way and is upright
+    let turn = if hangs { kit.turn_about(kit.UP, by.seen(between).yaw) } else { file_way(by.front).then(turn_of(m)) }
+    .Some((kit.vec3(m[3], m[7], m[11]), turn))
 }
 /// The pose of an actor in this moment. Which role it has, unless its file isn't there.
 fn Cast.stand_up(mut c: Cast, a: kit.Actor, between: f32) -> Option<u64> {

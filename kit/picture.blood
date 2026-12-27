@@ -95,6 +95,9 @@ pub struct Held {
     pub hangs: bool = false
 }
 
+/// A lamp that goes with a figure's joint. Its place is by the figure's axes, upright, as for what hangs.
+pub struct Borne { pub by: Actor, pub joint: str, pub lamp: Lamp }
+
 pub struct Picture {
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.
@@ -126,15 +129,16 @@ pub struct Picture {
     /// 0: for ever.
     pub haze: f32 = 0.0
     pub things: Vec<Thing>
-    /// Figures, and what they hold.
+    /// Figures, what they hold, and the light that they carry.
     pub actors: Vec<Actor>
     pub held: Vec<Held>
+    pub borne: Vec<Borne>
     pub lamps: Vec<Lamp>
     pub sprites: Vec<Sprite>
     pub words: Words
 }
 
-pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], lamps: [], sprites: [], words: Words.new() } }
+pub fn Picture.new() -> Picture { Picture { things: [], actors: [], held: [], borne: [], lamps: [], sprites: [], words: Words.new() } }
 /// The sixteen that count most for what the camera sees are used, twelve on the medium level and four on low.
 pub fn Picture.lamp(mut p: Picture, at: Vec3, color: Color, reach: f32, bright: f32) { p.lamps.push(Lamp { at, color, reach, bright }) }
 
@@ -147,6 +151,9 @@ pub fn Picture.actor(mut p: Picture, a: Actor) { p.actors.push(a.clone()) }
 pub fn Picture.held(mut p: Picture, by: Actor, joint: str, thing: Thing) { p.held.push(Held { by: by.clone(), joint: joint.clone(), thing }) }
 /// The same for a lantern or a bucket: it stays upright below the hand, however the arm swings, and turns only as the figure does. `p.held` is for a sword or a hat.
 pub fn Picture.hangs(mut p: Picture, by: Actor, joint: str, thing: Thing) { p.held.push(Held { by: by.clone(), joint: joint.clone(), thing, hangs: true }) }
+/// The light of a lantern in a hand, which only the picture knows the place of: `p.lamp_on(g.man, "hand.L", kit.Lamp { at: kit.vec3(0.0, -0.2, 0.0),
+/// color: kit.rgb(0xFFB040), reach: 6.0, bright: 1.0 })`. Its `at` is as in `p.hangs`, so the same as the lantern's own.
+pub fn Picture.lamp_on(mut p: Picture, by: Actor, joint: str, lamp: Lamp) { p.borne.push(Borne { by: by.clone(), joint: joint.clone(), lamp }) }
 /// What the last thing is made of: `p.solid(wall, kit.rgb(0x9A8F80)) ; p.of(.Stone)`. Metal is shiny too.
 pub fn Picture.of(mut p: Picture, stuff: Stuff) {
     if p.things.is_empty() { return }

@@ -180,6 +180,27 @@ test "a look aims the front that the file has, whichever that is" {
         }
     }
 }
+test "a lamp on a joint is where a lantern hangs, with the arm down and up, and only while the figure is there" {
+    let s = a_stage(1)
+    let place = kit.vec3(2.0, 0.0, 1.0)
+    let a = post(2.0, place)
+    a.step(place, kit.RIGHT)
+    let lamp = kit.Lamp { at: kit.vec3(0.0, -0.2, -0.1), color: kit.rgb(0xFFB040), reach: 5.0, bright: 2.0 }
+    for up in [false, true] {
+        if up { for _ in 0..90u32 { a.play_once("Raise") ; a.step(place, kit.RIGHT) } }
+        let hung = s.hung(a, kit.Thing { shape: .Box, at: lamp.at })
+        let q = kit.Picture.new()
+        q.lamp(kit.UP, kit.rgb(0xFFFFFF), 3.0, 1.0)
+        q.lamp_on(a, "hand", lamp)
+        s.cast.pose(mut q, mut s.p)
+        assert q.lamps.len() == 2 && q.lamps[0].at == kit.UP && q.lamps[1].at == hung.at
+        assert q.lamps[1].color == lamp.color && q.lamps[1].reach == 5.0 && q.lamps[1].bright == 2.0
+    }
+    let late = kit.Picture.new()
+    late.lamp_on(kit.actor("late.glb", 1.0, kit.Vec3 {}), "hand", lamp)
+    s.cast.pose(mut late, mut s.p)
+    assert late.lamps.is_empty() && s.p.wrong.is_empty()
+}
 test "a turn comes out of a place as it went in" {
     for axis in [kit.UP, kit.RIGHT, kit.AHEAD, kit.vec3(1.0, 2.0, -3.0).unit()] {
         for k in 0..13u64 {
@@ -202,6 +223,7 @@ test "a name that the file doesn't have is told with those that are there, also 
     assert told({ q => q.held(post(1.0, kit.Vec3 {}), "hnad", kit.Thing { shape: .Box, at: kit.Vec3 {} }) }).contains("\"hnad\"")
     assert told({ q => q.hangs(post(1.0, kit.Vec3 {}), "hnad", kit.Thing { shape: .Box, at: kit.Vec3 {} }) }).contains("\"hnad\"")
     assert told({ q => q.actor(kit.actor("other.glb", 1.0, kit.Vec3 {})) }).contains("`figures`")
+    assert told({ q => q.lamp_on(post(1.0, kit.Vec3 {}), "hnda", kit.Lamp { at: kit.Vec3 {}, color: kit.rgb(0xFFFFFF) }) }).contains("\"hnda\"")
     // holding a limb still with a clip that doesn't move it is no mistake
     assert told({ q => let a = post(1.0, kit.Vec3 {}) ; a.play_on("hat", "Raise") ; q.actor(a) }).is_empty()
     // one that is still on its way is no mistake

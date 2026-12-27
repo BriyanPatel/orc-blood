@@ -70,6 +70,12 @@ fn Picture.mend_figures(mut p: Picture) -> str {
         if !odd.is_empty() { complain(mut why, "What is held at \"${h.joint}\" in the picture, a ${h.thing.shape}, $odd. $WHY") }
     }
     p.held.retain { h => odd_held(h).is_empty() }
+    for b in p.borne {
+        let by = odd_actor(b.by)
+        if odd_lamp(b.lamp) { complain(mut why, "The lamp at \"${b.joint}\" of a figure stands at ${say(b.lamp.at)} from it, reaches ${b.lamp.reach} metres and is ${b.lamp.bright} bright. $WHY") }
+        else if !by.is_empty() { complain(mut why, "The lamp at \"${b.joint}\" is carried by a figure that $by. $WHY") }
+    }
+    p.borne.retain { b => !odd_lamp(b.lamp) && odd_actor(b.by).is_empty() }
     why
 }
 
