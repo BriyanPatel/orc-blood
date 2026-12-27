@@ -197,10 +197,11 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
 /// A shape without a surface of its own.
 priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
     let b = std.bytes.Bytes.with_capacity(m.corners.len() * CORNER_BYTES.to_u64())
-    for c in m.corners {
-        for v in c { b.push_u32_le(v.to_bits()) }
-        // no place in a picture, white, and a roughness of -1: the thing says it
-        for v in [0.0f32, 0.0, 1.0, 1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
+    for i in 0..m.corners.len() {
+        for v in m.corners[i] { b.push_u32_le(v.to_bits()) }
+        let own = if i < m.paints.len() { m.paints[i] } else { kit.vec3(1.0, 1.0, 1.0) }
+        // no place in a picture, its colour, and a roughness of -1: the thing says it
+        for v in [0.0f32, 0.0, own.x, own.y, own.z, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
     }
     p.mesh(b.view_of(), m.indices)
 }
