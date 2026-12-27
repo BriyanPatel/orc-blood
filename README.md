@@ -35,7 +35,9 @@ In an empty folder, start your coding agent and say:
 
 > Clone https://github.com/TheOrcDev/orc-blood, read skills/orc-blood/SKILL.md in it, and make me a small 3D game: YOUR IDEA
 
-The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play. No idea yet, or do you want to say more about how it should look? [orcblood.dev](https://www.orcblood.dev) has a longer prompt that you can change line by line, and a hundred examples.
+The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play.
+
+No idea yet, or do you want to say more about how it should look? [orcblood.dev](https://www.orcblood.dev) has a longer prompt that you can change line by line, and a hundred examples.
 
 If you make games more often, give your agent the skill for good, from the folder in which you cloned the repo:
 
@@ -60,7 +62,7 @@ orc open my-game                 # play it in your browser, Ctrl+C ends it
 
 ORC BLOOD comes from this repo only, not from npm: `npm install -g ./cli` just puts the command on your own computer. If npm may not write there (EACCES), leave that line out and write `node orc-blood/cli/orc.mjs` wherever it says `orc`, or `node cli/orc.mjs` inside the repo.
 
-`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play you need a browser with WebGPU, such as a current Chrome or Edge; without it the page says what to do.
+`orc doctor --install` also tries everything once. If something is missing, it says what, and the command that brings it. To play you need a browser with WebGPU, such as a current Chrome or Edge. Slipstream also ran well in Safari 26.5 on a Mac, with picture and sound; Firefox is untried. Without WebGPU the page says what to do.
 
 Then start your agent in `my-game` and tell it what the game should become. It finds its rules in `AGENTS.md` there.
 
