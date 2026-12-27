@@ -9,6 +9,7 @@ struct Broken { eye: Follow, how: u32, got: Moves }
 impl Game for Broken {
     fn about() -> About { about("Broken") }
     fn meshes(level: u32) -> Vec<Mesh> { [] }
+    fn figures() -> Vec<str> { ["fox.glb"] }
     fn start(seed: u64, level: u32) -> Self { Broken { eye: follow(Vec3 {}, []), how: 0, got: Moves {} } }
     fn step(mut g: Self, i: Input, mut s: Sound) {
         g.got = i.now

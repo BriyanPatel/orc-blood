@@ -57,6 +57,22 @@ priv fn mended(mut why: str, name: str, x: f32, other: f32) -> f32 {
     other
 }
 
+/// The same for figures and what they hold. Of its own, so that it is no part of a game that has none.
+fn Picture.mend_figures(mut p: Picture) -> str {
+    let why = ""
+    for i in 0..p.actors.len() {
+        let odd = odd_actor(p.actors[i])
+        if !odd.is_empty() { complain(mut why, "Figure $i in the picture, ${p.actors[i].seen(1.0).file}, $odd. $WHY") }
+    }
+    p.actors.retain { a => odd_actor(a).is_empty() }
+    for h in p.held {
+        let odd = odd_held(h)
+        if !odd.is_empty() { complain(mut why, "What is held at \"${h.joint}\" in the picture, a ${h.thing.shape}, $odd. $WHY") }
+    }
+    p.held.retain { h => odd_held(h).is_empty() }
+    why
+}
+
 /// Leaves out what can't be drawn and keeps the last whole camera. Gives a sentence about the first thing it found, or
 /// nothing.
 pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
@@ -70,16 +86,6 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         complain(mut why, "Thing $i in the picture, a ${p.things[i].shape}, $odd. $WHY")
     }
     if bad > 0 { p.things.retain { t => odd_thing(t).is_empty() } }
-    for i in 0..p.actors.len() {
-        let odd = odd_actor(p.actors[i])
-        if !odd.is_empty() { complain(mut why, "Figure $i in the picture, ${p.actors[i].seen(1.0).file}, $odd. $WHY") }
-    }
-    p.actors.retain { a => odd_actor(a).is_empty() }
-    for h in p.held {
-        let odd = odd_held(h)
-        if !odd.is_empty() { complain(mut why, "What is held at \"${h.joint}\" in the picture, a ${h.thing.shape}, $odd. $WHY") }
-    }
-    p.held.retain { h => odd_held(h).is_empty() }
     for i in 0..p.lamps.len() {
         let l = p.lamps[i]
         if odd_lamp(l) { complain(mut why, "Lamp $i in the picture stands at ${say(l.at)}, reaches ${l.reach} metres and is ${l.bright} bright. $WHY") }
