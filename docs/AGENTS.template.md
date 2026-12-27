@@ -13,6 +13,7 @@ orc doctor [--install]                   # check or install Blood 0.0.23, clang,
 orc check [--quick] [--json]             # full check, or --quick (types and rules in 1-2 s)
 orc see [play] [--strip 12] [--at 7.6s]  # shot, strip, or --film, from that time on -> .orc/see/; --no-words, --json
 orc see --from 0,20,30 --to 0,0,0        # free camera shot (never changes game numbers)
+orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6   # several moments and cameras: ONE run, one browser start; review a scene like this
 orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/

@@ -14,6 +14,9 @@ export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
 orc see [PLAY] --film [--at TIME] [--for TIME]       a film without sound, 30 pictures a second (.webm)
   One picture after the play has ended, or at the time --at. Without a play nobody touches the keys, and it is taken after 1s.
+  SEVERAL IN ONE RUN, much quicker than one by one: --at 3s --at 16s, and --from .. --to .. as often as you like. Each camera
+  takes each moment, and --from eyes is the player's own view among them:
+    orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6
   A strip or a film begins at --at and is --for long: --strip 12 --at 7.6s --for 1s shows how feet go.
   --from, --to   a free camera there that looks there; without them the player's own eyes
   --no-words     leaves out what the game writes over its picture
@@ -38,21 +41,32 @@ export function emptiness(seen, look) {
   return { what: `${base}, though ${d.triangles} triangles were drawn`, fix: `They are not where the camera looks: it is at ${triple(c.eye)} and looks along ${triple(c.ahead)}. Or they are behind the near distance (${round(c.near)}), seen from the back (front faces are counter-clockwise), have the same colour as the background, or the depth is the wrong way round (it is reversed: clear to 0, compare Greater). A free camera helps: orc see --from 0,20,30 --to 0,0,0` };
 }
 
+/** The cameras asked for: [eye, aim, lens] each, or null for the player's own eyes. */
+function cameras({ from = [], to = [], lens = [] }) {
+  const free = from.filter((f) => f !== 'eyes');
+  if (free.length !== to.length) throw stopped('--from and --to go together', 'Say where the camera is and what it looks at: --from 0,20,30 --to 0,0,0');
+  if (lens.length > 1 && lens.length !== free.length) throw stopped(`there are ${lens.length} --lens for ${free.length} cameras`, 'Give one for all of them, or one for each --from in the same order.');
+  const angles = lens.map(Number);
+  if (free.length && angles.some((x) => !(x > 0 && x < 180))) throw stopped('--lens is an angle between 0 and 180 degrees', 'For example: --lens 60');
+  let n = 0;
+  return from.length ? from.map((f) => (f === 'eyes' ? null : [place(f, 'from'), place(to[n], 'to'), angles[angles.length > 1 ? n++ : (n++, 0)] ?? 60])) : [null];
+}
+
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: true, from: true, to: true, lens: true, size: true, out: true, strip: true, film: false, for: true, seed: true, level: true, 'no-words': false });
+  const { named, plain } = options(argv, { at: 'many', from: 'many', to: 'many', lens: 'many', size: true, out: true, strip: true, film: false, for: true, seed: true, level: true, 'no-words': false });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
-  const many = named.strip !== undefined || named.film, time = (k) => (named[k] === undefined ? null : /^0+(\.0+)?s?$/.test(named[k]) ? 0 : readSteps(named[k]) ?? (() => { throw stopped(`--${k} ${named[k]} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })());
+  const many = named.strip !== undefined || named.film, time = (k, word) => (word === undefined ? null : /^0+(\.0+)?s?$/.test(word) ? 0 : readSteps(word) ?? (() => { throw stopped(`--${k} ${word} is no time`, 'Write steps, such as 60, or seconds, such as 1.5s.'); })());
   const count = named.strip === undefined ? 0 : Number(named.strip);
   if (named.strip !== undefined && !(Number.isInteger(count) && count >= 2 && count <= 60)) throw stopped('--strip needs a number from 2 to 60', 'For example: --strip 12');
   if (!many && named.for !== undefined) throw stopped('--for is for a strip or a film', 'Use --at TIME to say when the picture is taken.');
-  if (time('for') === 0) throw stopped('--for has to be longer than nothing', 'For example: --for 1s');
+  if (time('for', named.for) === 0) throw stopped('--for has to be longer than nothing', 'For example: --for 1s');
   const size = /^(\d+)x(\d+)$/.exec(named.size ?? (named.film ? '640x360' : many ? '480x270' : '1280x720'))?.slice(1).map(Number);
   if (!size || size.some((n) => n < 64 || n > 4096)) throw stopped('--size is written as 1280x720, from 64 to 4096', 'For example: --size 640x360');
-  if (!!named.from !== !!named.to) throw stopped('--from and --to go together', 'Say where the camera is and what it looks at: --from 0,20,30 --to 0,0,0');
-  const eye = named.from && [place(named.from, 'from'), place(named.to, 'to'), Number(named.lens ?? 60)];
-  if (eye && !(eye[2] > 0 && eye[2] < 180)) throw stopped('--lens is an angle between 0 and 180 degrees', 'For example: --lens 60');
+  const eyes = cameras(named), moments = [...new Set((named.at ?? []).map((w) => time('at', w)))].sort((a, b) => a - b);
+  if (many && (eyes.length > 1 || moments.length > 1)) throw stopped(`a ${named.film ? 'film' : 'strip'} has one beginning and one camera`, 'Several --at or --from are for single pictures: leave --strip or --film away.');
+  if (eyes.length * Math.max(1, moments.length) > 60) throw stopped(`that is ${eyes.length * moments.length} pictures`, 'At most 60 in one run.');
   const play = plain.length ? loadPlay(game, plain[0]) : null;
   if (play && (named.seed !== undefined || named.level !== undefined)) throw stopped('a play says its own seed and level', 'Write them into its first lines: seed 7');
   if (named.level !== undefined && !(named.level in LEVELS)) throw stopped('a level is low, medium or high', 'For example: --level low');
@@ -64,16 +78,16 @@ export async function see(argv) {
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
     const stage = await Stage.open(game, bytes, { width, height, seed, level });
-    try { return await look(stage, { game, play, eye, width, height, count, film: named.film, plain: named['no-words'], at: time('at'), long: time('for'), out: named.out }); } finally { await stage.close(); }
+    try { return await look(stage, { game, play, eyes, width, height, count, film: named.film, plain: named['no-words'], moments, long: time('for', named.for), out: named.out }); } finally { await stage.close(); }
   });
 }
 
-async function look(stage, { game, play, eye, width, height, count, film, plain, at, long, out }) {
-  const taken = [], lines = [], empties = [];
+async function look(stage, { game, play, eyes, width, height, count, film, plain, moments, long, out }) {
+  const taken = [], lines = [], empties = [], hints = [], [eye] = eyes, at = moments[0] ?? null;
   let last = null, step = 0, over = false, judged = [];
   const finish = async (more = {}) => {
     const problems = [...await stage.problems(), ...(more.problems ?? [])];
-    return { verdict: problems.length ? 'fail' : 'pass', ...more, ...(play && { expected: judged }), problems, lines };
+    return { verdict: problems.length ? 'fail' : 'pass', ...more, ...(play && { expected: judged }), problems, ...(hints.length && { hints }), lines };
   };
   const go = async (n) => {
     const r = await stage.do('go', n);
@@ -91,19 +105,43 @@ async function look(stage, { game, play, eye, width, height, count, film, plain,
   };
   if (!stage.stands) return finish();
   if (play && !await stage.do('start', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();
-  if (eye && !await stage.do('look', ...eye)) return finish();
+  if (eyes.length === 1 && eye && !await stage.do('look', ...eye)) return finish();
   const folder = path.join(game, '.orc/see'), file = out ? path.resolve(out) : path.join(folder, film ? 'film.webm' : count ? 'strip.png' : 'picture.png');
   fs.mkdirSync(path.dirname(file), { recursive: true });
 
+  /** One picture in words, `last` being how it was drawn. */
+  const tellOf = (file, look, what = `${width} x ${height}, `, numbers = true) => {
+    const { camera, drawn } = last;
+    lines.push(`${short(game, file)}: ${what}after ${step} steps (${(step / STEPS).toFixed(2)}s)`);
+    lines.push(`camera at ${triple(camera.eye)}, looks along ${triple(camera.ahead)}, lens ${round(camera.lens)} degrees`);
+    lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes, ${drawn.words} words and boxes; ${look.colours} colours without the words, ${Math.round(look.share * 100)}% of it is ${look.most}`);
+    if (numbers) lines.push(`numbers: ${Object.entries(last.numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  };
+  const missing = () => { const missed = judged.filter((j) => !j.ok); if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`); };
   let png = null, look = null;
   if (!film && !count) {
-    const until = at ?? (play ? Infinity : STEPS);
-    // In pieces, so that a long play doesn't look like one that hangs.
-    while (step < until && !over) if (!await go(Math.min(300, until - step))) return finish();
-    png = await take();
-    if (!png) return finish();
-    fs.writeFileSync(file, png);
-    look = await stage.colours(plain ? png : await stage.bare());
+    const several = eyes.length > 1 || moments.length > 1, looks = [], { dir, name, ext } = path.parse(file);
+    for (const until of moments.length ? moments : [play ? Infinity : STEPS]) {
+      // In pieces, so that a long play doesn't look like one that hangs.
+      while (step < until && !over) if (!await go(Math.min(300, until - step))) return finish();
+      if (several && step < until && Number.isFinite(until)) hints.push({ where: `--at ${round(until / STEPS)}s`, what: `the play is over after ${(step / STEPS).toFixed(2)}s, and the last picture is of its end`, fix: 'Take an earlier time.' });
+      if (looks.at(-1)?.step === step) continue;
+      for (const [i, eye] of eyes.entries()) {
+        if (eyes.length > 1 && !await stage.do('look', ...(eye ?? [null, null]))) return finish();
+        png = await take();
+        if (!png) return finish();
+        const to = several ? path.join(dir, `${name}-${(step / STEPS).toFixed(2)}s${eyes.length > 1 ? `-${eye ? `camera${eyes.slice(0, i + 1).filter(Boolean).length}` : 'eyes'}` : ''}${ext}`) : file;
+        fs.writeFileSync(to, png);
+        look = await stage.colours(plain ? png : await stage.bare());
+        const empty = emptiness(last, look);
+        if (empty) empties.push({ where: several ? short(game, to) : `the picture after ${step} steps`, ...empty });
+        looks.push({ file: short(game, to), step, seconds: round(step / STEPS), camera: last.camera, drawn: last.drawn, look, numbers: last.numbers });
+        // The game's numbers are the same for every camera.
+        tellOf(to, look, undefined, i === eyes.length - 1);
+      }
+    }
+    missing();
+    return finish({ ...(several ? { looks } : looks[0]), width, height, pictures: looks.length, problems: empties, drawnIn: 'software' });
   } else {
     // How long it is shows only at its end: a play may wait for something. So a strip takes too many and drops some.
     const begin = at ?? 0, most = Math.min(begin + (long ?? Infinity), play ? longest(play) : begin + 5 * STEPS);
@@ -142,12 +180,8 @@ async function look(stage, { game, play, eye, width, height, count, film, plain,
       taken.length = pictures.length;
     } else fs.writeFileSync(file, await stage.sheet(taken, { width, height, columns: Math.min(taken.length, Math.ceil(Math.sqrt(taken.length))) }));
   }
-  const empty = empties.length ? null : emptiness(last, look), { camera, drawn, numbers } = last, name = short(game, file);
-  lines.push(`${name}: ${film || count ? `${taken.length} pictures of ` : ''}${width} x ${height}, ${(film || count) && at ? `from step ${at} (${(at / STEPS).toFixed(2)}s) on, ` : ''}${film || count ? 'the last one ' : ''}after ${step} steps (${(step / STEPS).toFixed(2)}s)`);
-  lines.push(`camera at ${triple(camera.eye)}, looks along ${triple(camera.ahead)}, lens ${round(camera.lens)} degrees`);
-  lines.push(`drawn: ${drawn.triangles} triangles in ${drawn.draws} draws and ${drawn.passes} passes, ${drawn.words} words and boxes; ${look.colours} colours without the words, ${Math.round(look.share * 100)}% of it is ${look.most}`);
-  lines.push(`numbers: ${Object.entries(numbers).map(([k, v]) => `${k} ${v}`).join(', ')}`);
-  const missed = judged.filter((j) => !j.ok);
-  if (missed.length) lines.push(`On the way ${missed.length} expected things did not come true; orc play says which.`);
-  return finish({ file: name, step, seconds: round(step / STEPS), width, height, pictures: film || count ? taken.length : 1, camera, drawn, look, numbers, problems: empty ? [{ where: `the picture after ${step} steps`, ...empty }] : empties, drawnIn: 'software' });
+  const empty = empties.length ? null : emptiness(last, look), { camera, drawn, numbers } = last;
+  tellOf(file, look, `${taken.length} pictures of ${width} x ${height}, ${at ? `from step ${at} (${(at / STEPS).toFixed(2)}s) on, ` : ''}the last one `);
+  missing();
+  return finish({ file: short(game, file), step, seconds: round(step / STEPS), width, height, pictures: taken.length, camera, drawn, look, numbers, problems: empty ? [{ where: `the picture after ${step} steps`, ...empty }] : empties, drawnIn: 'software' });
 }
