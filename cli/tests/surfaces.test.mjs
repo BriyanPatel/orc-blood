@@ -89,7 +89,10 @@ test('the first picture a player sees has the file that only the picture asked f
     await other.waitForTimeout(500);
     assert.equal(await other.locator('#loading').count(), 1, 'it waits for the file');
     await other.clock.runFor(21000);
-    await other.waitForFunction(() => !document.querySelector('#loading'), null, { timeout: 8000 });
+    // Asked from here, because the page's own clock may stand still after runFor.
+    let gone = false;
+    for (const from = Date.now(); !gone && Date.now() - from < 8000; await new Promise((done) => { setTimeout(done, 100); })) gone = await other.locator('#loading').count() === 0;
+    assert.ok(gone, 'nobody waits twice for the same file');
   } finally { await browser?.close(); server.close(); server.closeAllConnections(); }
 });
 
