@@ -7,12 +7,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { throwAway } from '../cli/lib/cache.mjs';
 
 const root = path.join(import.meta.dirname, '..'), [from, ...only] = process.argv.slice(2);
 const stop = (why) => { console.error(`try-upgrade: ${why}`); process.exit(2); };
 if (!from) stop('say from which commit or tag: node tools/try-upgrade.mjs COMMIT [STARTER...]');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-upgrade-')), old = path.join(work, 'engine');
-process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));
+process.on('exit', () => throwAway(work));
 const run = (cwd, orc, ...args) => spawnSync(process.execPath, [path.join(orc, 'cli/orc.mjs'), ...args], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
 // A clone, so that the older orc finds its commit.
 try { execFileSync('git', ['clone', '-q', '--no-checkout', root, old]); execFileSync('git', ['-C', old, 'checkout', '-q', '--detach', execFileSync('git', ['-C', root, 'rev-parse', `${from}^{commit}`], { encoding: 'utf8' }).trim()]); } catch { stop(`there is no commit ${from} here`); }

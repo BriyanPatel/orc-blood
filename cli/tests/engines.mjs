@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { throwAway } from '../lib/cache.mjs';
 
 const HERE = import.meta.dirname, ORC = path.join(HERE, '../orc.mjs');
 export function engine() {
@@ -49,6 +50,6 @@ export function engine() {
     read: (name, f) => fs.readFileSync(path.join(at, name, f), 'utf8'),
     /** Every file of a game with its text, without what orc keeps for itself. */
     all: (name) => Object.fromEntries(fs.readdirSync(path.join(at, name), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(path.join(at, name), path.join(e.parentPath, e.name))).filter((f) => !/^(\.orc|\.blood)\//.test(f)).sort().map((f) => [f, fs.readFileSync(path.join(at, name, f), 'latin1')])),
-    end: () => fs.rmSync(at, { recursive: true, force: true }),
+    end: () => throwAway(at),
   };
 }
