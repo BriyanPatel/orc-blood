@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Keeps private things out of this repo, for good: its history will be public one day.
-// Usage: node tools/guard.mjs [--staged | --message FILE | --push | --built FOLDER] [--need-words]
+// Usage: node tools/guard.mjs [--staged | --message FILE | --push | --built FOLDER [--grant NAME]] [--need-words]
 //   nothing         everything Git would show: all branches and tags, every commit, every file that was ever in one
 //   --staged        what the next commit takes in, and who makes it (.githooks/pre-commit, pre-merge-commit)
 //   --message FILE  a commit's message (.githooks/commit-msg)
 //   --push          as nothing, and also what Git says on standard input that it is about to push (.githooks/pre-push)
 //   --built FOLDER  a finished game: every file, compiled and compressed ones too
+//   --grant NAME    only with --built: this one folder may carry the few private words that the grant NAME gives, see below
 //   --need-words    fail when the list of private words is missing, instead of saying that it wasn't checked
 // The list, one word or phrase a line, comes from ORC_BLOOD_PRIVATE_WORDS or ~/.config/orc-blood/private-words.txt.
 // It is never in the repo, and a finding says only which line of it was met.
@@ -13,6 +14,11 @@
 // So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
 // `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
+// A grant is for a page of ours that has to say one of those words, and never for this repo. It stands in a private file of its own,
+// ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json, and nothing uses it that doesn't name it:
+//   { "NAME": { "folder": "/the/one/folder", "texts": { "index.html": { "Zorb Quest": 3, "https://zorb.example/": 1 } }, "names": ["pictures/zorb.webp"] } }
+// `texts`: in exactly this file exactly this text, whole, with the same capitals, and no more often than the number says. `names`: a file that may be called so; what is
+// in it is looked at as always. Another folder, file or way to write it stays refused, and so do keys, addresses and folders.
 // It can't see what is drawn in a picture, spoken in a sound, encrypted, or written in base64. A person or an agent looks.
 // Exit code: 0 clean, 1 something found, 2 it couldn't look.
 import { execFileSync } from 'node:child_process';
@@ -103,16 +109,25 @@ const asShown = (s) => s.replace(/&(?:#0*([1-9]\d{0,6});?|#x0*([1-9a-f][0-9a-f]{
   const n = ten ? Number(ten) : sixteen ? parseInt(sixteen, 16) : 0;
   return name ? NAMED[name.toLowerCase()] ?? all : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
 });
-function look(where, given, isText = true, allowed = [], list = words) {
-  const shown = same(asShown(given));
-  lookOnce(where, given, isText, allowed, list);
-  // All of it once more. What was told already is told once; leaving anything out here would leave a way through.
-  if (shown !== same(given)) lookOnce(where, shown, isText, allowed, list);
+/** Where `s` stands in a text by itself and not as a part of a longer name or path: [from, to] each. */
+function alone(text, s) {
+  const out = [];
+  for (let i = -1; (i = text.indexOf(s, i + 1)) >= 0;) if (!/[\p{L}\p{N}_./-]$/u.test(text.slice(Math.max(0, i - 2), i)) && !/^([\p{L}\p{N}_/-]|\.[\p{L}\p{N}])/u.test(text.slice(i + s.length, i + s.length + 3))) out.push([i, i + s.length]);
+  return out;
 }
-function lookOnce(where, given, isText, allowed, list) {
+let granted = 0;
+function look(where, given, isText = true, allowed = [], list = words, grant = {}) {
+  const shown = same(asShown(given));
+  lookOnce(where, given, isText, allowed, list, grant);
+  // All of it once more. What was told already is told once; leaving anything out here would leave a way through.
+  if (shown !== same(given)) lookOnce(where, shown, isText, allowed, list, grant);
+}
+function lookOnce(where, given, isText, allowed, list, grant) {
   const text = same(given), place = (i) => (isText ? `${where}:${text.slice(0, i).split('\n').length}` : where);
   for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !(what === MAIL && allowed.includes(m[0]))) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
-  for (const [n, re] of list) for (const m of text.matchAll(re)) { say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
+  // A find is fine only when all of it lies inside a granted text: what is longer than that is another word.
+  const free = Object.entries(grant).flatMap(([g, times]) => alone(text, same(g)).slice(0, times));
+  for (const [n, re] of list) for (const m of text.matchAll(re)) { if (free.some(([from, to]) => m.index >= from && m.index + m[0].length <= to)) { granted += 1; continue; } say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
 }
 // Readable pieces only: between them random bytes would look like short words.
 const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join('\n');
@@ -123,14 +138,14 @@ function lookAmong(where, s) {
   const lines = same((s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} \t\n\r]{4,}/gu) ?? []).join('\0')), whole = same(s);
   for (const [n, re, alone] of everywhere) if (lines.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n);
 }
-function lookText(where, bytes, allowed) {
-  look(where, bytes.toString('utf8'), true, allowed);
+function lookText(where, bytes, allowed, grant) {
+  look(where, bytes.toString('utf8'), true, allowed, words, grant);
   if (bytes.toString('utf8').includes('\ufffd')) look(where, bytes.toString('latin1'));
 }
 // `name`: what the file is called without the endings of what was unpacked already.
-function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where) {
+function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where, grant = {}) {
   if (isText) {
-    lookText(where, bytes, allowed);
+    lookText(where, bytes, allowed, grant);
   } else {
     const s = bytes.toString('utf8');
     lookAmong(where, s);
@@ -169,7 +184,7 @@ function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where) {
 
 const isText = (name, bytes) => (TEXT.has(path.extname(name)) || BARE.has(name)) && !bytes.includes(0);
 // The notices name a file by its whole path: `banana.png` says nothing about `a.png`.
-const noticed = (tree, name) => { for (let i = -1; (i = tree.notices.indexOf(name, i + 1)) >= 0;) if (!/[\p{L}\p{N}_./-]$/u.test(tree.notices.slice(0, i)) && !/^([\p{L}\p{N}_/-]|\.[\p{L}\p{N}])/u.test(tree.notices.slice(i + name.length))) return true; return false; };
+const noticed = (tree, name) => alone(tree.notices, name).length > 0;
 // `tree`: the list and the notices that go with this file.
 function kind(name, mode, tree, where, bytes) {
   if (mode === '160000') { say(where, 'another repo inside this one', 'Bring it in as a package'); return false; }
@@ -200,7 +215,25 @@ function treeOf(at, bytes = maybe('show', `${at}:${LIST}`), notices = maybe('sho
 const address = (where, mail) => { if (!HIDDEN.test(mail)) say(where, 'an address that isn\'t GitHub\'s hidden one', 'git config user.email NUMBER+NAME@users.noreply.github.com, then make it again'); };
 const mailOf = (line) => /<([^>]*)>/.exec(line)?.[1] ?? '';
 
+/** What this one folder may carry: { texts, names }. Whatever is odd about it ends here, and nothing of it is said. */
+function grantFor(folder) {
+  if (!has('--grant')) return { texts: {}, names: [] };
+  if (!has('--built') || has('--staged') || has('--message') || has('--push')) stop('--grant is only for a finished folder, with --built. What goes into the repo gets none.');
+  const at = path.join(os.homedir(), '.config/orc-blood/grants.json'), name = after('--grant');
+  let all = null;
+  try { all = JSON.parse(process.env.ORC_BLOOD_GRANTS || fs.readFileSync(at, 'utf8')); } catch { stop('there are no grants that can be read. They stand in ~/.config/orc-blood/grants.json; the head of tools/guard.mjs says how.'); }
+  const g = name && Object.hasOwn(all ?? {}, name) ? all[name] : null, object = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  if (!g) stop('there is no grant of that name');
+  if (!object(g)) stop('that grant isn\'t written as the head of tools/guard.mjs shows');
+  const { folder: one, texts = {}, names = [], ...more } = g;
+  if (typeof one !== 'string' || !path.isAbsolute(one) || !object(texts) || !Object.values(texts).every((f) => object(f) && Object.entries(f).every(([s, n]) => s.trim() && Number.isInteger(n) && n > 0)) || !Array.isArray(names) || !names.every((s) => typeof s === 'string' && s.trim()) || Object.keys(more).length) stop('that grant isn\'t written as the head of tools/guard.mjs shows');
+  const real = (f) => { try { return fs.realpathSync(f); } catch { return null; } };
+  if (real(one) !== real(folder)) stop('that grant is for another folder');
+  return { texts, names };
+}
+
 let what;
+if (has('--grant') && !has('--built')) grantFor('');
 if (has('--message')) {
   // Whole: `git commit -m` keeps lines that begin with #.
   lookIn('message', fs.readFileSync(after('--message')), true);
@@ -208,6 +241,7 @@ if (has('--message')) {
 } else if (has('--built')) {
   if (!after('--built') || !fs.existsSync(after('--built'))) stop('there is no such folder');
   const folder = path.resolve(after('--built'));
+  const grant = grantFor(folder);
   const all = fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory());
   if (!all.length) stop('that folder is empty');
   // On the page of licences that `orc publish` writes, the addresses stay that the licence texts of the engine and of Blood
@@ -215,12 +249,12 @@ if (has('--message')) {
   const kept = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, path.basename(LIST)), 'utf8'))['publish/licences.html']?.addresses ?? [];
   for (const e of all) {
     const f = path.join(e.parentPath, e.name), name = path.relative(folder, f);
-    look(`name of ${name}`, name, false);
+    look(`name of ${name}`, name, false, [], words, grant.names.includes(name) ? { [name]: 1 } : {});
     if (!e.isFile()) { say(name, 'a link, or no file at all', 'Put the file itself here'); continue; }
     const bytes = fs.readFileSync(f);
-    lookIn(name, bytes, isText(name, bytes), 0, name === 'licences.html' ? kept : []);
+    lookIn(name, bytes, isText(name, bytes), 0, name === 'licences.html' ? kept : [], name, Object.hasOwn(grant.texts, name) ? grant.texts[name] : {});
   }
-  what = `${all.length} built files`;
+  what = `${all.length} built files${has('--grant') ? `, ${granted} finds covered by the grant` : ''}`;
 } else if (has('--staged')) {
   const tree = treeOf(''), changed = new Set(git('diff', '--cached', '--name-only', '--no-renames', '--diff-filter=d', '-z').toString().split('\0').filter(Boolean));
   // All that is there and not only what changes: a file may lose its line in the list, or its notice, and then it is looked at as if it were new.

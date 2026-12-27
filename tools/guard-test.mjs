@@ -209,6 +209,40 @@ try {
   for (const [n, c] of [['between zeros', Buffer.from('\0\x01\0q8y\0quillfeather\0')], ['among readable ones', Buffer.from('\0\xffa (q8y) and quillfeather\0', 'latin1')], ['with two bytes a letter', Buffer.from('\0q8y\0 quillfeather', 'utf16le')], ['packed', zlib.gzipSync('by q8y\nand quillfeather')]]) both(`marked words ${n}`, { 'a.bin': c, ...listed('a.bin') }, 0);
   both('one without the mark beside them', { 'a.bin': Buffer.from('\0q8y\0Q7x\0'), ...listed('a.bin') }, 1, 'line 4 of the list');
   want('a mark without a word', spawnSync('node', [guard, '--need-words'], { cwd: r.dir, env: { ...r.env, ORC_BLOOD_PRIVATE_WORDS: 'zorgblatt\nonly in texts: ' }, encoding: 'utf8' }), 2, 'line 2 of the list');
+
+  // A grant: one finished folder may say exactly this, in exactly these files
+  {
+    const page = '<h1>Zorgblatt Quest</h1> <a href="https://zorgblatt.example/">play</a> <img src="pics/zorgblatt.webp">', d = built('a page with private words and no grant', { 'index.html': page }, 1, 'line 2 of the list');
+    const g = { folder: d, texts: { 'index.html': { 'Zorgblatt Quest': 2, 'https://zorgblatt.example/': 1, 'pics/zorgblatt.webp': 1 } }, names: ['pics/zorgblatt.webp'] }, put = (n, c) => { fs.mkdirSync(path.dirname(path.join(d, n)), { recursive: true }); fs.writeFileSync(path.join(d, n), c); };
+    const go = (grants, ...a) => spawnSync('node', [guard, '--need-words', ...a], { cwd: r.dir, env: { ...r.env, ORC_BLOOD_GRANTS: typeof grants === 'string' ? grants : JSON.stringify(grants) }, encoding: 'utf8' }), use = (x = {}, dir = d) => go({ page: { ...g, ...x } }, '--built', dir, '--grant', 'page');
+    put('pics/zorgblatt.webp', Buffer.from([1, 0, 2]));
+    want('what the grant gives', use(), 0, '4 finds covered');
+    want('the same folder without naming it', go({ page: g }, '--built', d), 1, 'line 2 of the list');
+    const page1 = (more, says = 1, n = 'line 2 of the list') => { put('index.html', `${page}\n${more}`); return [use(), says, n]; };
+    for (const [n, more] of [['in small letters', 'zorgblatt quest'], ['a part of it', 'Zorgblatt'], ['inside a longer name', 'https://zorgblatt.example/secret'], ['with something before it', 'my-Zorgblatt Quest'], ['with an ending', 'Zorgblatt Quest.exe'], ['written with numbers', 'z&#111;rgblatt'], ['in a comment', '<!-- the zorgblatt repo -->']]) want(`the word ${n} is not in the grant`, ...page1(more));
+    want('another word', ...page1('the secret castle', 1, 'line 1 of the list'));
+    want('a key beside it', ...page1(key, 1, 'an access key'));
+    want('an address beside it', ...page1(at('jo', 'zorgblatt.example'), 1, 'a mail address'));
+    want('once more, at the end of a sentence', ...page1('This is Zorgblatt Quest.', 0, '5 finds'));
+    want('more often than it says', ...page1('Zorgblatt Quest, Zorgblatt Quest', 1, 'index.html:2'));
+    want('the address a second time', ...page1('https://zorgblatt.example/', 1, 'index.html:2'));
+    put('index.html', page);
+    put('other.html', 'Zorgblatt Quest'); want('the same text in another file', use(), 1, 'other.html:1'); fs.rmSync(path.join(d, 'other.html'));
+    put('deep/index.html', 'Zorgblatt Quest'); want('a file of that name in another folder', use(), 1, 'deep/index.html:1'); fs.rmSync(path.join(d, 'deep'), { recursive: true });
+    put('pics/zorgblatt.png', Buffer.from([1, 0])); want('another file called so', use(), 1, 'name of pics/[...].png'); fs.rmSync(path.join(d, 'pics/zorgblatt.png'));
+    put('pics/zorgblatt.webp', Buffer.from('\0by zorgblatt\0')); want('the word inside the picture', use(), 1, 'line 2 of the list');
+    want('nor when the picture is in the texts', use({ texts: { ...g.texts, 'pics/zorgblatt.webp': { 'by zorgblatt': 1, zorgblatt: 1 } } }), 1, 'line 2 of the list'); put('pics/zorgblatt.webp', Buffer.from([1, 0, 2]));
+    const copy = fs.mkdtempSync(path.join(base, 'c')); fs.cpSync(d, copy, { recursive: true });
+    want('a copy of the folder', use({}, copy), 2, 'another folder'); want('a folder inside it', use({}, path.join(d, 'pics')), 2, 'another folder');
+    want('an unknown name', go({ page: g }, '--built', d, '--grant', 'pag'), 2, 'no grant of that name'); want('a name that every object has', go({ page: g }, '--built', d, '--grant', 'constructor'), 2, 'no grant of that name');
+    want('no name', go({ page: g }, '--built', d, '--grant'), 2, 'no grant of that name');
+    want('grants that can\'t be read', go('{ "zorgblatt', '--built', d, '--grant', 'page'), 2, 'no grants');
+    for (const [n, x] of [['no folder', { folder: undefined }], ['a folder without its beginning', { folder: 'out' }], ['a text by itself', { texts: { 'index.html': 'Zorgblatt Quest' } }], ['a list without numbers', { texts: { 'index.html': ['Zorgblatt Quest'] } }], ['an empty text', { texts: { 'index.html': { '': 1 } } }], ['no real number', { texts: { 'index.html': { 'Zorgblatt Quest': true } } }], ['a word too many', { all: true }]]) want(`a grant with ${n}`, use(x), 2, 'isn\'t written as');
+    // never for the repo, whatever is asked for
+    const q = repo({ 'index.html': page, ...listed('x') }), repoGrant = JSON.stringify({ page: { ...g, folder: q.dir } }), ask = (...a) => spawnSync('node', [guard, ...a], { cwd: q.dir, env: { ...q.env, ORC_BLOOD_GRANTS: repoGrant }, encoding: 'utf8', input: '' });
+    fs.writeFileSync(path.join(r.dir, 'm'), 'for Zorgblatt Quest'); fs.appendFileSync(path.join(q.dir, 'index.html'), '\n'); q.git('add', '-A');
+    for (const a of [[], ['--staged'], ['--push'], ['--message', path.join(r.dir, 'm')]]) { want(`the repo with a grant lying there, ${a[0] ?? 'all of it'}`, ask(...a), 1, 'line 2 of the list'); want(`the repo naming one, ${a[0] ?? 'all of it'}`, ask(...a, '--grant', 'page'), 2, 'only for a finished folder'); want(`the repo naming one beside --built, ${a[0] ?? 'all of it'}`, ask(...a, '--built', q.dir, '--grant', 'page'), a.length ? 2 : 1, a.length ? 'only for a finished folder' : 'FAIL'); }
+  }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);
 process.exit(bad ? 1 : 0);
