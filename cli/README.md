@@ -3,7 +3,7 @@
 The one command of ORC BLOOD. It is written in Node, without packages. It brings what it works with itself: Blood, clang and the linker, and Playwright with Chrome's build without a window, which draws in software.
 
 ```sh
-node cli/orc.mjs doctor --install    # once: 470 MB to fetch, about 700 MB on the disk
+node cli/orc.mjs doctor --install    # once: 470 MB to fetch, about 850 MB on the disk after the first game
 npm install -g ./cli                # once, if you like: then it is just `orc`; keep this folder
 orc help
 ```
