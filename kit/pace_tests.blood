@@ -25,6 +25,16 @@ test "a far too slow one is helped within half a second" {
     while p.step == 2 { let _ = p.took(66.7, 60.0) ; took += 66.7 }
     assert p.step == 0 && took < 2600.0
 }
+test "one that shows two pictures a second gets help within six seconds" {
+    let p = pace(2, COSTS)
+    let took: f32 = 0.0
+    while p.step > 0 { let _ = p.took(500.0, 480.0) ; took += 500.0 }
+    assert took < 6100.0
+}
+test "single long pictures, as at the start, change nothing" {
+    let p = pace(2, COSTS)
+    for i in 0..3000u64 { if i % 25 == 3 { let _ = p.took(900.0, 850.0) } else { let _ = p.took(16.667, 7.0) } ; assert p.step >= 2 }
+}
 test "whatever the computer, it settles and pictures come in time" {
     for k in 1..60u64 {
         let ms = k.to_f32() * 0.12
@@ -57,7 +67,7 @@ test "a computer that gets hot goes down once and doesn't jump back and forth" {
 test "pauses, no answers and odd numbers are passed over" {
     let p = pace(2, COSTS)
     for _ in 0..500u64 {
-        for (a, b) in [(1000.0f32, 5.0f32), (16.0, 0.0), (std.f32.NAN, 5.0), (16.0, std.f32.INFINITY), (-1.0, 3.0)] { assert !p.took(a, b) }
+        for (a, b) in [(3000.0f32, 5.0f32), (16.0, 0.0), (std.f32.NAN, 5.0), (16.0, std.f32.INFINITY), (-1.0, 3.0)] { assert !p.took(a, b) }
     }
     assert p.step == 2 && pace(9, []).step == 0
 }

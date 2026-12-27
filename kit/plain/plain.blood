@@ -112,7 +112,7 @@ struct Painter {
     wide: u32 = 0
     high: u32 = 0
     /// The size of the light, which may be another than the screen's.
-    inner: (u32, u32) = (0, 0)
+    inner: (u32, u32)
     ease: Ease
     pace: Option<kit.Pace> = .None
     /// Sizes of the glow.
@@ -130,7 +130,7 @@ fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
     let light = sun_of(level, mut out)
     let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
+    Painter { out, level, light, seen, inner: (0, 0), ease: if level == 0 { LOW } else if level == 1 { MEDIUM } else { HIGH }, counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
