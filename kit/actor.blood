@@ -80,7 +80,7 @@ pub fn Actor.passes(a: Actor, clip: str, long: f32, seconds: [f32]) -> bool {
     for t in seconds {
         if !t.is_finite() { continue }
         let (was, now) = (v.was_at - t.to_f64(), v.at - t.to_f64())
-        if v.once { if was < 0.0 && now >= 0.0 { return true } } else if long > 0.0 && long.is_finite() {
+        if v.once { if (was < 0.0 || v.was_at == 0.0 && was == 0.0) && now >= 0.0 { return true } } else if long > 0.0 && long.is_finite() {
             if (now / long.to_f64()).floor() > (was / long.to_f64()).floor() { return true }
         }
     }

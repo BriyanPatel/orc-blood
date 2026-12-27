@@ -275,5 +275,9 @@ test "a clip passes a second once in every round, and in one step only" {
     for _ in 0..60 { a.stay("Walk", 0.3) ; a.step(HOME, AHEAD) ; assert !a.passes("Walk", 0.8, [0.3]) }
     steps = 0
     for _ in 0..200 { a.play_once("Jump") ; a.step(HOME, AHEAD) ; if a.passes("Jump", 0.6, [0.5]) { steps += 1 } }
+    // its very beginning counts, too
+    let first = 0u32
+    for _ in 0..60 { a.play_once("Hop") ; a.step(HOME, AHEAD) ; if a.passes("Hop", 0.6, [0.0]) { first += 1 } }
+    assert first == 1
     assert steps == 1 && !actor("x.glb", 1.0, HOME).passes("Jump", 0.6, [0.5])
 }

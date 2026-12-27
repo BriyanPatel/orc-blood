@@ -96,6 +96,18 @@ test "a card names the second at which all feet are down, and none when one is a
     assert b.card().contains("\"stands\":\"0.5\"")
     let c = of(walks([0.3, 0.3, 0.3, 0.0, 0.0], [0.0, 0.0, 0.3, 0.3, 0.3]))?
     assert c.stands_at("go").is_none() && c.stands_at("fly").is_none() && c.card().contains("\"stands\":\"\"")
+    // a robe whose hem is on the ground hangs on what both feet hang on: they are two feet all the same, and the hem is none
+    let m = walks([0.3, 0.0, 0.0, 0.0, 0.3], [0.0, 0.0, 0.3, 0.0, 0.0])
+    let robe = m.clone()
+    for (x, z) in [(0.2f32, 0.3f32), (-0.2, 0.3), (0.0, -0.3)] {
+        for v in [x, 0.0f32, z, 0.0, 1.0, 0.0, 0.0, 0.0] { robe.meshes[0].verts.push(v) }
+        for v in [1u8, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0] { robe.meshes[0].skin.push(v) }
+    }
+    for i in [6u32, 7, 8] { robe.meshes[0].indices.push(i) }
+    robe.meshes[0].primitives[0].index_count = 9
+    robe.meshes[0].primitives[0].vertex_count = 9
+    let (bare, robed) = (of(move m)?, of(move robe)?)
+    assert !bare.lands("go").is_empty() && robed.lands("go") == bare.lands("go") && robed.stands_at("go") == bare.stands_at("go")
     // one foot tells nothing
     assert of(heron(STRAIGHT))?.stands_at("sway").is_none()
 }

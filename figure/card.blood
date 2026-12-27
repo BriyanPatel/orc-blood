@@ -132,24 +132,37 @@ priv fn Body.treads(b: Body, c: u64, soles: [Vec<(u64, f32, model.Vec3)>]) -> Ve
     tracks
 }
 priv fn lowest(tracks: [Vec<model.Vec3>]) -> f32 { let low = std.f32.MAX ; for now in tracks { for p in now { low = std.f32.min(low, p.y) } } ; low }
-/// For each sole the foot it belongs to.
-priv fn Body.feet_of(b: Body, soles: [Vec<(u64, f32, model.Vec3)>]) -> Vec<u64> {
-    // the joint that holds each sole most, and of those the uppermost: heel and toes are one foot
-    let held: Vec<u64> = []
-    for s in soles { let (best, most) = (0u64, -1.0f32) ; for (j, share, _) in s { if share > most { most = share ; best = j } } ; held.push(best) }
-    let feet: Vec<u64> = []
+/// For each sole the foot it belongs to, or NOWHERE.
+priv fn Body.feet_of(b: Body, soles: [Vec<(u64, f32, model.Vec3)>], tall: f32) -> Vec<u64> {
+    let places: Vec<model.Affine> = []
+    b.model.places(b.model.rest_pose(), mut places)
+    // the joint that holds each sole most
+    let (held, ground): (Vec<u64>, f32) = ([], std.f32.MAX)
+    for s in soles {
+        let (best, most, y) = (0u64, -1.0f32, 0.0f32)
+        for (j, share, at) in s { if share > most { most = share ; best = j } ; y += places[j].point(at).y * share }
+        held.push(best)
+        ground = std.f32.min(ground, y)
+    }
+    // of those above it that are as low as an ankle the uppermost: heel and toes are one foot. A hip that holds something on the ground, the hem of a robe,
+    // is above both feet and is none itself
+    let (feet, hems): (Vec<u64>, Vec<u64>) = ([], [])
     for j in held {
         let (top, at) = (j, b.model.nodes[j].parent)
-        while at is .Some(up) { if held.contains(up) { top = up } ; at = b.model.nodes[up].parent }
+        while at is .Some(up) {
+            if held.contains(up) { if places[up].m[7] - ground < tall * 0.2 { top = up } else if !hems.contains(up) { hems.push(up) } }
+            at = b.model.nodes[up].parent
+        }
         feet.push(top)
     }
+    for i in 0..feet.len() { if hems.contains(feet[i]) { feet[i] = NOWHERE } }
     feet
 }
 priv fn Body.lands_by(b: Body, c: u64, tracks: [Vec<model.Vec3>], soles: [Vec<(u64, f32, model.Vec3)>], tall: f32) -> Vec<f32> {
     if tracks.len() < 3 || b.model.clips[c].length > 4.04 || !(tall > 0.0 && tall.is_finite()) { return [] }
-    let feet = b.feet_of(soles)
+    let feet = b.feet_of(soles, tall)
     let names: Vec<u64> = []
-    for f in feet { if !names.contains(f) { names.push(f) } }
+    for f in feet { if f != NOWHERE && !names.contains(f) { names.push(f) } }
     let out: Vec<f32> = []
     for foot in names {
         let (high, low, top): (Vec<f32>, f32, f32) = ([], std.f32.MAX, -std.f32.MAX)
@@ -188,9 +201,9 @@ pub fn Body.stands_at(b: Body, clip: str) -> Option<f32> {
 }
 priv fn Body.stands_by(b: Body, tracks: [Vec<model.Vec3>], soles: [Vec<(u64, f32, model.Vec3)>], tall: f32) -> Option<f32> {
     if tracks.is_empty() || !(tall > 0.0 && tall.is_finite()) { return .None }
-    let feet = b.feet_of(soles)
+    let feet = b.feet_of(soles, tall)
     let names: Vec<u64> = []
-    for f in feet { if !names.contains(f) { names.push(f) } }
+    for f in feet { if f != NOWHERE && !names.contains(f) { names.push(f) } }
     if names.len() < 2 { return .None }
     let places: Vec<model.Affine> = []
     b.model.places(b.model.rest_pose(), mut places)
