@@ -58,6 +58,7 @@ test('it serves this game to this computer and nothing else, opens nothing by it
     assert.ok(!fs.existsSync(g.file('opened')), 'no window without a terminal');
     assert.match((await ask(o.url)).text, /orc-reload\.js/);
     assert.equal((await ask(`${o.url}game.wasm`)).type, 'application/wasm');
+    for (const f of fs.readdirSync(path.join(import.meta.dirname, '../web'))) assert.notEqual((await ask(o.url + f)).type, 'application/octet-stream', `${f} has a type of its own`);
     assert.equal((await ask(`${o.url}assets/colours.txt`)).text, 'red\n');
     for (const p of ['workspace.blood', '..%2f..%2fetc%2fpasswd', 'assets/..%2fworkspace.blood', 'assets/../../workspace.blood', 'game/game.blood', '%E0%A4%A']) assert.ok((await ask(o.url + p)).code >= 400, p);
     assert.equal((await ask(o.url, { headers: { host: 'example.com' } })).code, 403, 'a foreign name that leads here');
