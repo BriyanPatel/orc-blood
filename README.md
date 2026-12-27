@@ -35,7 +35,7 @@ In an empty folder, start your coding agent and say:
 
 > Clone https://github.com/TheOrcDev/orc-blood, read skills/orc-blood/SKILL.md in it, and make me a small 3D game: YOUR IDEA
 
-The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play.
+The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play. No idea yet, or do you want to say more about how it should look? [orcblood.dev](https://www.orcblood.dev) has a longer prompt that you can change line by line, and a hundred examples.
 
 If you make games more often, give your agent the skill for good, from the folder in which you cloned the repo:
 
