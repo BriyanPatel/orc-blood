@@ -68,7 +68,7 @@ priv fn limb(b: Bone, end: model.Vec3, own: u64, up: u64, to: u64, mut verts: Ve
     }
     for r in 0..RINGS - 1 { for s in 0..SIDES {
         let (a, b2) = (first + r * SIDES + s, first + r * SIDES + (s + 1) % SIDES)
-        for i in [a, a + SIDES, b2, b2, a + SIDES, b2 + SIDES] { indices.push(i) }
+        for i in [a, b2, a + SIDES, b2, b2 + SIDES, a + SIDES] { indices.push(i) }
     } }
 }
 

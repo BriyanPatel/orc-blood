@@ -38,7 +38,7 @@ test "what the card gets for a joint is what the model computes, from the camera
     assert w.put(0, b, f, 7) && w.put(0, b, f, 8) && !w.put(1, b, f, 0)
     let _ = w.send(mut c)
     // six joints a figure: five of the skin, and the hat's node
-    assert w.rows.len() == 2 * 6 * 12 && w.parts().len() == 2 && w.parts()[1].many == 2 && w.parts()[1].first_index == 3 && w.parts()[1].from == 2
+    assert w.rows.len() == 2 * 6 * 12 && w.parts().len() == 2 && w.parts()[1].many == 2 && w.parts()[1].first_index == 3 && w.parts()[1].from == 24
     // the list: where each figure's joints begin for each part, and its number
     let b2 = c.bytes()
     let r = std.bytes.Reader.new(b2[b2.len() - 48..b2.len()])
@@ -64,10 +64,11 @@ test "nothing is made twice or drawn before it is there, however many come" {
         for _ in 0..many { assert w.put(a, b, f, 0) }
         assert !w.put(a, other, Figure.new(other), 0) && !w.put(1, b, f, 0)
         // it says when the joints lie in another buffer: 6 a figure, room for 64 at first
-        assert w.send(mut c) == (many == 30 || many == 200)
+        assert w.grows() == (many == 30 || many == 200) && w.send(mut c) == (many == 30 || many == 200) && !w.grows()
         assert w.parts().len() == (if many > 0 { 2 } else { 0 })
         w.draw(mut c)
     }
+    w.free(mut c)
     w.free(mut c)
     let there: Vec<u32> = []
     let (room, lines) = (0u32, 0u32)
@@ -108,7 +109,7 @@ test "a hundred of a kind are as many draws as one, and one mesh" {
 
 /// What the vertex shader does, on numbers: a corner of part `p` for the k-th figure, out of the buffer and the list.
 priv fn drawn(w: Crew, buffer: [f32], list: [u32], p: Part, k: u64, m: model.Mesh, v: u64) -> model.Vec3 {
-    let (joints, shape) = (list[(p.from.to_u64() + k) * 3].to_u64(), list[(p.from.to_u64() + k) * 3 + 2].to_u64())
+    let (joints, shape) = (list[p.from.to_u64() / 4 + k * 3].to_u64(), list[p.from.to_u64() / 4 + k * 3 + 2].to_u64())
     let c = v3(m.verts[v * 8], m.verts[v * 8 + 1], m.verts[v * 8 + 2])
     if shape > 0 {
         for i in 0..buffer[shape * 4].to_u64() {
@@ -172,4 +173,27 @@ test "shapes come by name, the strongest eight of them, and only where they are 
     w.clear(v3(0.0, 0.0, 0.0))
     let _ = w.put(k, b, grown, 0)
     assert w.shapes[0].is_none()
+}
+
+test "meshes in one skin share its joints, and a part of another crew is not drawn" {
+    let m = heron(crooked())
+    for _ in 0..3 { m.nodes.push(m.nodes[5].clone()) }
+    let b = of(move m)?
+    let c = render.Commands.new()
+    let (w, x) = (Crew.new(960, mut c), Crew.new(1200, mut c))
+    let _ = w.add(b, mut c)
+    let _ = x.add(b, mut c)
+    w.clear(v3(std.f32.NAN, 0.0, 0.0))
+    let _ = w.put(0, b, Figure.new(b), 0)
+    let _ = w.send(mut c)
+    assert w.parts().len() == 4 && w.rows.len() == 5 * 12
+    for v in w.rows { assert v.is_finite() }
+    c.clear()
+    x.draw_part(w.parts()[0], mut c)
+    assert c.bytes().len() == 0
+    let old = w.parts()[3]
+    w.free(mut c)
+    c.clear()
+    w.draw_part(old, mut c)
+    assert c.bytes().len() == 0
 }
