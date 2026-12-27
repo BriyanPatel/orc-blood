@@ -100,7 +100,7 @@ test('what is inside a file is told by its first bytes', () => {
 test('a part of a file goes round, and its two numbers have to be some', () => {
   const of = (more) => readSounds({ has: () => true, text: () => JSON.stringify([{ name: 'music', loops: true, file: 'music.mp3', ...more }]) });
   assert.deepEqual([of({ from: 0.12, long: 2 })[0].from, of({ from: 0, long: 2 })[0].long, of({})[0].long], [0.12, 2, undefined]);
-  for (const more of [{ from: 0.12 }, { long: 2 }, { from: -1, long: 2 }, { from: 0, long: 0 }, { from: null, long: 2 }, { from: 0, long: 2, loops: false }, { from: 0, long: 2, file: undefined }]) assert.throws(() => of(more), /goes round/, JSON.stringify(more));
+  for (const more of [{ from: 0.12 }, { long: 2 }, { from: -1, long: 2 }, { from: 0, long: 0 }, { from: 0.02, long: 0.08 }, { from: 0.12, long: 0.19 }, { from: null, long: 2 }, { from: 0, long: 2, loops: false }, { from: 0, long: 2, file: undefined }]) assert.throws(() => of(more), /goes round/, JSON.stringify(more));
 });
 test('the page lets exactly that part go round, and other loops whole', async () => {
   for (const [duration, want] of [[2.24, [true, 0.12, 2.12, [0, 0.12]]], [2.1, [true, undefined, undefined, [0, 0]]]]) {
@@ -124,4 +124,6 @@ test('only the part is measured; a file that ends too soon and one that goes on 
   const bass = Float32Array.from({ length: Math.round(RATE * 2.24) }, (_, i) => Math.sin(2 * Math.PI * 60 * (i / RATE - 0.12)) * 0.5), p = partOf([bass], { from: 0.12, long: 1.999 });
   assert.deepEqual(p.hints, []); const told = judged('a', measureAll(p.channels, true).m, true, 'a.mp3', true).hints.find((h) => /doesn't fit/.test(h.what)); assert.match(told.fix, /two numbers in \.loop_part/); assert.doesNotMatch(told.fix, /\.wav/);
   assert.match(partOf([whole(0)], { from: 0.02, long: 2 }).hints[0].fix, /-ss 1\.88 -t 2\.24 /);
+  // for the shortest part there may be, the line for ffmpeg begins inside the loop's three rounds and ends there
+  const [, ss, t] = /-ss (\S+) -t (\S+) /.exec(partOf([whole(0)], { from: 0.02, long: 0.2 }).hints[0].fix).map(Number); assert.ok(ss >= 0 && ss + t <= 0.6, `${ss} ${t}`);
 });
