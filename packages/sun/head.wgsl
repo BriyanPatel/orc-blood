@@ -18,7 +18,8 @@ struct Sun {
   fog_warm: vec4f,        // colour towards the sun; w: how narrow the glow is
   sky_top: vec4f,
   eye: vec4f,             // the camera in the world, seconds
-  air: vec4f,             // thickness everywhere alike, per metre; the height of the mist's floor
+  air: vec4f,             // thickness everywhere alike, per metre; the height of the mist's floor; a haze that thickens with the square of the
+                          //   distance: 1.732 over the metres at which a twentieth is left
   maps: vec4f,            // shadow maps, looks into them for a pixel, number of the picture
   cascades: array<Cascade, 8>,
 }

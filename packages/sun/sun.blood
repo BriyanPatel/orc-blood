@@ -43,7 +43,7 @@ pub struct Day {
     pub horizon: render.Vec3 = render.Vec3 { x: 0.5, y: 0.63, z: 0.74 }
     /// How much of the light comes from everywhere, 0 to 1: little in space, more under clouds.
     pub shade: f32 = 0.45
-    /// So far one sees before everything fades into the horizon, metres. 0: for ever.
+    /// So far one sees, metres: a twentieth of a colour is left there, and nearly half of it at half the way. 0: for ever.
     pub haze: f32 = 0.0
 }
 
@@ -102,7 +102,9 @@ pub fn Sun.reach_to(mut s: Sun, reach: [f32; 4]) {
     let wanted = s.maps
     wanted.reach = reach
     let m = wanted.mended()
-    if m.reach == s.maps.reach { return }
+    let same = true
+    for i in 0..m.count { if m.reach[i] != s.maps.reach[i] { same = false } }
+    if same { return }
     s.maps = m
     s.shades = Shades {}
 }
@@ -163,13 +165,13 @@ priv fn Day.put(d: Day, to_sun: render.Vec3, eye: render.Vec3, seconds: f32, mut
     render.push4(mut b, to_sun, 0.0)
     render.push4(mut b, light, 0.0)
     for a in [up, down, side.scale(1.15), side.scale(0.85), side] { render.push4(mut b, a, 0.0) }
-    // evenly thick at every height, and no mist
-    render.push4(mut b, render.vec3(if d.haze > 0.0 { 3.0 / d.haze } else { 0.0 }, 100000.0, 0.0), 1.0)
+    // no haze by height, and no mist: those are there for who writes this struct alone
+    render.push4(mut b, render.vec3(0.0, 100000.0, 0.0), 1.0)
     render.push4(mut b, d.horizon, 0.0)
     render.push4(mut b, mixed(d.horizon, d.light, 0.35 * (1.0 - shade)), 5.5)
     render.push4(mut b, d.sky, 0.0)
     render.push4(mut b, eye, seconds)
-    render.push4(mut b, render.vec3(0.0, eye.y, 0.0), 0.0)
+    render.push4(mut b, render.vec3(0.0, eye.y, if d.haze > 0.0 { 1.7320508 / std.f32.max(d.haze, 0.01) } else { 0.0 }), 0.0)
 }
 
 /// Straight up and down there is no way to the side, which shadow maps and the light from everywhere need: a hair aside there is.

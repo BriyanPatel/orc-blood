@@ -77,7 +77,8 @@ fn fog_depth(rel: vec3f, dist: f32, density: f32, height: f32, start: f32, base:
 }
 fn fog_amount(rel: vec3f) -> f32 {
   let dist = length(rel);
-  return 1.0 - exp(-sun.air.x * dist - fog_depth(rel, dist, sun.haze.x, sun.haze.y, 0.0, sun.air.y) - fog_depth(rel, dist, sun.haze.z, sun.haze.w, sun.fog_cool.w, sun.air.y));
+  let deep = dist * sun.air.z;            // squared: what is near stays clear, and what is far goes
+  return 1.0 - exp(-sun.air.x * dist - fog_depth(rel, dist, sun.haze.x, sun.haze.y, 0.0, sun.air.y) - fog_depth(rel, dist, sun.haze.z, sun.haze.w, sun.fog_cool.w, sun.air.y) - deep * deep);
 }
 fn add_fog(color: vec3f, rel: vec3f) -> vec3f {
   if (dot(rel, rel) < 1e-8) { return color; }

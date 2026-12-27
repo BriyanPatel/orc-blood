@@ -22,7 +22,8 @@ struct Sun {
   fog_warm: vec4f,        // colour towards the sun; w: how narrow the glow is
   sky_top: vec4f,
   eye: vec4f,             // the camera in the world, seconds
-  air: vec4f,             // thickness everywhere alike, per metre; the height of the mist's floor
+  air: vec4f,             // thickness everywhere alike, per metre; the height of the mist's floor; a haze that thickens with the square of the
+                          //   distance: 1.732 over the metres at which a twentieth is left
   maps: vec4f,            // shadow maps, looks into them for a pixel, number of the picture
   cascades: array<Cascade, 8>,
 }
@@ -116,7 +117,8 @@ fn fog_depth(rel: vec3f, dist: f32, density: f32, height: f32, start: f32, base:
 }
 fn fog_amount(rel: vec3f) -> f32 {
   let dist = length(rel);
-  return 1.0 - exp(-sun.air.x * dist - fog_depth(rel, dist, sun.haze.x, sun.haze.y, 0.0, sun.air.y) - fog_depth(rel, dist, sun.haze.z, sun.haze.w, sun.fog_cool.w, sun.air.y));
+  let deep = dist * sun.air.z;            // squared: what is near stays clear, and what is far goes
+  return 1.0 - exp(-sun.air.x * dist - fog_depth(rel, dist, sun.haze.x, sun.haze.y, 0.0, sun.air.y) - fog_depth(rel, dist, sun.haze.z, sun.haze.w, sun.fog_cool.w, sun.air.y) - deep * deep);
 }
 fn add_fog(color: vec3f, rel: vec3f) -> vec3f {
   if (dot(rel, rel) < 1e-8) { return color; }
@@ -191,7 +193,8 @@ struct Sun {
   fog_warm: vec4f,        // colour towards the sun; w: how narrow the glow is
   sky_top: vec4f,
   eye: vec4f,             // the camera in the world, seconds
-  air: vec4f,             // thickness everywhere alike, per metre; the height of the mist's floor
+  air: vec4f,             // thickness everywhere alike, per metre; the height of the mist's floor; a haze that thickens with the square of the
+                          //   distance: 1.732 over the metres at which a twentieth is left
   maps: vec4f,            // shadow maps, looks into them for a pixel, number of the picture
   cascades: array<Cascade, 8>,
 }

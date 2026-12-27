@@ -126,3 +126,17 @@ test "another reach is there in the next picture, with nothing made anew" {
     let r = std.bytes.Reader.new(c.bytes())
     assert r.u32_le() == .Some(3) && r.u32_le() == .Some((SUN_BYTES / 4 + 3).to_u32()) && r.u32_le() == .Some(900) && r.remaining() == SUN_BYTES + 8
 }
+
+test "at the end of the haze a twentieth is left, at half of it nearly half" {
+    let c = render.Commands.new()
+    let s = Sun.new(900, .Low, mut c)
+    for (haze, near, there) in [(120.0f32, 0.4724f32, 0.0498f32), (0.0f32, 1.0f32, 1.0f32), (-5.0f32, 1.0f32, 1.0f32), (std.f32.NAN, 1.0f32, 1.0f32)] {
+        c.clear()
+        let _ = s.step(Day { to_sun: render.vec3(1.0, 1.0, 0.0), haze }, render.vec3(0.0, 2.0, 0.0), render.vec3(0.0, 0.0, -1.0), 0.0, 1, 1, mut c)
+        let b = c.bytes()
+        // air is the thirteenth row
+        let r = std.bytes.Reader.new(b[b.len() - SUN_BYTES + 12 * 16..b.len()])
+        let (alike, _floor, square) = (std.f32.from_bits(r.u32_le() ?? 1), r.u32_le(), std.f32.from_bits(r.u32_le() ?? 1))
+        assert alike == 0.0 && ((-(60.0 * square) * (60.0 * square)).exp() - near).abs() < 0.001 && ((-(120.0 * square) * (120.0 * square)).exp() - there).abs() < 0.001
+    }
+}
