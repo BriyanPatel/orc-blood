@@ -111,8 +111,8 @@ fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
   return max(ambient_light(s, view) * cool + better * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
-// Everything that throws light on it: the sun, the sky and what is in it, the lamps.
-fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
+// Everything that throws light on it: the sun, the sky and what is in it, the lamps. `even`: its normal without the relief.
+fn lit(s: Surface, even: vec3f, view: vec3f, place: vec3f, shade: f32) -> vec3f {
   // what a lamp gives to paint and what it mirrors in it are kept apart
   var given = vec3f(0.0);
   var glint = vec3f(0.0);
@@ -129,7 +129,10 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
     if (left > 0.0) {
       let to_lamp = way / max(far, 0.001);
       let come = light.rgb * left * left / (far * far + light.w * light.w + 0.15);
-      given += come * max(dot(s.normal, to_lamp), 0.0) / PI;
+      // near a lamp a face is fully lit at the least tilt. Where the light only grazes it the relief would be nothing but bright
+      // and black blotches, so there the even face decides
+      let along = dot(even, to_lamp);
+      given += come * max(mix(along, dot(s.normal, to_lamp), smoothstep(0.0, 0.3, along)), 0.0) / PI;
       glint += direct_light(bare, view, to_lamp, come);
     }
   }
@@ -183,6 +186,7 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
   let much = select(1.0, smoothstep(0.1, 0.5, p.surface.x * more.g), kind == 0u);
   let by_x = clamp(dpdx(made.high), -most, most) * much;
   let by_y = clamp(dpdy(made.high), -most, most) * much;
+  let even = n;
   if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
   var s: Surface;
@@ -207,15 +211,15 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
     let tint = clamp(-p.surface.y * paint.a, 0.0, 1.0);
     s.metallic = 0.0;
     s.occlusion = 1.0;
-    let painted = lit(s, view, p.place, shade);
+    let painted = lit(s, even, view, p.place, shade);
     s.albedo = vec3f(0.0);
-    let bare = lit(s, view, p.place, shade);
+    let bare = lit(s, even, view, p.place, shade);
     let flat_on = 0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
     let cover = tint + (1.0 - tint) * flat_on;
     return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
   // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
-  let c = lit(s, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
+  let c = lit(s, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
   // brighter than this the card has no number for
   return vec4f(min(in_haze(c + shine_of_its_own, p.place), vec3f(20000.0)), 1.0);
 }
