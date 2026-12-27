@@ -32,5 +32,7 @@ Workspace {
 }
 W
 cd "$to"
+# once for a computer; after that it is there already
+"$blood" pkg fetch --offline >/dev/null 2>&1 || "$blood" pkg fetch
 BLOOD_CPU=-mno-simd128 "$blood" build game --release --emit cdylib --target wasm32-unknown-unknown -o game.wasm
 echo "Built $to/game.wasm, $(wc -c <game.wasm) bytes"
