@@ -29,7 +29,8 @@ orc blood show NAME                      # inspect a symbol's docs, signature, o
 
 - Every `orc` command prints short text by default or `--json`. Exit codes: `0` pass, `1` fail, `2` not counted (bad flags, missing tool, or play with no `expect`).
 - `orc check` always ends by listing what it did **not** check. Never report "done" without looking at a picture (`orc see`) and running a play (`orc play`).
-- End your answer to a person with how to play, as its last line: `orc open` and this folder's full path, with `orc` called the way you call it yourself. Never put that path into a file of the game.
+- End your answer to a person with how to play, as its last line: `orc open` and this folder's full path, with `orc` called the way you call it yourself. Never put that path into a file of the game. Say above it what to do with that line, for not everybody has used a terminal: open one, paste the line, press Enter; the game opens in the browser, and Ctrl+C ends it.
+- Whoever doesn't want a terminal gets a page: `orc publish --one-file` makes `publish.html`, which opens by a double click in Chrome and can be sent to a friend. Offer it, or make it at once if they seem new to this.
 - Keep passing plays in `plays/*.play`: `orc check` re-runs kept plays so earlier behavior cannot regress silently.
 
 `orc help COMMAND` says more about each; `orc help play` is all there is to know about writing a play:
@@ -48,7 +49,7 @@ The folder began as a whole game: code, models, plays that passed. If yours is a
 1. Let go of its plays before you change the rules: `orc play --forget plays/*.play`, then delete those files. `plays/kept.json` is orc's own list of the plays that passed; never write into it. A play that is gone but still on that list makes `orc check` fail.
 2. Keep `game/web.blood` and `game/package.blood`. Read the other files in `game/`, then write yours in their place, a few at a time, so that `orc check --quick` stays green.
 3. Delete what your game doesn't load from `assets/`, and its line under "What it began from" in `CREDITS.md`. What you keep keeps its line.
-4. Write your own `win.play` and `lose.play` as soon as the game can be won and lost.
+4. Make your own `win.play` and `lose.play` as soon as the game can be won and lost. Nobody writes a win by hand in a game that is steered: write `auto()` in `game.blood`, a simple player that wins, and let `orc play --auto --write plays/win.play` record it. Put your `expect` lines at its end.
 
 ## Folder layout
 

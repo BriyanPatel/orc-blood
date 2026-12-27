@@ -8,6 +8,9 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+- `AGENTS.md` of a game says how a win is recorded with `auto()`, and what to tell a person who has never used a terminal.
+
 ## 0.1.0 (2026-12-27)
 
 **Early version. ORC BLOOD is experimental and not stable yet, and its graphics are still growing.** Not stable means: things may change from one version to the next, also how the same game looks. This file then says what changed, and `orc upgrade` brings a game along.
