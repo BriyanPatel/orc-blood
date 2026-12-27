@@ -87,20 +87,20 @@ const say = (where, what, todo) => { hits += 1; found.add(`${covered(where)}: ${
 
 // As a browser reads it: `&#64;`, `&#x40;` and `&commat;` are an @ on the page, whatever stands in the file.
 const NAMED = { commat: '@', period: '.', sol: '/', bsol: '\\', lowbar: '_', hyphen: '-', dash: '-', plus: '+', percnt: '%', colon: ':', nbsp: ' ', amp: '&' };
-const asShown = (s) => s.replace(/&(?:#(\d{1,7});?|#x([0-9a-f]{1,6});?|([a-z]{2,12});)/gi, (all, ten, sixteen, name) => {
+const asShown = (s) => s.replace(/&(?:#0*([1-9]\d{0,6});?|#x0*([1-9a-f][0-9a-f]{0,5});?|([a-z]{2,12});)/gi, (all, ten, sixteen, name) => {
   const n = ten ? Number(ten) : sixteen ? parseInt(sixteen, 16) : 0;
   return name ? NAMED[name.toLowerCase()] ?? all : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
 });
 function look(where, given, isText = true, allowed = []) {
   const shown = same(asShown(given));
   lookOnce(where, given, isText, allowed);
-  // What stands there openly was told already.
-  if (shown !== same(given)) lookOnce(where, shown, isText, allowed, same(given));
+  // All of it once more. What was told already is told once; leaving anything out here would leave a way through.
+  if (shown !== same(given)) lookOnce(where, shown, isText, allowed);
 }
-function lookOnce(where, given, isText, allowed, told = null) {
+function lookOnce(where, given, isText, allowed) {
   const text = same(given), place = (i) => (isText ? `${where}:${text.slice(0, i).split('\n').length}` : where);
-  for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !told?.includes(m[0]) && !(what === MAIL && allowed.includes(m[0]))) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
-  for (const [n, re] of words) for (const m of text.matchAll(re)) { if (told?.includes(m[0])) continue; say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
+  for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !(what === MAIL && allowed.includes(m[0]))) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
+  for (const [n, re] of words) for (const m of text.matchAll(re)) { say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
 }
 // Readable pieces only: between them random bytes would look like short words.
 const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join('\n');

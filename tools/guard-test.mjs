@@ -135,7 +135,11 @@ try {
     const as = (sign) => other.replace('@', sign);
     built('the addresses of the licence texts on licences.html', { 'licences.html': `<pre>by &lt;${known}&gt; ${rest.join(' ')}</pre>` }, 0);
     built('an unknown one beside them', { 'licences.html': `<pre>by ${known}\nand ${other}</pre>` }, 1, 'licences.html:2: a mail address');
-    for (const sign of ['&#64;', '&#064;', '&#x40;', '&#X40;', '&commat;', '&#64']) built(`an unknown one written with ${sign}`, { 'licences.html': `by ${known} and ${as(sign)}` }, 1, 'a mail address');
+    for (const sign of ['&#64;', '&#064;', '&#00000064;', '&#x0000040;', `&#${'0'.repeat(5000)}64;`, '&#x40;', '&#X40;', '&commat;', '&#64']) built(`an unknown one written with ${sign}`, { 'licences.html': `by ${known} and ${as(sign)}` }, 1, 'a mail address');
+    // An unknown one that is the end of one that may stand there: it must not hide behind it.
+    for (const whole of [known, ...rest]) built('an encoded one inside a known one', { 'licences.html': `${whole}\n${whole.slice(1).replace('@', '&#64;')}` }, 1, 'licences.html:2: a mail address');
+    built('an encoded one inside one that is always fine', { 'index.html': `<!-- ${at('noreply', 'github.com')} --> ${at('reply', 'github.com').replace('@', '&#64;')}` }, 1, 'index.html:1: a mail address');
+    built('a known one, encoded', { 'licences.html': known.replace('@', '&#64;') }, 0);
     built('a known one in another file', { 'main.js': `// ${known}` }, 1, 'main.js:1: a mail address');
     built('a known one with something before it', { 'licences.html': `x${known}` }, 1, 'a mail address');
     built('a private word written with numbers', { 'index.html': 'z&#111;rgblatt' }, 1, 'line 2 of the list');
