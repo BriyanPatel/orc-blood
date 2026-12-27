@@ -112,21 +112,28 @@ const tar = (...a) => {
 
 /** What has come of a packed file so far, beside the folders of the parts. */
 const partOf = (sha) => `.part-${sha.slice(0, 16)}`;
+const DAY = 24 * 60 * 60 * 1000;
 /** Clears away what a killed install left in orc's own folder: half-unpacked parts, and pieces of files that nobody wants
- *  any more. Only for whoever is in line for it. */
+ *  any more. Only what lay untouched for a day: two sandboxes with process numbers of their own don't see each other in the
+ *  line, so what is young may belong to an install that still runs. Of a link the link itself goes, never what it leads to. */
 export function sweep(home, wanted) {
-  for (const f of fs.readdirSync(home)) if (f.startsWith('.new-') || (f.startsWith('.part-') && !wanted.some((sha) => f === partOf(sha)))) fs.rmSync(path.join(home, f), { recursive: true, force: true });
+  for (const f of fs.readdirSync(home)) {
+    if (!f.startsWith('.new-') && !(f.startsWith('.part-') && !wanted.some((sha) => f === partOf(sha)))) continue;
+    const it = path.join(home, f), about = fs.lstatSync(it, { throwIfNoEntry: false });
+    if (about && Date.now() - about.mtimeMs > DAY) fs.rmSync(it, { recursive: true, force: true });
+  }
 }
 
 /** Fetches a part into `folder`. Only for whoever is in line for the folder above it. */
 export async function fetchPart(folder, part, { url, sha }, tell, patience = 60000) {
   const above = path.dirname(folder);
   fs.mkdirSync(above, { recursive: true });
-  const stage = fs.mkdtempSync(path.join(above, '.new-'));
+  tell(`fetching ${part.name}, ${part.size}`);
+  const packed = path.join(above, partOf(sha));
+  await download(url, packed, sha, tell, patience, part.name);
+  // Made only now: on a slow line a download may take long, and an old .new-* counts as left behind.
+  const stage = fs.mkdtempSync(path.join(above, '.new-')), out = path.join(stage, 'out');
   try {
-    tell(`fetching ${part.name}, ${part.size}`);
-    const packed = path.join(above, partOf(sha)), out = path.join(stage, 'out');
-    await download(url, packed, sha, tell, patience, part.name);
     fs.mkdirSync(out);
     if (url.endsWith('.zip')) await unzip(packed, out, part.wanted).catch((e) => { throw stopped(`${part.name} can't be unpacked: ${e.message}`, 'Make room on the disk and run the same command again.'); });
     else {

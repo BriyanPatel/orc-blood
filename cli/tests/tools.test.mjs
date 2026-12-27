@@ -174,11 +174,77 @@ test('fetching goes on where it stopped, begins anew where a server can\'t do th
   } finally { s.close(); s.closeAllConnections(); }
 });
 
-test('what a killed install left is swept away, and nothing else', () => {
-  const at = temp();
-  for (const f of ['.new-abc/packed', 'blood-1/blood', '.orc/line/x', piece, '.part-0123456789abcdef']) { fs.mkdirSync(path.dirname(path.join(at, f)), { recursive: true }); fs.writeFileSync(path.join(at, f), ''); }
+/** As if it had lain there for two days. Of a link it is the link itself. */
+const old = (file) => { const then = Date.now() / 1000 - 2 * 24 * 60 * 60; fs.lutimesSync(file, then, then); };
+
+test('what a killed install left goes after a day: young pieces, the piece to go on with, and all else stay', () => {
+  const at = temp(), put = (...names) => { for (const f of names) { fs.mkdirSync(path.dirname(path.join(at, f)), { recursive: true }); fs.writeFileSync(path.join(at, f), ''); } };
+  put('.new-old/packed', '.new-young/packed', '.part-0123456789abcdef', '.part-fedcba9876543210', piece, 'blood-1/blood', '.orc/line/x');
+  for (const f of ['.new-old', '.part-0123456789abcdef', piece, 'blood-1', '.orc']) old(path.join(at, f));
   sweep(at, [sha]);
-  assert.deepEqual(fs.readdirSync(at).sort(), ['.orc', piece, 'blood-1'].sort());
+  assert.deepEqual(fs.readdirSync(at).sort(), ['.new-young', '.orc', '.part-fedcba9876543210', piece, 'blood-1'].sort());
+});
+
+test('of a link the sweep takes the link and never what it leads to', () => {
+  const at = temp(), far = temp();
+  fs.mkdirSync(path.join(far, 'folder'));
+  for (const f of ['folder/mine', 'file']) fs.writeFileSync(path.join(far, f), 'mine');
+  fs.symlinkSync(path.join(far, 'folder'), path.join(at, '.new-link'));
+  fs.symlinkSync(path.join(far, 'file'), path.join(at, '.part-0123456789abcdef'));
+  fs.mkdirSync(path.join(at, '.new-old/out'), { recursive: true });
+  fs.symlinkSync(path.join(far, 'folder'), path.join(at, '.new-old/out/folder'));
+  fs.symlinkSync(path.join(far, 'file'), path.join(at, '.new-old/file'));
+  for (const f of fs.readdirSync(at)) old(path.join(at, f));
+  sweep(at, [sha]);
+  assert.deepEqual(fs.readdirSync(at), []);
+  for (const f of ['folder/mine', 'file']) assert.equal(fs.readFileSync(path.join(far, f), 'utf8'), 'mine');
+});
+
+test('doctor --install clears nothing while another install is in line, never beyond a link, and what is young not at all', async () => {
+  const at = home(), outside = temp(), keep = path.join(outside, 'keep'), left = ['.new-old', '.new-link', '.part-0123456789abcdef'], young = '.new-young';
+  fs.writeFileSync(keep, 'mine');
+  fs.mkdirSync(path.join(at, '.new-old'));
+  fs.symlinkSync(outside, path.join(at, '.new-old/within'));
+  fs.symlinkSync(outside, path.join(at, '.new-link'));
+  fs.symlinkSync(keep, path.join(at, '.part-0123456789abcdef'));
+  for (const f of left) old(path.join(at, f));
+  fs.mkdirSync(path.join(at, young));      // of an install in another sandbox, which the line doesn't see
+  const there = () => fs.readdirSync(at).filter((f) => [...left, young].includes(f)).sort();
+  let ended;
+  await inLine(at, 'the first install', async () => {
+    const second = spawn(process.execPath, [ORC, 'doctor', '--install', '--json'], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ORC_HOME: at } });
+    ended = new Promise((done) => { second.on('close', done); });
+    let said = '';
+    await new Promise((done, no) => { second.stderr.on('data', (d) => { said += d; if (/waiting: the first install/.test(said)) done(); }); ended.then(() => no(new Error(`it did not wait: ${said}`))); });
+    await new Promise((done) => { setTimeout(done, 500); });
+    assert.deepEqual(there(), [...left, young].sort(), 'the first one still works here');
+  });
+  await ended;
+  assert.deepEqual(there(), [young], 'the old ones are gone');
+  assert.equal(fs.readFileSync(keep, 'utf8'), 'mine');
+});
+
+test('a sweep beside an install that is in the middle of its download takes nothing from it', async () => {
+  const at = temp(), to = path.join(at, 'tool'), half = packed.length >> 1;
+  let rest, sent;
+  const begun = new Promise((r) => { sent = r; });
+  const s = http.createServer((_, answer) => { answer.writeHead(200, { 'content-length': packed.length }); answer.write(packed.subarray(0, half), sent); rest = () => answer.end(packed.subarray(half)); });
+  await new Promise((r) => { s.listen(0, '127.0.0.1', r); });
+  try {
+    const install = fetchPart(to, PART, { url: `http://127.0.0.1:${s.address().port}/x.tar.gz`, sha }, quiet);
+    install.catch(() => {});      // it is awaited below, also when something else here fails first
+    await begun;
+    for (let i = 0; i < 200 && !fs.existsSync(path.join(at, piece)); i++) await new Promise((r) => { setTimeout(r, 10); });
+    // Nothing here that could grow old while a slow line takes its time: the folder to unpack into comes after the download.
+    assert.deepEqual(fs.readdirSync(at), [piece], 'it is in the middle');
+    sweep(at, [sha]);
+    sweep(at, []);      // as another version would, that wants none of these files
+    assert.deepEqual(fs.readdirSync(at), [piece]);
+    rest();
+    await install;
+    assert.equal(wrongWith(to, PART, sha), null);
+    assert.deepEqual(fs.readdirSync(at), ['tool']);
+  } finally { s.close(); s.closeAllConnections(); }
 });
 
 test('fetching: four processes at once, and each finds it whole', async () => {
