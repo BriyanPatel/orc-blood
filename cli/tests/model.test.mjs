@@ -120,7 +120,7 @@ test('a sheet with one side: from behind nothing is to be seen, and that is said
 
 test('a broken engine is not the model\'s fault and no pass either', () => {
   const root = path.join(import.meta.dirname, '../..'), engine = path.join(at, 'engine');
-  for (const f of ['packages', 'kit', 'docs', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'package.lock', 'cli/CONTRACT.md']) fs.cpSync(path.join(root, f), path.join(engine, f), { recursive: true });
+  for (const f of ['packages', 'kit', 'figure', 'workspace.blood', 'docs', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'package.lock', 'cli/CONTRACT.md']) fs.cpSync(path.join(root, f), path.join(engine, f), { recursive: true });
   fs.appendFileSync(path.join(engine, 'kit/plain/plain.blood'), '\npub fn broken( {\n');
   fs.writeFileSync(path.join(at, 'good.glb'), glb([good]));
   fs.writeFileSync(path.join(at, 'inside.glb'), glb([{ ...good, triangles: good.triangles.map(([a, b, c]) => [a, c, b]) }]));
@@ -131,4 +131,95 @@ test('a broken engine is not the model\'s fault and no pass either', () => {
   assert.equal(run('inside.glb').code, 1, 'a fault that was counted stays one');
   fs.rmSync(path.join(engine, 'kit/example'), { recursive: true });
   assert.deepEqual([run('good.glb').code, has(run('good.glb').json.problems, /^the engine$/, /not complete/) !== undefined], [2, true]);
+});
+
+const FIGURES = path.join(import.meta.dirname, '../../figure/files'), STRIDER = path.join(FIGURES, 'strider.glb');
+/** The made-up creature with something about its file changed. `add(bytes)` lays more data into it and gives its bufferView. */
+function changed(name, change) {
+  const b = fs.readFileSync(STRIDER), long = b.readUInt32LE(12), json = JSON.parse(b.toString('utf8', 20, 20 + long)), bins = [b.subarray(28 + long)];
+  const size = () => bins.reduce((n, x) => n + x.length, 0), add = (bytes) => { json.bufferViews.push({ buffer: 0, byteOffset: size(), byteLength: bytes.length }); bins.push(bytes, Buffer.alloc((4 - bytes.length % 4) % 4)); return json.bufferViews.length - 1; };
+  change(json, add);
+  json.buffers[0].byteLength = size();
+  const raw = Buffer.from(JSON.stringify(json)), text = Buffer.concat([raw, Buffer.alloc((4 - raw.length % 4) % 4, 32)]), u32 = (...v) => Buffer.from(Uint32Array.from(v).buffer);
+  fs.writeFileSync(path.join(at, name), Buffer.concat([u32(0x46546c67, 2, 28 + text.length + size(), text.length, 0x4e4f534a), text, u32(size(), 0x004e4942), ...bins]));
+  return orc(name);
+}
+
+test('a figure with bones: the engine\'s own card, and none of the rules for stiff things', () => {
+  const make = (name, ...how) => { const r = spawnSync(process.execPath, [path.join(FIGURES, 'make.mjs'), path.join(at, name), ...how], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return orc(name, '--out', `${name}.png`); };
+  const { code, json } = orc(STRIDER, '--out', 'strider.png');
+  assert.equal(code, 0, JSON.stringify(json.problems));
+  assert.equal(json.figure.faces, '+z');
+  for (const name of ['Walk', 'Stand', 'Wave']) assert.ok(json.figure.clips.some((c) => c.name === name && Number(c.seconds) > 0), JSON.stringify(json.figure.clips));
+  assert.ok(json.figure.joints.includes('hand.R'));
+  assert.equal(json.size.y, Number(json.figure.tall));
+  assert.ok(!(json.hints ?? []).some((h) => ['size', 'front', 'origin', 'parts'].includes(h.where)), JSON.stringify(json.hints));
+  // Two files that differ only in the way they face give the same sheet: the front is the figure's own.
+  const back = make('back.glb', '--back');
+  assert.deepEqual([back.code, back.json.figure.faces, back.json.size], [0, '-z', json.size]);
+  const [one, two] = ['strider.png', 'back.glb.png'].map((f) => fs.readFileSync(path.join(at, f)).length);
+  assert.ok(Math.abs(one - two) < one * 0.02, `${one} and ${two} bytes`);
+  const unbound = make('unbound.glb', '--unbound');
+  if (unbound.json.bones || unbound.json.problems) { assert.equal(unbound.code, 1); assert.ok(has(unbound.json.problems, /^the figure$/, /./), JSON.stringify(unbound.json.problems)); }
+  assert.equal(make('plain.glb', '--plain').json.figure, undefined, 'without bones it is a thing like others');
+});
+
+test('a figure from anywhere: whatever the engine takes is no fault, and it is drawn as it stands at rest', () => {
+  // All at once: a camera, an extension that is only used, a matrix, a second scene, lines beside the body, and no normals.
+  const loose = changed('loose.glb', (j) => {
+    j.cameras = [{ type: 'perspective', perspective: { yfov: 1, znear: 0.1 } }];
+    j.extensionsUsed = ['KHR_materials_ior'];
+    j.nodes.find((n) => n.mesh !== undefined).matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    j.scenes.push({ nodes: [] });
+    for (const m of j.meshes) { for (const p of m.primitives) delete p.attributes.NORMAL; m.primitives.push({ ...m.primitives[0], mode: 1 }); }
+  });
+  assert.equal(loose.code, 0, JSON.stringify(loose.json.problems));
+  assert.ok(loose.json.figure.joints.includes('hand.R') && loose.json.sheet);
+
+  // Its hips make it a ten thousandth as big: the mesh alone doesn't show that, and near a camera it would be cut away.
+  const tiny = changed('tiny.glb', (j) => { const hips = j.nodes.find((n) => n.name === 'hips'); hips.scale = [0.0001, 0.0001, 0.0001]; });
+  assert.equal(tiny.code, 0, JSON.stringify(tiny.json.problems));
+  assert.ok(Number(tiny.json.figure.tall) < 0.1 && Math.abs(tiny.json.size.y / Number(tiny.json.figure.tall) - 1) < 0.01, JSON.stringify([tiny.json.size, tiny.json.figure.tall]));
+
+  // Hips that mirror it turn every triangle over, and one picture is its colour and its roughness at once.
+  const pictured = (j, add, set = 0) => {
+    j.images = [{ mimeType: 'image/png', bufferView: add(png(8, 8, (x, y) => (x + y) * 16)) }];
+    j.textures = [{ source: 0 }];
+    for (const m of j.meshes) for (const p of m.primitives) {
+      const { count } = j.accessors[p.attributes.POSITION];
+      j.accessors.push({ bufferView: add(Buffer.alloc(count * 8)), componentType: 5126, count, type: 'VEC2' });
+      p.attributes[`TEXCOORD_${set}`] = j.accessors.length - 1;
+    }
+    for (const m of j.materials) m.pbrMetallicRoughness = { ...m.pbrMetallicRoughness, baseColorTexture: { index: 0, texCoord: set }, metallicRoughnessTexture: { index: 0, texCoord: set } };
+  };
+  const odd = changed('odd.glb', (j, add) => { j.nodes.find((n) => n.name === 'hips').scale = [-1, 1, 1]; pictured(j, add); });
+  assert.equal(odd.code, 0, JSON.stringify(odd.json.problems));
+  assert.deepEqual([odd.json.wrongWayRound, odd.json.pictures.length], [0, 1]);
+
+  // Places on a picture are asked for in the set that it uses, and only where a triangle of it is shown.
+  const second = changed('second.glb', (j, add) => pictured(j, add, 1));
+  assert.equal(second.code, 0, JSON.stringify(second.json.problems));
+  const beside = changed('beside.glb', (j, add) => {
+    pictured(j, add);
+    const [first] = j.meshes[0].primitives, bare = { ...first, attributes: { ...first.attributes } };
+    delete bare.attributes.TEXCOORD_0;
+    j.meshes[0].primitives.push({ ...bare, mode: 1 });
+    j.meshes.push({ primitives: [{ attributes: { POSITION: bare.attributes.POSITION }, indices: bare.indices, material: bare.material }] });
+    j.nodes.push({ mesh: j.meshes.length - 1 });
+    j.scenes.push({ nodes: [j.nodes.length - 1] });
+  });
+  assert.equal(beside.code, 0, JSON.stringify(beside.json.problems));
+  const lost = changed('lost.glb', (j, add) => { pictured(j, add); for (const m of j.materials) m.pbrMetallicRoughness.baseColorTexture.texCoord = 1; });
+  assert.equal(lost.code, 1);
+  assert.ok(lost.json.problems.some((p) => /TEXCOORD_1/.test(JSON.stringify(p))), JSON.stringify(lost.json.problems));
+
+  // Turned an eighth of the way round its feet point between two axes: that its front is assumed stands in both answers.
+  const askew = changed('askew.glb', (j) => { const s = j.scenes[j.scene ?? 0]; j.nodes.push({ children: s.nodes, rotation: [0, Math.sin(Math.PI / 8), 0, Math.cos(Math.PI / 8)] }); s.nodes = [j.nodes.length - 1]; });
+  const assumed = (r) => r.json.unchecked.some((u) => /\+z is assumed/.test(u));
+  assert.deepEqual([askew.code, askew.json.figure.faces, assumed(askew), assumed(tiny)], [0, '', true, false], JSON.stringify(askew.json));
+
+  // Bones without a single one: the engine says so, and nothing else is said.
+  const none = changed('none.glb', (j) => { j.skins = [{ joints: [] }]; });
+  assert.equal(none.code, 1);
+  assert.deepEqual(none.json.problems.map((p) => p.where), ['the figure']);
 });

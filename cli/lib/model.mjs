@@ -5,9 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { lookAt, measure, reach, readGlb } from './glb.mjs';
 import { CLI } from './browser.mjs';
+import { atRest } from './figure.mjs';
 import { inLine } from './line.mjs';
 import { assemble } from './new.mjs';
 import { png } from './png.mjs';
+import { Instance } from '../web/game.js';
 import { build, findGame, short } from './project.mjs';
 import { options, stopped } from './say.mjs';
 import { Stage } from './stage.mjs';
@@ -22,6 +24,8 @@ export const help = `orc model FILE.glb [--out SHEET.png] [--json]
   the engine, and its outline in black from four. Look at the sheet: front has to be the front.
   The front looks to -z, up is +y, one unit is a metre, and the kit moves whole files: a part that moves is a file of its
   own, with its origin at the joint.
+  A file with bones is a figure: the kit gives it its size and turns it, so those rules don't hold for it. It says its
+  clips, its joints and which way it seems to face, and the sheet shows it at rest, two metres long, its front to you.
   WRONG makes it fail. LOOK may be meant so.`;
 
 // Where the eye is, seen from the model's middle. The front looks to -z, so the eye that sees it stands there.
@@ -47,7 +51,7 @@ async function viewer() {
   fs.cpSync(stage, game, { recursive: true });
   const made = await build(game);
   if (!made.module) throw fault(`its viewer doesn't build: ${made.problems[0].where ?? ''} ${made.problems[0].what}`);
-  return { game, bytes: made.bytes };
+  return { game, bytes: made.bytes, module: made.module };
 }
 
 const back = (eye) => eye.map((x) => -x);
@@ -63,36 +67,48 @@ const outline = (flat, eye, half) => {
   });
 };
 
+/** What the engine says about a figure: { card } with { tall, lowest, faces, resting, clips, joints, shapes }, and { found,
+ *  drawn, scale }, the same measured and as a plain model at rest. Or { no }, why it takes the file for none. */
+function asFigure(module, file, whole) {
+  const ask = (name, read) => { const i = new Instance(module), at = i.alloc(file.length); i.bytes(at, file.length).set(file); return read(i, name, at, file.length); };
+  try {
+    const card = JSON.parse(ask('orc_card', (i, ...a) => i.text(...a)));
+    if (card.what) return { no: { where: 'the figure', what: card.what, fix: card.fix } };
+    const rest = atRest(ask('orc_at_rest', (i, ...a) => Uint8Array.from(i.receive(...a))), card.faces);
+    if (!rest) return { card, no: { where: 'the figure', what: 'at rest nothing of it has any size', fix: 'Look for a joint whose size is 0, and for a mesh without triangles.' } };
+    return { card, drawn: rest.glb, scale: rest.scale, found: measure(readGlb(rest.glb), whole) };
+  } catch (e) { throw fault(`it can't read the figure: ${e.message}`); }
+}
+
 /** Eight pictures by the engine, or why there are none. */
-async function views(bytes, flat, half) {
-  const { lo, hi } = flat.box;
-  return inLine(path.join(HOME, 'viewer'), 'orc model', async () => {
-    const { game, bytes: wasm } = await viewer(), stage = await Stage.open(game, wasm, { width: WIDTH, height: HEIGHT, files: { 'model.glb': bytes } });
-    try {
-      const middle = lo.map((x, k) => (x + hi[k]) / 2), radius = Math.hypot(...lo.map((x, k) => hi[k] - x)) / 2, far = half / Math.tan(LENS / 2 * Math.PI / 180) + radius * 0.5, taken = [], unseen = [];
-      let refused = null;
-      const shoot = async (way) => {
-        const long = Math.hypot(...way), eye = middle.map((x, k) => x + way[k] / long * far);
-        // From straight above, up on the picture has to be some side: a hair's breadth off the vertical decides it.
-        if (!way[0] && !way[2]) eye[2] += far * 0.0005 * way[1];
-        const seen = await stage.do('look', eye, middle, LENS) && await stage.do('draw');
-        if (seen?.problem) { refused = seen.problem; return null; }
-        return seen ? stage.bare() : null;
-      };
-      if (stage.stands) await stage.do('go', 1);
-      for (const [label, way] of VIEWS) { const shot = await shoot(way); if (!shot) break; taken.push({ png: shot, label }); }
-      // Once more without the model: what is the same then was never the model.
-      if (taken.length === VIEWS.length && await stage.do('start', { seed: '1', level: 1, orders: [{ kind: 'hold', held: ['hide'], look: [0, 0], wheel: 0, steps: 1 }] }) && await stage.do('go', 1)) {
-        for (const [i, [label, way]] of VIEWS.entries()) { const shot = await shoot(way); if (!shot) break; if (await stage.differ(taken[i].png, shot) < 0.0005) unseen.push(label); }
-      }
-      const own = await stage.problems(), broken = own[0];
-      // Whether the file is refused, the engine says in a sentence. Everything else that goes wrong here is its own fault.
-      if (broken) throw fault(`it can't draw the model: ${broken.where ? `${broken.where}: ` : ''}${broken.what.split('\n')[0]}`);
-      if (refused) return { taken: [], hints: [], problems: [{ where: 'the engine', what: refused, fix: 'That is what the engine says when it loads the file. Export it so that it fits.' }] };
-      const what = `nothing of it is to be seen from ${unseen.length === VIEWS.length ? 'any side' : unseen.map((v) => `"${v}"`).join(', ')}`, fix = 'The backs of faces aren\'t drawn. Look at the order of its triangles and its size, or give a sheet a second side.';
-      return { taken, problems: unseen.length === VIEWS.length ? [{ where: 'the views', what, fix }] : [], hints: unseen.length && unseen.length < VIEWS.length ? [{ where: 'the views', what, fix }] : [] };
-    } finally { await stage.close(); }
-  });
+async function views({ game, bytes: wasm }, bytes, flat, figure) {
+  const { lo, hi } = flat.box, half = tall(flat), stage = await Stage.open(game, wasm, { width: WIDTH, height: HEIGHT, files: { 'model.glb': bytes } });
+  try {
+    const middle = lo.map((x, k) => (x + hi[k]) / 2), radius = Math.hypot(...lo.map((x, k) => hi[k] - x)) / 2, far = half / Math.tan(LENS / 2 * Math.PI / 180) + radius * 0.5, taken = [], unseen = [];
+    let refused = null;
+    const shoot = async (way) => {
+      const long = Math.hypot(...way), eye = middle.map((x, k) => x + way[k] / long * far);
+      // From straight above, up on the picture has to be some side: a hair's breadth off the vertical decides it.
+      if (!way[0] && !way[2]) eye[2] += far * 0.0005 * way[1];
+      const seen = await stage.do('look', eye, middle, LENS) && await stage.do('draw');
+      if (seen?.problem) { refused = seen.problem; return null; }
+      return seen ? stage.bare() : null;
+    };
+    if (stage.stands) await stage.do('go', 1);
+    for (const [label, way] of VIEWS) { const shot = await shoot(way); if (!shot) break; taken.push({ png: shot, label }); }
+    // Once more without the model: what is the same then was never the model.
+    if (taken.length === VIEWS.length && await stage.do('start', { seed: '1', level: 1, orders: [{ kind: 'hold', held: ['hide'], look: [0, 0], wheel: 0, steps: 1 }] }) && await stage.do('go', 1)) {
+      for (const [i, [label, way]] of VIEWS.entries()) { const shot = await shoot(way); if (!shot) break; if (await stage.differ(taken[i].png, shot) < 0.0005) unseen.push(label); }
+    }
+    const own = await stage.problems(), broken = own[0];
+    // Whether the file is refused, the engine says in a sentence. Everything else that goes wrong here is its own fault.
+    if (broken) throw fault(`it can't draw the model: ${broken.where ? `${broken.where}: ` : ''}${broken.what.split('\n')[0]}`);
+    // A figure was read by the engine already, and what is drawn here was made of it by orc.
+    if (refused && figure) throw fault(`it read the figure and can't draw it: ${refused}`);
+    if (refused) return { taken: [], hints: [], problems: [{ where: 'the engine', what: refused, fix: 'That is what the engine says when it loads the file. Export it so that it fits.' }] };
+    const what = `nothing of it is to be seen from ${unseen.length === VIEWS.length ? 'any side' : unseen.map((v) => `"${v}"`).join(', ')}`, fix = 'The backs of faces aren\'t drawn. Look at the order of its triangles and its size, or give a sheet a second side.';
+    return { taken, problems: unseen.length === VIEWS.length ? [{ where: 'the views', what, fix }] : [], hints: unseen.length && unseen.length < VIEWS.length ? [{ where: 'the views', what, fix }] : [] };
+  } finally { await stage.close(); }
 }
 
 export async function model(argv) {
@@ -101,24 +117,42 @@ export async function model(argv) {
   const file = path.resolve(plain[0]);
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw stopped(`there is no file ${plain[0]}`, 'Models are .glb files, in a game below assets/.');
   const bytes = fs.readFileSync(file), name = path.basename(file).replace(/\.glb$/i, '');
-  let found;
-  try { found = measure(readGlb(bytes)); } catch (e) {
+  const missing = Object.keys(PARTS).map((p) => [PARTS[p].name, wrong(p)]).filter(([, w]) => w).map((x) => x.join(' ')).join(', ');
+  let found = null, whole = null;
+  try { const glb = readGlb(bytes); if (glb.json.skins?.length) whole = glb.json; else found = measure(glb); } catch (e) {
     if (e.name !== 'Stopped') throw e;
     return { verdict: 'fail', file: plain[0], problems: [{ where: plain[0], what: e.message, fix: e.fix }], lines: [] };
   }
-  const { facts, flat } = found, problems = [...found.problems], hints = [...found.hints], unchecked = [], lines = [];
+  // Where the corners of a figure stand, only the engine works out.
+  if (whole && missing) return { verdict: 'void', file: plain[0], problems: [{ where: 'the engine', what: `it has to read a figure, and there is missing: ${missing}`, fix: 'Run: orc doctor --install' }], lines: [] };
   let game = null;
   try { game = findGame(); } catch { /* it may lie anywhere */ }
   const out = named.out ? path.resolve(named.out) : path.join(game ?? HOME, game ? '.orc/see' : 'models', `model-${name}.png`), shown = game && !named.out ? short(game, out) : named.out ?? out;
-  let sheet = null, broken = null;
-  if (facts.triangles && !flat.bad) {
-    const half = tall(flat), missing = Object.keys(PARTS).map((p) => [PARTS[p].name, wrong(p)]).filter(([, w]) => w), none = { taken: [], problems: [], hints: [] };
-    if (missing.length) unchecked.push(`how the engine draws it, and whether it loads: ${missing.map((x) => x.join(' ')).join(', ')}. Run: orc doctor --install`);
-    const seen = missing.length ? none : await views(bytes, flat, half).catch((e) => { if (!e.engine) throw e; broken = e; return none; });
+  let sheet = null, broken = null, figure = null, seen = { taken: [], problems: [], hints: [] };
+  const drawable = () => found?.facts.triangles && !found.flat.bad;
+  if (!missing && (whole || drawable())) try {
+    await inLine(path.join(HOME, 'viewer'), 'orc model', async () => {
+      const made = await viewer();
+      if (whole) { figure = asFigure(made.module, bytes, whole); found = figure.found ?? null; }
+      if (drawable()) seen = await views(made, figure?.drawn ?? bytes, found.flat, figure);
+    });
+  } catch (e) { if (!e.engine) throw e; broken = e; }
+  const problems = [...(figure?.no ? [figure.no] : []), ...(found?.problems ?? [])], hints = [...(found?.hints ?? [])], unchecked = [], lines = [], facts = found?.facts ?? {}, card = figure?.card;
+  if (figure?.scale) {
+    // In the file's own units, seen from its front. Where its lowest place is, the card says.
+    const { x, y, z } = facts.size ?? {}, own = (v) => Number((v / figure.scale).toPrecision(4));
+    if (facts.size) facts.size = { x: own(x), y: own(y), z: own(z) };
+    delete facts.middle;
+    delete facts.lowest;
+    facts.parts = facts.parts?.map(({ name: part, triangles }) => ({ name: part, triangles }));
+  }
+  if (drawable()) {
+    const { flat } = found, half = tall(flat);
+    if (missing) unchecked.push(`how the engine draws it, and whether it loads: ${missing}. Run: orc doctor --install`);
     problems.push(...seen.problems);
     hints.push(...seen.hints);
     const all = [...seen.taken, ...OUTLINES.map((i) => ({ png: outline(flat, VIEWS[i][1], half), label: `outline: ${VIEWS[i][0]}` }))];
-    const paper = missing.length ? null : await Stage.paper();
+    const paper = missing ? null : await Stage.paper();
     if (paper) try {
       fs.mkdirSync(path.dirname(out), { recursive: true });
       // Whole or not at all: two may look at the same model.
@@ -130,14 +164,22 @@ export async function model(argv) {
   }
   if (facts.size) {
     const { x, y, z } = facts.size;
-    lines.push(`${plain[0]}: ${x} m wide (x), ${y} m high (y), ${z} m deep (z), its lowest place at y ${facts.lowest}`);
+    lines.push(card ? `${plain[0]}: at rest ${x} wide, ${y} high and ${z} deep, in the file's own units` : `${plain[0]}: ${x} m wide (x), ${y} m high (y), ${z} m deep (z), its lowest place at y ${facts.lowest}`);
     lines.push(`${facts.triangles} triangles, ${facts.materials} materials${facts.paintedCorners ? ', painted corners' : ''}, ${facts.pictures.length} pictures, ${facts.openEdges} open edges, left and right ${Math.round(facts.alike['left and right'] * 100)}% alike`);
     lines.push(`parts: ${facts.parts.slice(0, 12).map((p) => `${p.name} (${p.triangles})`).join(', ')}${facts.parts.length > 12 ? `, and ${facts.parts.length - 12} more` : ''}`);
     if (sheet) lines.push(`sheet: ${sheet}`);
-    unchecked.push('whether the front looks to -z and whether it is what you wanted: look at the sheet');
+    unchecked.push(card ? `whether the front on the sheet is its front, and whether it is what you wanted: look at it${card.faces ? '' : '. Its feet don\'t show which way it faces, so +z is assumed, as in the kit. If the sheet shows another side as its front, turn it in its file, or by as much in the game'}` : 'whether the front looks to -z and whether it is what you wanted: look at the sheet');
+  }
+  if (card) {
+    const some = (all, most) => `${all.slice(0, most).join(', ') || 'none'}${all.length > most ? `, and ${all.length - most} more` : ''}`;
+    lines.push(`a figure, ${card.tall} tall, its lowest place at ${card.lowest}. ${card.faces ? `It seems to face ${card.faces}, so that is the front on the sheet` : 'Which way it faces can\'t be read from its feet: +z is assumed, and is the front on the sheet'}. The kit gives it its size and turns it`);
+    lines.push(`clips: ${some(card.clips.map((c) => `${c.name} (${Number(Number(c.seconds).toFixed(2))} s)`), 24)}`);
+    lines.push(`joints: ${some(card.joints, 40)}`);
+    if (card.shapes.length) lines.push(`shapes: ${some(card.shapes, 24)}`);
+    unchecked.push('how its clips look: the sheet shows it at rest');
   }
   // With a fault of its own the model fails; else a broken engine can't say anything about it.
   const verdict = problems.length ? 'fail' : broken ? 'void' : 'pass';
   if (broken) problems.push({ where: broken.where, what: broken.message, fix: broken.fix });
-  return { verdict, file: plain[0], ...(sheet && { sheet }), ...facts, problems, hints, unchecked, lines };
+  return { verdict, file: plain[0], ...(sheet && { sheet }), ...facts, ...(card && { figure: card }), problems, hints, unchecked, lines };
 }

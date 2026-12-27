@@ -57,11 +57,31 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const box = () => ({ lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] });
 const grow = (b, p) => { for (let k = 0; k < 3; k++) { b.lo[k] = Math.min(b.lo[k], p[k]); b.hi[k] = Math.max(b.hi[k], p[k]); } };
 
+/** The nodes its scene begins with. Without scenes, whatever is nobody's child is a beginning. */
+function beginnings(json) {
+  const below = new Set((json.nodes ?? []).flatMap((n) => n.children ?? []));
+  return json.scenes?.[json.scene ?? 0]?.nodes ?? (json.scenes ? [] : (json.nodes ?? []).map((_, i) => i).filter((i) => !below.has(i)));
+}
+/** The first set of places on a picture (TEXCOORD_0, _1) that a shown triangle's colour picture asks for and doesn't have. */
+function unplaced(json) {
+  const seen = new Set(), todo = [...beginnings(json)];
+  for (const i of todo) {
+    const node = json.nodes?.[i];
+    if (!node || seen.has(i)) continue;
+    seen.add(i);
+    todo.push(...node.children ?? []);
+    for (const p of json.meshes?.[node.mesh]?.primitives ?? []) {
+      const use = json.materials?.[p.material]?.pbrMetallicRoughness?.baseColorTexture, set = `TEXCOORD_${use?.extensions?.KHR_texture_transform?.texCoord ?? use?.texCoord ?? 0}`;
+      if (use && (p.mode ?? 4) >= 4 && p.attributes[set] === undefined) return set;
+    }
+  }
+  return null;
+}
+
 /** All triangles where they stand, in metres: { points, normals, triangles: [a, b, c]…, parts, box }. */
 export function flatten(glb) {
-  const { json } = glb, points = [], normals = [], triangles = [], parts = [], all = box(), below = new Set((json.nodes ?? []).flatMap((n) => n.children ?? []));
-  // Without scenes, whatever is nobody's child is a beginning.
-  const scene = json.scenes?.[json.scene ?? 0]?.nodes ?? (json.scenes ? [] : (json.nodes ?? []).map((_, i) => i).filter((i) => !below.has(i)));
+  const { json } = glb, points = [], normals = [], triangles = [], parts = [], all = box();
+  const scene = beginnings(json);
   let bad = 0, noNormals = 0, oddNormals = 0;
   const seen = new Set();
   const walk = (i, above) => {
@@ -155,8 +175,10 @@ export function pictureSize(b) {
 const round = (x) => Number(x.toPrecision(4)), m = (x) => `${round(x)} m`;
 export const SIDES = (() => { const out = []; for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) if ([1, 3].includes(Math.abs(x) + Math.abs(y) + Math.abs(z))) out.push([x, y, z]); return out; })();
 
-/** Everything that can be said by counting: { facts, problems, hints }. A hint may be meant so, a problem is none. */
-export function measure(glb) {
+/** Everything that can be said by counting: { facts, problems, hints }. A hint may be meant so, a problem is none.
+ *  `whole` is for a figure: the description of its own file, while `glb` is what the engine made of it at rest (figure.mjs).
+ *  The kit sizes and turns it, and its parts move by its joints, so the rules of stiff things don't hold for it. */
+export function measure(glb, whole = null) {
   const { json, bin } = glb, problems = [], hints = [], bad = (where, what, fix) => problems.push({ where, what, fix }), hint = (where, what, fix) => hints.push({ where, what, fix });
   // What packages/model reads stands in its load.blood.
   if (json.buffers?.some((b) => b.uri) || json.images?.some((i) => i.uri)) bad('file', 'parts of it lie in other files', 'Export one .glb with everything inside.');
@@ -171,16 +193,17 @@ export function measure(glb) {
   if (parts.some((p) => p.other)) bad('triangles', 'some of it are lines or points, and only triangles are drawn', 'Turn them into thin solids, or leave them out.');
   if (f.bad) bad('triangles', `${f.bad} corners have no real place (infinite or no number)`, 'Look for a division by zero in what makes the model.');
 
+  const figure = !!whole, file = whole ?? json;
   const size = sub(f.box.hi, f.box.lo), long = Math.max(...size), mid = f.box.lo.map((x, k) => (x + f.box.hi[k]) / 2);
-  if (long < 0.01 || long > 1000) bad('size', `its longest side is ${m(long)}`, `One unit is one metre. ${long > 1000 ? 'If it was made in millimetres, make it 0.001 times as big; in centimetres, 0.01 times.' : 'Make it as big as the thing really is.'}`);
+  if (figure) { /* any size will do */ } else if (long < 0.01 || long > 1000) bad('size', `its longest side is ${m(long)}`, `One unit is one metre. ${long > 1000 ? 'If it was made in millimetres, make it 0.001 times as big; in centimetres, 0.01 times.' : 'Make it as big as the thing really is.'}`);
   else if (long < 0.05 || long > 100) hint('size', `its longest side is ${m(long)}`, 'One unit is one metre. If that isn\'t meant, change it in the model and not in the game.');
   const off = [0, 1, 2].map((k) => Math.max(f.box.lo[k], -f.box.hi[k], 0));
-  if (len(off) > long * 0.1) hint('origin', `the origin lies ${m(len(off))} outside of it (its middle is at ${mid.map(round).join(', ')})`, 'It is placed and turned by its origin. Move that to where it stands, or for a moving part to the joint it turns about.');
+  if (!figure && len(off) > long * 0.1) hint('origin', `the origin lies ${m(len(off))} outside of it (its middle is at ${mid.map(round).join(', ')})`, 'It is placed and turned by its origin. Move that to where it stands, or for a moving part to the joint it turns about.');
 
   // Is it alike on both sides of a plane through its middle? Front and back rarely are, left and right often.
   const cell = long / 24, at = (p) => p.map((x, k) => Math.round((x - mid[k]) / cell)), filled = new Set(points.map((p) => at(p).join()));
   const alike = [0, 1, 2].map((k) => { let yes = 0; for (const p of points) { const q = at(p); q[k] = -q[k]; for (const d of [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) if (filled.has(q.map((v, i) => v + d[i]).join())) { yes += 1; break; } } return round(yes / points.length); });
-  if (alike[0] < 0.75 && alike[2] > 0.95) hint('front', 'front and back are alike and left and right are not, so it seems to look to the side', 'The front has to look to -z and up is +y. Turn it a quarter round y in the model.');
+  if (!figure && alike[0] < 0.75 && alike[2] > 0.95) hint('front', 'front and back are alike and left and right are not, so it seems to look to the side', 'The front has to look to -z and up is +y. Turn it a quarter round y in the model.');
 
   if (triangles.length > 300000) bad('triangles', `${triangles.length} triangles`, 'Make it simpler: a big thing in a small game has 1000 to 20000.');
   else if (triangles.length > 30000) hint('triangles', `${triangles.length} triangles are many for one thing`, 'A big thing in a small game has 1000 to 20000, a small one that is there many times under 1000.');
@@ -198,35 +221,37 @@ export function measure(glb) {
   }
   const open = [...edges.values()].filter(([a, b]) => a + b === 1).length, clash = [...edges.values()].filter(([a, b]) => a + b === 2 && a !== 1).length;
   if (f.noNormals) bad('normals', `${f.noNormals} of ${points.length} corners have none, so light can't fall on them`, 'Export normals: smooth ones for round things, one for each face where an edge is meant to be hard.');
-  else if (f.oddNormals) bad('normals', `${f.oddNormals} of ${points.length} are not of length 1`, 'Make each normal one long. A length of 0 comes from a triangle without area.');
+  else if (f.oddNormals) (figure ? hint : bad)('normals', `${f.oddNormals} of ${points.length} are not of length 1`, 'Make each normal one long. A length of 0 comes from a triangle without area.');
   if (turned > judged * 0.005) bad('order', turned > judged * 0.95 ? 'all triangles run the wrong way round: it is inside out' : `${turned} of ${triangles.length} triangles run against their own normals`, 'Corners go counter-clockwise seen from outside. Swap two corners of each of these triangles, or turn the faces in the modeller.');
   const looks = SIDES.map((s) => ({ side: s, ...lookAt(f, s, 160) })), worst = looks.reduce((a, b) => (b.through / (b.covered || 1) > a.through / (a.covered || 1) ? b : a)), through = worst.through / (worst.covered || 1);
-  if (through > 0.01) (through > 0.25 && turned <= judged * 0.005 ? bad : hint)('holes', `from one side (looking along ${worst.side.join(', ')}) one sees through ${Math.round(through * 100)}% of it: there the back of a face is nearest, and backs aren't drawn. ${open} edges are open`, 'Close the shell, give a sheet a second side or some thickness, or make sure that nobody ever sees it from there.');
+  if (through > 0.01) (!figure && through > 0.25 && turned <= judged * 0.005 ? bad : hint)('holes', `from one side (looking along ${worst.side.join(', ')}) one sees through ${Math.round(through * 100)}% of it: there the back of a face is nearest, and backs aren't drawn. ${open} edges are open`, 'Close the shell, give a sheet a second side or some thickness, or make sure that nobody ever sees it from there.');
   const least = Math.min(...size);
   if (least < long * 0.001) hint('thin', `it is a sheet: ${m(long)} long and ${least ? m(least) : 'nothing'} thick`, 'Seen from its edge it vanishes. Give it some thickness, or see to it that nobody looks from there.');
   if (flatOnes) hint('thin', `${flatOnes} triangles have no area`, 'They cost and show nothing. Join the corners that lie on the same place.');
   if (needles > triangles.length * 0.5) hint('thin', `${needles} of ${triangles.length} triangles are needles, over 300 times as long as they are high`, 'They flicker in the distance and take light badly. Share long faces out more evenly.');
 
-  const pictures = (json.images ?? []).map((i, k) => { const v = json.bufferViews?.[i.bufferView], s = v && pictureSize(bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength)); return { name: i.name ?? `picture ${k}`, width: s?.[0] ?? null, height: s?.[1] ?? null, bytes: v?.byteLength ?? 0 }; });
+  // One that a figure uses as colour and as data was laid in twice (figure.mjs), and is still one.
+  const pictures = (json.images ?? []).filter((i) => !(figure && i.extras?.again)).map((i, k) => { const v = json.bufferViews?.[i.bufferView], s = v && pictureSize(bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength)); return { name: i.name ?? `picture ${k}`, width: s?.[0] ?? null, height: s?.[1] ?? null, bytes: v?.byteLength ?? 0 }; });
   for (const p of pictures) {
     if (!p.width) bad(`picture ${p.name}`, 'it is neither PNG nor JPEG, or it is broken', 'Export it as PNG or JPEG.');
     else if (Math.max(p.width, p.height) > 4096) bad(`picture ${p.name}`, `${p.width} x ${p.height}`, 'Many graphics cards take 4096 at most. 1024 is enough for one thing.');
     else if (Math.max(p.width, p.height) > 2048) hint(`picture ${p.name}`, `${p.width} x ${p.height} take ${Math.round(p.width * p.height * 4 * 4 / 3 / 1e6)} MB on the graphics card`, '1024 is enough for one thing in a small game.');
   }
-  if (pictures.length && json.meshes.some((x) => x.primitives.some((p) => json.materials?.[p.material]?.pbrMetallicRoughness?.baseColorTexture && p.attributes.TEXCOORD_0 === undefined))) bad('pictures', 'a part has a picture and no places on it (TEXCOORD_0)', 'Unwrap the part and export its UVs.');
+  const without = pictures.length ? unplaced(file) : null;
+  if (without) bad('pictures', `a part has a picture and no places on it (${without})`, 'Unwrap the part and export its UVs.');
   const painted = json.meshes.some((x) => x.primitives.some((p) => p.attributes.COLOR_0 !== undefined)), plain = (json.materials ?? []).every((x) => { const c = x.pbrMetallicRoughness?.baseColorFactor; return !c || c.slice(0, 3).every((v) => v > 0.99); });
   if (!painted && !pictures.length && plain) hint('colours', 'it has no colour of its own', 'Give its materials a baseColorFactor, or paint its corners. The game can tint the whole model with one colour.');
 
-  const clips = (json.animations ?? []).map((a, i) => a.name ?? `movement ${i}`);
-  if (clips.length || json.skins?.length) hint('parts', `there are ${clips.length ? `movements in it (${clips.join(', ')})` : 'bones in it'}, and the kit shows a model as one stiff piece`, 'Make each part that moves a file of its own, with its origin at the joint, and turn it in the game.');
+  const clips = (file.animations ?? []).map((a, i) => a.name ?? `movement ${i}`);
+  if (clips.length && !figure) hint('parts', `there are movements in it (${clips.join(', ')}) and no bones, and the kit shows such a model as one stiff piece`, 'Make each part that moves a file of its own, with its origin at the joint, and turn it in the game.');
   const lone = parts.length > 1 && parts.some((p) => len(p.pivot) > long * 0.01);
-  if (lone) hint('parts', `${parts.length} parts have origins of their own`, 'The kit moves whole files only. If one of them has to move, make it a file of its own, with its origin at the joint.');
+  if (lone && !figure) hint('parts', `${parts.length} parts have origins of their own`, 'The kit moves whole files only. If one of them has to move, make it a file of its own, with its origin at the joint.');
   return {
     flat: f, problems, hints,
     facts: {
       size: { x: round(size[0]), y: round(size[1]), z: round(size[2]) }, middle: mid.map(round), lowest: round(f.box.lo[1]), alike: { 'left and right': alike[0], 'up and down': alike[1], 'front and back': alike[2] },
       triangles: triangles.length, corners: points.length, openEdges: open, edgesThatClash: clash, wrongWayRound: turned, withoutArea: flatOnes, needles, seenThrough: round(through),
-      materials: json.materials?.length ?? 0, paintedCorners: painted, pictures, movements: clips, bones: json.skins?.reduce((n, s) => n + s.joints.length, 0) ?? 0,
+      materials: json.materials?.length ?? 0, paintedCorners: painted, pictures, movements: clips, bones: file.skins?.reduce((n, s) => n + s.joints.length, 0) ?? 0,
       parts: parts.map((p) => ({ name: p.name, triangles: p.triangles, size: sub(p.box.hi, p.box.lo).map(round), origin: p.pivot.map(round) })),
     },
   };
