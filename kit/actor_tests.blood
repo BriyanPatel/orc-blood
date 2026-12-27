@@ -251,3 +251,29 @@ test "it stands as a clip has it at one second, and goes on from there softly" {
     a.step(HOME, AHEAD)
     assert a.seen(1.0).clips[2].at == 0.0
 }
+
+test "a clip passes a second once in every round, and in one step only" {
+    let a = actor("man.glb", 1.8, HOME)
+    let (steps, both) = (0u32, 0u32)
+    // four rounds of 0.8 s, from the first step on
+    for _ in 0..192 {
+        a.play("Walk")
+        a.step(HOME, AHEAD)
+        if a.passes("Walk", 0.8, [0.3]) { steps += 1 }
+        if a.passes("Walk", 0.8, [0.3, 0.7]) { both += 1 }
+        assert !a.passes("Run", 0.8, [0.3]) && !a.passes("Walk", 0.0, [0.3]) && !a.passes("Walk", 0.8, [std.f32.NAN]) && !a.passes("Walk", 0.8, [])
+    }
+    assert steps == 4 && both == 8
+    // half as fast, half as many
+    a.pace = 0.5
+    steps = 0
+    for _ in 0..192 { a.play("Walk") ; a.step(HOME, AHEAD) ; if a.passes("Walk", 0.8, [0.3]) { steps += 1 } }
+    assert steps == 2
+    // one that stands passes nothing, nor does a stance; what plays once does it once, however long it is held
+    a.pace = 0.0
+    for _ in 0..60 { a.play("Walk") ; a.step(HOME, AHEAD) ; assert !a.passes("Walk", 0.8, [0.3]) }
+    for _ in 0..60 { a.stay("Walk", 0.3) ; a.step(HOME, AHEAD) ; assert !a.passes("Walk", 0.8, [0.3]) }
+    steps = 0
+    for _ in 0..200 { a.play_once("Jump") ; a.step(HOME, AHEAD) ; if a.passes("Jump", 0.6, [0.5]) { steps += 1 } }
+    assert steps == 1 && !actor("x.glb", 1.0, HOME).passes("Jump", 0.6, [0.5])
+}

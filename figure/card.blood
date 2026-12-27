@@ -99,16 +99,25 @@ pub fn Body.goes(b: Body, clip: str) -> f32 {
     let .Some(c) = b.model.find_clip(clip) else { return 0.0 }
     let corners = b.corners_at_rest()
     let all = box_of(corners)
-    if all.is_empty() { 0.0 } else { b.goes_by(c, all.hi.y - all.lo.y, b.soles(corners, all)) }
+    if all.is_empty() { 0.0 } else { goes_by(b.treads(c, b.soles(corners, all)), all.hi.y - all.lo.y) }
 }
-priv fn Body.goes_by(b: Body, c: u64, tall: f32, soles: [Vec<(u64, f32, model.Vec3)>]) -> f32 {
+/// When a foot comes down in a clip, in its seconds: once for each foot and round, to a thirtieth of a second. For the sound of steps. Empty when no foot
+/// leaves the ground, when none tells, and for a clip longer than 4 seconds.
+pub fn Body.lands(b: Body, clip: str) -> Vec<f32> {
+    let .Some(c) = b.model.find_clip(clip) else { return [] }
+    let corners = b.corners_at_rest()
+    let all = box_of(corners)
+    if all.is_empty() { return [] }
+    let soles = b.soles(corners, all)
+    b.lands_by(c, b.treads(c, soles), soles, all.hi.y - all.lo.y)
+}
+/// Where the soles are, 30 times a second and for 4 seconds at most.
+priv fn Body.treads(b: Body, c: u64, soles: [Vec<(u64, f32, model.Vec3)>]) -> Vec<Vec<model.Vec3>> {
     let long = b.model.clips[c].length
-    if !(tall > 0.0 && tall.is_finite()) || !(long > 0.1 && long.is_finite()) || soles.is_empty() { return 0.0 }
-    // 30 pictures a second, 4 seconds at most
+    if !(long > 0.1 && long.is_finite()) || soles.is_empty() { return [] }
     let many = ((if long < 4.0 { long } else { 4.0 }) * 30.0).to_u64()
     let (pose, places): (model.Pose, Vec<model.Affine>) = (b.model.rest_pose(), [])
     let tracks: Vec<Vec<model.Vec3>> = []
-    let low = std.f32.MAX
     for k in 0..many {
         b.model.pose_clip(c, k.to_f64() / 30.0, mut pose)
         b.model.places(pose, mut places)
@@ -116,16 +125,60 @@ priv fn Body.goes_by(b: Body, c: u64, tall: f32, soles: [Vec<(u64, f32, model.Ve
         for s in soles {
             let p = model.Vec3 {}
             for (j, share, at) in s { p = p.plus(places[j].point(at).times(share)) }
-            low = std.f32.min(low, p.y)
             now.push(p)
         }
         tracks.push(move now)
     }
+    tracks
+}
+priv fn lowest(tracks: [Vec<model.Vec3>]) -> f32 { let low = std.f32.MAX ; for now in tracks { for p in now { low = std.f32.min(low, p.y) } } ; low }
+priv fn Body.lands_by(b: Body, c: u64, tracks: [Vec<model.Vec3>], soles: [Vec<(u64, f32, model.Vec3)>], tall: f32) -> Vec<f32> {
+    if tracks.len() < 3 || b.model.clips[c].length > 4.04 || !(tall > 0.0 && tall.is_finite()) { return [] }
+    // the joint that holds each sole most, and of those the uppermost: heel and toes are one foot
+    let held: Vec<u64> = []
+    for s in soles { let (best, most) = (0u64, -1.0f32) ; for (j, share, _) in s { if share > most { most = share ; best = j } } ; held.push(best) }
+    let feet: Vec<u64> = []
+    for j in held {
+        let (top, at) = (j, b.model.nodes[j].parent)
+        while at is .Some(up) { if held.contains(up) { top = up } ; at = b.model.nodes[up].parent }
+        feet.push(top)
+    }
+    let names: Vec<u64> = []
+    for f in feet { if !names.contains(f) { names.push(f) } }
+    let out: Vec<f32> = []
+    for foot in names {
+        let (high, low, top): (Vec<f32>, f32, f32) = ([], std.f32.MAX, -std.f32.MAX)
+        for now in tracks {
+            let y = std.f32.MAX
+            for i in 0..now.len() { if feet[i] == foot { y = std.f32.min(y, now[i].y) } }
+            high.push(y)
+            low = std.f32.min(low, y)
+            top = std.f32.max(top, y)
+        }
+        // each by its own way up and down, because a foot that stands may rise a little, too. One that is hardly lifted makes no step
+        let far = top - low
+        if !(far > tall * 0.03 && far.is_finite()) { continue }
+        // the clip goes round: what it did last comes before its beginning
+        let up = false
+        for h in high { if h > low + far * 0.65 { up = true } else if h <= low + far * 0.1 { up = false } }
+        for k in 0..high.len() {
+            if high[k] > low + far * 0.65 { up = true } else if high[k] <= low + far * 0.1 {
+                if up { out.push(k.to_f32() / 30.0) }
+                up = false
+            }
+        }
+    }
+    out.sort_by { (x: f32, y: f32) -> std.Ordering => if x < y { .Less } else if x > y { .Greater } else { .Equal } }
+    out
+}
+priv fn goes_by(tracks: [Vec<model.Vec3>], tall: f32) -> f32 {
+    if tracks.is_empty() || !(tall > 0.0 && tall.is_finite()) { return 0.0 }
+    let low = lowest(tracks)
     // of every two pictures the one sole that is lowest in both, if it is down
     let speeds: Vec<f32> = []
     for k in 1..tracks.len() {
         let (best, at) = (std.f32.MAX, 0u64)
-        for i in 0..soles.len() { let y = std.f32.max(tracks[k - 1][i].y, tracks[k][i].y) ; if y < best { best = y ; at = i } }
+        for i in 0..tracks[k].len() { let y = std.f32.max(tracks[k - 1][i].y, tracks[k][i].y) ; if y < best { best = y ; at = i } }
         if best > low + tall * 0.02 { continue }
         let d = tracks[k][at].minus(tracks[k - 1][at])
         speeds.push((d.x * d.x + d.z * d.z).sqrt() * 30.0 / tall)
@@ -169,7 +222,7 @@ priv fn Body.soles(b: Body, all: [model.Vec3], box: model.Box3) -> Vec<Vec<(u64,
     out
 }
 
-/// Its size at rest in the file's units, its clips with their seconds, what they move and how fast their feet go, its joints and its shapes, as JSON.
+/// Its size at rest in the file's units, its clips with their seconds, what they move, how fast their feet go and when they come down, its joints and its shapes, as JSON.
 pub fn Body.card(b: Body) -> str {
     let corners = b.corners_at_rest()
     let all = box_of(corners)
@@ -188,8 +241,13 @@ pub fn Body.card(b: Body) -> str {
         w.begin_object()
         w.key("name") ; w.str(c.name)
         w.key("seconds") ; w.str(short(c.length.to_f32()))
-        let goes = b.goes_by(i, tall, soles)
+        let tracks = b.treads(i, soles)
+        let goes = goes_by(tracks, tall)
         w.key("goes") ; w.str(if goes > 0.0 { short(goes) } else { "" })
+        w.key("lands")
+        w.begin_array()
+        for t in b.lands_by(i, tracks, soles, tall) { w.str(short(t)) }
+        w.end_array()
         w.key("moves")
         w.begin_array()
         for n in b.moves(c.name) { w.str(n) }

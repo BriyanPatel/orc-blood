@@ -69,6 +69,23 @@ pub fn Actor.stay(mut a: Actor, clip: str, seconds: f32) {
     let at: f64 = if seconds > 0.0 && seconds.is_finite() { seconds.to_f64() } else { 0.0 }
     a.body.wish = .Some(Wish { clip: clip.clone(), once: true, still: .Some(at), anew: false })
 }
+/// Whether the clip that `play` or `play_once` plays has passed one of these seconds of it in the last `step`, for the sound of its feet:
+/// `if g.fox.passes("Walk", 0.71, [0.13, 0.6]) { s.play(.Step, ..) }`, after `g.fox.step`. `long` is how long the clip is. `orc model` tells both; the
+/// game doesn't know the file. Never of a clip that is fading away.
+pub fn Actor.passes(a: Actor, clip: str, long: f32, seconds: [f32]) -> bool {
+    let n = a.body.all.len()
+    if n == 0 { return false }
+    let v = a.body.all[n - 1]
+    if v.clip != clip || v.still.is_some() || !(v.at > v.was_at) { return false }
+    for t in seconds {
+        if !t.is_finite() { continue }
+        let (was, now) = (v.was_at - t.to_f64(), v.at - t.to_f64())
+        if v.once { if was < 0.0 && now >= 0.0 { return true } } else if long > 0.0 && long.is_finite() {
+            if (now / long.to_f64()).floor() > (was / long.to_f64()).floor() { return true }
+        }
+    }
+    false
+}
 /// Plays a clip that repeats only on a joint and all that hangs on it, over what the rest does. It stays until `stop_on`.
 pub fn Actor.play_on(mut a: Actor, joint: str, clip: str) { a.lay_on(joint, clip, false) }
 /// The same one time; it goes by itself at the clip's end. A single call is enough, and after a pause another call begins it anew.

@@ -88,7 +88,7 @@ s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: i
 ```
 - Once: `Boost`, `Pass`, `Near` (something just missed), `Hit`, `Break`, `Win`, `Lose`, `Step`, `Jump`, `Land`, `Click`. Loops: `Engine`, `Wind`, `Sea`.
 - **`play` belongs behind a condition that is true for one step**: `if hero.steer.jumped { .. }`, a count that has just grown, or for a landing `if !stood && hero.on_ground() { .. }` with `let stood = hero.on_ground()` before `hero.step`. Without one it sounds sixty times a second.
-- Footsteps: a figure can't tell the game when its foot comes down. Count the steps or the metres walked, and `s.play(.Step, kit.How { at: .Some(hero.at) })` when a foot is due.
+- Footsteps: `orc model` says for each clip when a foot comes down (`lands`, in seconds of the clip). After `g.man.step(..)`: `if g.man.passes("Walk", 0.8, [0.3, 0.7]) { s.play(.Step, kit.How { at: .Some(g.at) }) }`; the 0.8 is how long the clip is. A play only counts sounds, so look at one of these moments with `orc see`.
 - Several loops of one name: hold them in the same order each step, the lasting ones first. The page tells them apart by it.
 - The same sound twice in a step is heard once, the louder one. More than 64 in a step is a fault.
 - Hand it on as `mut s` where a part of the game asks by itself. It never changes a play.
