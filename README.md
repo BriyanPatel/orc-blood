@@ -54,7 +54,7 @@ You need Linux on x86-64 or a Mac with Apple silicon, Node 22 or newer, and Git.
 git clone https://github.com/TheOrcDev/orc-blood
 cd orc-blood
 npm install -g ./cli             # makes the command `orc`; keep this folder
-orc doctor --install             # fetches 470 MB into one folder of yours
+orc doctor --install             # fetches 470 MB into one folder of yours, 1 GB unpacked
 cd ..
 orc new my-game --from space     # or: --from arena
 orc open my-game                 # play it in your browser, Ctrl+C ends it

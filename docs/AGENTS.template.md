@@ -10,7 +10,7 @@ Run everything through `orc` — never invoke `blood` directly in parallel (two 
 
 ```sh
 orc doctor [--install]                   # check or install Blood 0.0.23, clang, wasm-ld, browser
-orc check [--quick] [--json]             # full check, or --quick (types and rules in 1-2 s)
+orc check [--quick] [--json]             # full check, or --quick (types and rules, in seconds)
 orc see [play] [--strip 12] [--at 7.6s]  # shot, strip, or --film, from that time on -> .orc/see/; --no-words, --json
 orc see --from 0,20,30 --to 0,0,0        # free camera shot (never changes game numbers)
 orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6   # several moments and cameras: ONE run, one browser start; review a scene like this
@@ -23,12 +23,12 @@ orc open [--no-browser]                  # for a person: play it in one's own br
 orc publish [--one-file]                 # the finished game: publish/ for a web host, or all of it in one publish.html that opens by a double click
 orc upgrade [--yes]                      # bring a newer engine into this game: shows first what changes and what you have to change; --yes does it, checks, and goes back if that fails
 orc blood guide list                     # list Blood's built-in guide topics (std, language, traps, ...)
-orc blood map --sig 'kit.*'              # list signatures in a package or module
+orc blood map --sig 'kit.*'              # list signatures in a package or module; until the tools are there, read engine/kit itself
 orc blood show NAME                      # inspect a symbol's docs, signature, or callers
 ```
 
 - Every `orc` command prints short text by default or `--json`. Exit codes: `0` pass, `1` fail, `2` not counted (bad flags, missing tool, or play with no `expect`).
-- `orc check` always ends by listing what it did **not** check. Never report "done" without looking at a picture (`orc see`) and running a play (`orc play`).
+- `orc check` always ends by listing what it did **not** check. Tell the person that too, above all when the game's unit tests could not run because this computer has no clang. Never report "done" without looking at a picture (`orc see`) and running a play (`orc play`).
 - End your answer to a person with how to play, as its last line: `orc open` and this folder's full path, with `orc` called the way you call it yourself. Never put that path into a file of the game. Say above it what to do with that line, for not everybody has used a terminal: open one, paste the line, press Enter; the game opens in the browser, and Ctrl+C ends it.
 - Whoever doesn't want a terminal gets a page: `orc publish --one-file` makes `publish.html`, which opens by a double click in Chrome and can be sent to a friend. Offer it, or make it at once if they seem new to this.
 - Keep passing plays in `plays/*.play`: `orc check` re-runs kept plays so earlier behavior cannot regress silently.

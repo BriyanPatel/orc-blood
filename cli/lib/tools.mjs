@@ -157,7 +157,7 @@ export function bringAll(tell, again = false) {
   return inLine(HOME, 'orc doctor --install', async () => {
     const parts = Object.keys(PARTS).filter((p) => again || wrong(p)), size = parts.reduce((n, p) => n + parseInt(PARTS[p].size, 10), 0);
     sweep(HOME, Object.values(pins).map((p) => p.sha));
-    if (size > 20) tell(`${size} MB to fetch. On a slow line that takes a while: when it is ended early, run it again, and it goes on where it stopped.`);
+    if (size > 20) tell(`${size} MB to fetch, and about twice that on the disk. On a slow line that takes a while: when it is ended early, run it again, and it goes on where it stopped.`);
     const done = await Promise.allSettled(parts.map((p) => fetchPart(folderOf(p), PARTS[p], pins[p], tell)));
     return done.flatMap((r, i) => (r.status === 'fulfilled' ? [] : [{ where: parts[i], what: r.reason.message, fix: r.reason.fix ?? 'Run the same command again.' }]));
   });
