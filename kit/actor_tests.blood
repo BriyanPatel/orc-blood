@@ -281,3 +281,22 @@ test "a clip passes a second once in every round, and in one step only" {
     assert first == 1
     assert steps == 1 && !actor("x.glb", 1.0, HOME).passes("Jump", 0.6, [0.5])
 }
+
+test "it stands halfway between two seconds, with half of each, and fades like any other" {
+    let a = actor("man.glb", 1.8, HOME)
+    a.stay_between("Walk", 0.75, 1.83)
+    let first = a.seen(1.0).clips
+    assert first.len() == 2 && first[0].share == 0.5 && first[1].at.to_f32() == 1.83
+    for _ in 0..30 { a.stay_between("Walk", 0.75, 1.83) ; a.step(HOME, AHEAD) }
+    let s = a.seen(0.5)
+    assert s.clips.len() == 2 && s.clips[0].at.to_f32() == 0.75 && s.clips[1].at.to_f32() == 1.83 && shares(s) == 1.0 && s.clips[1].once
+    // off it goes, and the shares are one at every moment
+    for _ in 0..6 { a.play("Walk") ; a.step(HOME, AHEAD) ; assert a.seen(1.0).clips.len() == 3 && (shares(a.seen(0.3)) - 1.0).abs() < 0.0001 }
+    // one step, and back: the stance is the same one
+    for _ in 0..12 { a.stay_between("Walk", 0.75, 1.83) ; a.step(HOME, AHEAD) }
+    assert a.seen(1.0).clips.len() == 2 && !a.passes("Walk", 2.0, [0.75]) && a.clip_names().len() == 1
+    // a single second is another stance
+    a.stay("Walk", 0.75)
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).clips.len() == 3
+}

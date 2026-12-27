@@ -226,6 +226,54 @@ priv fn Body.stands_by(b: Body, tracks: [Vec<model.Vec3>], soles: [Vec<(u64, f32
     }
     best
 }
+/// Two seconds of a walk, about half a round apart, between which it stands, for `kit.Actor.stay_between`: with half of each pose the soles lie as flat and as
+/// near to how they are at rest as can be. None when even so a foot is in the air, as in a run.
+pub fn Body.stands_between(b: Body, clip: str) -> Option<(f32, f32)> {
+    let .Some(c) = b.model.find_clip(clip) else { return .None }
+    let corners = b.corners_at_rest()
+    let all = box_of(corners)
+    if all.is_empty() { .None } else { b.between_by(c, b.soles(corners, all), all.hi.y - all.lo.y) }
+}
+priv fn Body.between_by(b: Body, c: u64, soles: [Vec<(u64, f32, model.Vec3)>], tall: f32) -> Option<(f32, f32)> {
+    let long = b.model.clips[c].length
+    if !(long > 0.2 && long < 4.04) || !(tall > 0.0 && tall.is_finite()) || soles.is_empty() { return .None }
+    let feet = b.feet_of(soles, tall)
+    let names: Vec<u64> = []
+    for f in feet { if f != NOWHERE && !names.contains(f) { names.push(f) } }
+    if names.len() < 2 { return .None }
+    let (pose, places): (model.Pose, Vec<model.Affine>) = (b.model.rest_pose(), [])
+    b.model.places(pose, mut places)
+    let still = spots(soles, places)
+    let long_steps = (long * 30.0).to_u64()
+    let (mix, best): (model.Mixer, Option<(f32, f32)>) = (model.Mixer.new(), .None)
+    let least = std.f32.MAX
+    for k in 0..long_steps {
+        // the other step comes about half a round later: a tenth of a round more or less, for nobody walks as even as that
+        for d in long_steps * 4 / 10..long_steps * 6 / 10 + 1 {
+            if k + d >= long_steps { break }
+            mix.clear(b.model)
+            for t in [k, k + d] { let _ = mix.add_as(b.model, c, t.to_f64() / 30.0, 0.5, false) }
+            mix.apply(b.model, .Sum, mut pose)
+            b.model.places(pose, mut places)
+            // how far any part of a sole is from where it is at rest, apart from the whole figure having moved. On tiptoe the heels are far
+            let (now, way, off, many) = (spots(soles, places), model.Vec3 {}, 0.0f32, 0.0f32)
+            for i in 0..now.len() { if feet[i] != NOWHERE { way = way.plus(now[i].minus(still[i])) ; many += 1.0 } }
+            way = way.over(many)
+            way.y = 0.0
+            for i in 0..now.len() { if feet[i] != NOWHERE { off = std.f32.max(off, now[i].minus(still[i]).minus(way).length()) } }
+            if off < least { best = .Some((k.to_f32() / 30.0, (k + d).to_f32() / 30.0)) ; least = off }
+        }
+    }
+    if least > tall * FLAT { return .None }
+    best
+}
+/// So far from its place at rest a sole may be, in heights: a foot is about 0.15 long.
+priv const FLAT: f32 = 0.08
+priv fn spots(soles: [Vec<(u64, f32, model.Vec3)>], places: [model.Affine]) -> Vec<model.Vec3> {
+    let out: Vec<model.Vec3> = []
+    for s in soles { let p = model.Vec3 {} ; for (j, share, at) in s { p = p.plus(places[j].point(at).times(share)) } ; out.push(p) }
+    out
+}
 /// The middle of each foot, seen from the middle of all of them.
 priv fn middles(soles: [model.Vec3], feet: [u64], names: [u64]) -> Vec<model.Vec3> {
     let (out, all): (Vec<model.Vec3>, model.Vec3) = ([], model.Vec3 {})
@@ -316,6 +364,11 @@ pub fn Body.card(b: Body) -> str {
         w.end_array()
         let stands = b.stands_by(tracks, soles, tall)
         w.key("stands") ; w.str(if stands is .Some(t) { short(t) } else { "" })
+        w.key("between")
+        w.begin_array()
+        // only for one that goes and never stands
+        if stands is .None && goes > 0.0 { if b.between_by(i, soles, tall) is .Some(x) { w.str(short(x.0)) ; w.str(short(x.1)) } }
+        w.end_array()
         w.key("moves")
         w.begin_array()
         for n in b.moves(c.name) { w.str(n) }

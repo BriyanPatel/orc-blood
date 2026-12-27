@@ -96,6 +96,12 @@ test "a card names the second at which all feet are down, and none when one is a
     assert b.card().contains("\"stands\":\"0.5\"")
     let c = of(walks([0.3, 0.3, 0.3, 0.0, 0.0], [0.0, 0.0, 0.3, 0.3, 0.3]))?
     assert c.stands_at("go").is_none() && c.stands_at("fly").is_none() && c.card().contains("\"stands\":\"\"")
+    // it always has one up, and halfway between two steps both hang down
+    let d = of(walks([0.2, 0.2, 0.2, 0.0, 0.0], [0.0, 0.0, 0.2, 0.2, 0.2]))?
+    assert d.stands_at("go").is_none() && d.stands_between("go") is .Some(x) && (x.0 - 0.25).abs() < 0.07 && (x.1 - 0.75).abs() < 0.07
+    // too high, and one that has nothing to do with it
+    let e = of(walks([1.0, 1.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0, 1.0]))?
+    assert e.stands_between("go").is_none() && e.stands_between("fly").is_none() && e.card().contains("\"between\":[]")
     // a robe whose hem is on the ground hangs on what both feet hang on: they are two feet all the same, and the hem is none
     let m = walks([0.3, 0.0, 0.0, 0.0, 0.3], [0.0, 0.0, 0.3, 0.0, 0.0])
     let robe = m.clone()
