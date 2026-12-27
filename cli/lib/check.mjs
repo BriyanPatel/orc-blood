@@ -24,11 +24,14 @@ export const help = `orc check [--quick] [--json]
   In a game with figures also a LOOK for a clip or joint that none of them has, where its name stands plainly in a call.
   --quick   only types, rules and those names, in a second or two. The rest is then named as not checked.`;
 
-/** What in engine/ isn't as it came, by its record. */
-export function faults(game, { files = {} }) {
-  const here = new Set(filesIn(path.join(game, 'engine'))), again = 'Bring it back from Git. What your game needs differently belongs into game/.', out = [];
-  for (const [f, s] of Object.entries(files)) {
-    if (!here.delete(f)) out.push({ where: `engine/${f}`, what: 'this file of the engine is gone', fix: again });
+/** What in engine/ isn't as it came, by its record. An open patch counts only with exactly its own sum, and with `folders`
+ *  what lies beside them is the game's own. */
+export function faults(game, { files = {}, folders = null, patches = [] }) {
+  const here = new Set(filesIn(path.join(game, 'engine')).filter((f) => !folders || Object.hasOwn(files, f) || folders.some((d) => f.startsWith(`${d}/`)) || patches.some((p) => p.file === f)));
+  const again = 'Bring it back from Git. What your game needs differently belongs into game/.', out = [], want = new Map([...Object.entries(files), ...patches.map((p) => [p.file, p.sha256])]);
+  for (const [f, s] of want) {
+    const there = here.delete(f);
+    if (s === null) { if (there) out.push({ where: `engine/${f}`, what: 'an open patch took this file away, and it is there', fix: 'Take it away again, or take the patch out of engine/sums.json.' }); } else if (!there) out.push({ where: `engine/${f}`, what: 'this file of the engine is gone', fix: again });
     else if (sum(fs.readFileSync(path.join(game, 'engine', f))) !== s) out.push({ where: `engine/${f}`, what: 'the engine\'s copy was changed by hand', fix: again });
   }
   here.delete('sums.json');
@@ -46,6 +49,7 @@ export function fits(game, had) {
 /** The version of the game's engine in words, and a LOOK when it and this orc may not go together. */
 function versions(game, had, byHand) {
   const its = `ORC BLOOD ${versionOf(had)}${byHand ? ', changed by hand since' : ''}`, mine = `this orc is ${versionOf(thisEngine())}`, SEE = 'Run: orc upgrade. It only shows what would change, and what the game has to change.';
+  if (had.folders || had.patches?.length) return { how: 'unknown', what: `${its}${had.patches?.length ? `, with ${had.patches.length} open ${had.patches.length === 1 ? 'patch' : 'patches'}` : ''}. The game's own script brings it, not orc upgrade` };
   let fit;
   try { fit = fits(game, had); } catch (e) { if (e.name !== 'Stopped') throw e; return { how: 'unknown', what: its, hint: { where: 'engine', what: `${its}; ${mine}, and it doesn't go with this game any more: ${e.message}`, fix: SEE } }; }
   const { how } = fit, many = fit.changed.length + fit.added.length + fit.gone.length, breaks = changesSince(had.version).filter((c) => c.breaks);

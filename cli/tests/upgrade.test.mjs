@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { faults } from '../lib/check.mjs';
+import { sum } from '../lib/project.mjs';
 import { PARTS, wrong } from '../lib/tools.mjs';
 import { workspaceFor } from '../lib/upgrade.mjs';
 import { engine } from './engines.mjs';
@@ -81,6 +83,43 @@ test('it refuses with 2: an engine changed by hand, a newer or unknown one, a pa
     fs.symlinkSync(e.in('.', 'elsewhere'), e.in('link', 'engine'));
     await refuses('link', /engine/, /is a link/);
     for (const a of [['--keep'], ['--back', '--yes'], ['--back'], ['there']]) assert.equal((await e.orc('hand', ['upgrade', ...a])).code, 2, String(a));
+  } finally { e.end(); }
+});
+
+test('a record with folders and open patches: only these are compared, a patch by its own sum, and orc upgrade keeps out', async () => {
+  const e = engine();
+  try {
+    e.release({ version: '0.1.0' });
+    await e.game('g');
+    const file = (f) => e.in('g', `engine/${f}`), had = JSON.parse(e.read('g', 'engine/sums.json')), text = e.read('g', 'engine/kit/kit.blood');
+    const odd = (more) => faults(e.in('.', 'g'), { ...had, folders: ['kit'], ...more }).map((p) => `${p.where}: ${p.what}`);
+    fs.mkdirSync(file('view'));
+    fs.writeFileSync(file('view/own.blood'), 'namespace view\n');
+    assert.deepEqual(odd({}), [], 'a folder of the game\'s own is none of the engine\'s');
+    assert.match(odd({ folders: undefined })[0], /view\/own\.blood: this file is not the engine's/);
+    fs.writeFileSync(file('kit/more.blood'), 'namespace kit\n');
+    assert.match(odd({})[0], /kit\/more\.blood: this file is not the engine's/);
+
+    const brings = { file: 'kit/more.blood', sha256: sum('namespace kit\n') }, changes = { file: 'kit/kit.blood', sha256: sum(`${text}// patch\n`) };
+    fs.writeFileSync(file('kit/kit.blood'), `${text}// patch\n`);
+    assert.deepEqual(odd({ patches: [brings, changes] }), []);
+    fs.appendFileSync(file('kit/kit.blood'), '// and later by hand\n');
+    assert.match(odd({ patches: [brings, changes] })[0], /kit\.blood: the engine's copy was changed by hand/);
+    fs.writeFileSync(file('kit/kit.blood'), text);
+    assert.equal(odd({ patches: [brings, changes] }).length, 1, 'the file from the tag is not the patched one');
+    const gone = { file: 'kit/kit.blood', sha256: null };
+    assert.match(odd({ patches: [brings, gone] })[0], /took this file away, and it is there/);
+    fs.rmSync(file('kit/kit.blood'));
+    assert.deepEqual(odd({ patches: [brings, gone] }), []);
+
+    e.release({ version: '0.2.0', kit: KIT });
+    for (const more of [{ folders: ['kit'] }, { patches: [brings, gone] }]) {
+      fs.writeFileSync(file('sums.json'), JSON.stringify({ ...had, ...more }));
+      const before = e.all('g'), r = await e.orc('g', ['upgrade', '--yes', '--anyway']);
+      assert.equal(r.code, 2, r.said);
+      assert.ok(says(r.json, /sums\.json/, /folders of the game's own or open patches/), r.said);
+      assert.deepEqual(e.all('g'), before);
+    }
   } finally { e.end(); }
 });
 

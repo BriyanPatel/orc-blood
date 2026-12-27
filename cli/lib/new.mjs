@@ -77,7 +77,12 @@ export function engineFor(from) {
   return { names, files, lock: fetches ? read('package.lock') : null };
 }
 /** engine/sums.json: which engine a game holds, and what every file was when it came. `made` are the files outside engine/
- *  that are orc's as long as nobody changes them: { 'AGENTS.md': its text, ... }. */
+ *  that are orc's as long as nobody changes them: { 'AGENTS.md': its text, ... }. `commit` is the whole number.
+ *
+ *  A bigger project that holds copies of some packages writes the same record with a script of its own, from one tag, and may add:
+ *    folders   ["basis", "sun"]: only these in engine/ are copies, and they completely. Without it, all of engine/
+ *    patches   [{ file, sha256, why, since }]: open changes. `files` keeps the sum from the tag, and `sha256` is the only one
+ *              that passes instead; null for a file that the patch takes away. A file that a patch brings stands only here */
 export function record(files, texts) {
   const { version, commit, changed, blood } = thisEngine(), made = Object.fromEntries(Object.entries(texts).map(([f, text]) => [f, sum(text)]));
   return `${JSON.stringify({ from: 'ORC BLOOD', version, commit, ...(changed && { changed }), blood, made, files: Object.fromEntries([...files].map(([f, bytes]) => [f, sum(bytes)])) }, null, 1)}\n`;

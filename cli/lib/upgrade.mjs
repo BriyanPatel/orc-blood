@@ -51,6 +51,8 @@ function plan(game, anyway) {
   const had = recordOf(game), problems = [], again = 'Or, if it may go: orc upgrade --anyway. What was there is kept aside.';
   if (!had) problems.push({ where: 'engine/sums.json', what: 'it is missing or broken, so nobody can say whether engine/ was changed by hand', fix: `Bring it back from Git. ${again}` });
   else for (const p of faults(game, had)) problems.push({ ...p, fix: `${p.fix} ${again}` });
+  // The whole of engine/ would change places, and what is the game's own in there would go with it.
+  if (had?.folders || had?.patches?.length) return { problems: [{ where: 'engine/sums.json', what: 'this engine/ has folders of the game\'s own or open patches, and orc upgrade would replace them', fix: 'Bring the newer engine with the script that wrote this record.' }] };
   let fit;
   try { fit = fits(game, had ?? {}); } catch (e) {
     if (e.name !== 'Stopped') throw e;
