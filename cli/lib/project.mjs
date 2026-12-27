@@ -6,7 +6,7 @@ import { Game, lacks } from '../web/game.js';
 import { wholeGame } from './aside.mjs';
 import { inLine } from './line.mjs';
 import { stopped, tell } from './say.mjs';
-import { HOME, folderOf, runBlood } from './tools.mjs';
+import { HOME, NO_GIT, bringsGit, folderOf, runBlood, systemGit } from './tools.mjs';
 
 /** The game that the current folder belongs to, or the one in `from`. Not one whose upgrade was killed halfway, unless
  *  `halfway` says that this is what one came for. */
@@ -85,6 +85,7 @@ export async function bringPackages(game) {
     tell('fetching what package.lock names, once for this computer');
     return runBlood(['pkg', 'fetch'], { cwd: game });
   });
+  if (r.code !== 0 && !systemGit()) throw stopped(NO_GIT, bringsGit(), 'package.lock');
   if (r.code !== 0) throw stopped(`what package.lock names can't be fetched: ${(r.err || r.out).trim().split('\n').at(-1)}`, 'Check the network and run the same command again. It is needed only this once.', 'package.lock');
 }
 

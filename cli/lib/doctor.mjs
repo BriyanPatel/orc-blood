@@ -8,7 +8,7 @@ import { LESS, chosen, inShort, limitOf, linked, look, shares, size, tidy } from
 import { inLine } from './line.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { engine, inWords } from './version.mjs';
-import { BLOOD, HOME, PARTS, bringAll, installs, llvmTogether, pins, runBlood, systemClang, systemName, wrong } from './tools.mjs';
+import { BLOOD, HOME, PARTS, bringAll, installs, llvmTogether, pins, runBlood, systemClang, systemGit, systemName, wrong, NO_GIT, bringsGit } from './tools.mjs';
 
 export const help = `orc doctor [--install [--again]] [--clean] [--json]
   What is missing on this computer. --install brings everything that orc can bring by itself, and anew what is damaged:
@@ -92,6 +92,8 @@ export async function doctor(argv) {
   add('node', node >= 22, `Node ${process.versions.node}${node >= 22 ? '' : ', and orc needs 22 or newer'}`, 'Install a newer Node: https://nodejs.org');
   if (problems.length) return answer();      // nothing is fetched for a computer it can't work on
 
+  const git = systemGit();
+  add('git', !!git, git ? `Git ${git}` : NO_GIT, bringsGit());
   const failed = named.install ? await bringAll(tell, !!named.again) : [];
   const has = {};
   for (const p of Object.keys(PARTS)) {

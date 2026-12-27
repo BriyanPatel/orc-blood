@@ -238,6 +238,14 @@ export async function runBlood(args, { cwd = process.cwd(), wasm = false } = {})
   return answer;
 }
 
+/** Git of this computer, or null. Blood fetches with it what package.lock names. On a Mac without Xcode's tools there is a
+ *  `git` that only says so. */
+export function systemGit() {
+  const r = spawnSync('git', ['--version'], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim().replace(/^git version /, '') : null;
+}
+export const NO_GIT = 'this computer has no Git, and a game\'s packages are fetched with it', bringsGit = () => { const how = installs('git'); return /^your /.test(how) ? `Use ${how}.` : `Run: ${how}`; };
+
 /** The version of the system's clang, or 0. Only `blood test` needs it: tests run as a program of this computer. */
 export function systemClang() {
   const r = spawnSync('clang', ['--version'], { encoding: 'utf8' });
