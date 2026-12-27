@@ -110,7 +110,7 @@ export async function judge(game, quick) {
   const names = strangers(game), { hints } = names, odd = hints.length;
   if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips and joints, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
   let made = null;
-  const answer = (unchecked) => ({ made, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(odd && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], lines } });
+  const answer = (unchecked) => ({ made, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], lines } });
   const never = ['how it looks and whether it is fun: look with orc see, and let somebody play', 'speed: everything here is drawn in software', 'other browsers than Chromium'];
   const rest = (why) => [`files, shaders, sounds, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
 
@@ -136,7 +136,7 @@ export async function judge(game, quick) {
   problems.push(...heard.problems);
   if (heard.list.length) add('sounds', heard.problems, 'each made or read once and measured: not empty, not clipped, no tick at an end');
   notes.push(...heard.unchecked, ...uncredited(game).map((u) => `whose a file is: in ${u.where} ${u.what}, and orc publish asks for it. ${u.fix}`));
-  if (heard.hints.length) notes.push(`how the sounds are: orc sound has ${heard.hints.length} ${heard.hints.length === 1 ? 'hint' : 'hints'}`);
+  hints.push(...heard.hints.map((h) => ({ ...h, where: h.where.startsWith('assets/') ? h.where : `the sound ${h.where}` })));
 
   // These three don't touch each other's files, so they go side by side.
   const clang = systemClang() >= 16, tests = filesIn(path.join(game, 'game')).filter((f) => f.endsWith('.blood') && /^\s*test\s+"/m.test(fs.readFileSync(path.join(game, 'game', f), 'utf8')));
