@@ -114,8 +114,10 @@ export class Stage {
     try { return await this.picture(); } finally { await words(''); }
   }
   /** A second page for work with pictures. */
+  serves = true;
   async desk() {
-    if (!this.table) { this.table = await this.browser.newPage(); await this.table.goto(`${this.address}/blank`); }
+    if (!this.table) this.table = await this.browser.newPage();
+    if (this.table.url() === 'about:blank' && this.serves) await this.table.goto(`${this.address}/blank`);
     return this.table;
   }
   /** How much there is to see: the colours of a picture and the share of the one there is most of. */

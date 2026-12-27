@@ -10,6 +10,7 @@ const COMMANDS = {
   see: ['what does it look like?', async () => { const m = await import('./lib/see.mjs'); return { run: m.see, help: m.help }; }],
   play: ['does it play as it should?', async () => { const m = await import('./lib/play.mjs'); return { run: m.play, help: m.help }; }],
   model: ['is this .glb fit for a game?', async () => { const m = await import('./lib/model.mjs'); return { run: m.model, help: m.help }; }],
+  publish: ['make the folder that goes online', async () => { const m = await import('./lib/publish.mjs'); return { run: m.publish, help: m.help }; }],
   blood: ['read about the language: guide, show, map', async () => { const m = await import('./lib/blood.mjs'); return { run: m.blood, help: m.help }; }],
 };
 const words = process.argv.slice(2), json = words.includes('--json'), isHelp = (w) => w === '--help' || w === '-h' || w === 'help';

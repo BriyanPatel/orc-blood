@@ -17,4 +17,6 @@ for s in "$cli"/../starters/*/; do
   orc check
   orc see
   orc see "$(ls plays/*.play | head -1)" --strip 6
+  for m in $(ls assets/*.glb 2>/dev/null | head -2); do orc model "$m"; done
+  orc publish
 done

@@ -97,47 +97,51 @@ async function unitTests(game) {
   return failed.length ? failed : fromBlood(game, r);
 }
 
+/** Everything orc check does, for whoever is in line for the game: { answer, made }. */
+export async function judge(game, quick) {
+  const { problems, notes } = rules(game), p = plays(game), checks = [], lines = [];
+  problems.push(...p.problems);
+  const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
+  add('rules', [...problems], 'the folder, the engine\'s copy, the plays can be read');
+  let made = null;
+  const answer = (unchecked) => ({ made, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, unchecked: [...unchecked, ...notes, ...p.notes], lines } });
+  const never = ['how it looks and whether it is fun: look with orc see, and let somebody play', 'speed: everything here is drawn in software', 'other browsers than Chromium'];
+  const rest = (why) => [`files, shaders, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
+
+  await bringPackages(game);
+  const types = fromBlood(game, await runBlood(['--json', '--all-errors', 'check'], { cwd: game }));
+  problems.push(...types);
+  add('types', types, 'Blood\'s own check');
+  if (quick) return answer(rest('left out by --quick'));
+  if (types.length) return answer(rest('the game doesn\'t build yet'));
+  made = await build(game);
+  problems.push(...made.problems);
+  add('build', made.problems, 'the browser\'s module and what it exports');
+  if (!made.module) return answer(rest('the game doesn\'t build yet'));
+
+  // These three don't touch each other's files, so they go side by side.
+  const clang = systemClang() >= 16, tests = filesIn(path.join(game, 'game')).filter((f) => f.endsWith('.blood') && /^\s*test\s+"/m.test(fs.readFileSync(path.join(game, 'game', f), 'utf8')));
+  const [ran, seen, unit] = await Promise.all([
+    some(p.good, 4, (one) => runPlay(game, made.module, one, { name: one.name })),
+    pictures(game, made.bytes).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),
+    clang && tests.length ? unitTests(game) : null,
+  ]);
+  if (seen.stop) notes.push(`shaders and files: ${seen.stop.message}. ${seen.stop.fix}`);
+  else { problems.push(...seen.problems); add('picture', seen.problems, `shaders, files and the graphics card, at the start and after 1s${seen.drawn ? ` (${seen.drawn.triangles} triangles)` : ''}`); }
+  if (unit) { problems.push(...unit); add('unit tests', unit, tests.map((f) => `game/${f}`).join(', ')); } else notes.push(tests.length ? 'the game\'s unit tests: this computer has no clang 16 or newer' : 'unit tests: the game has none');
+  // The same mistake shows in every play: say it once.
+  const told = new Set(problems.map((x) => `${x.where} ${x.what}`));
+  ran.forEach((r, i) => {
+    if (r.verdict === 'void') r.problems[0].what += ', and it is one of those that passed once';
+    add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
+    for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
+  });
+  return answer(['shaders and errors that show only later in the game than the first second', ...never]);
+}
+
 export async function check(argv) {
   const { named, plain } = options(argv, { quick: false });
   if (plain.length) throw stopped(`check takes no "${plain[0]}"`, 'Run it inside the game\'s folder: orc check');
   const game = findGame();
-  return inLine(game, 'orc check', async () => {
-    const { problems, notes } = rules(game), p = plays(game), checks = [], lines = [];
-    problems.push(...p.problems);
-    const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
-    add('rules', [...problems], 'the folder, the engine\'s copy, the plays can be read');
-    const answer = (unchecked) => ({ verdict: problems.length ? 'fail' : 'pass', checks, problems, unchecked: [...unchecked, ...notes, ...p.notes], lines });
-    const never = ['how it looks and whether it is fun: look with orc see, and let somebody play', 'speed: everything here is drawn in software', 'other browsers than Chromium'];
-    const rest = (why) => [`files, shaders, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
-
-    await bringPackages(game);
-    const types = fromBlood(game, await runBlood(['--json', '--all-errors', 'check'], { cwd: game }));
-    problems.push(...types);
-    add('types', types, 'Blood\'s own check');
-    if (named.quick) return answer(rest('left out by --quick'));
-    if (types.length) return answer(rest('the game doesn\'t build yet'));
-    const made = await build(game);
-    problems.push(...made.problems);
-    add('build', made.problems, 'the browser\'s module and what it exports');
-    if (!made.module) return answer(rest('the game doesn\'t build yet'));
-
-    // These three don't touch each other's files, so they go side by side.
-    const clang = systemClang() >= 16, tests = filesIn(path.join(game, 'game')).filter((f) => f.endsWith('.blood') && /^\s*test\s+"/m.test(fs.readFileSync(path.join(game, 'game', f), 'utf8')));
-    const [ran, seen, unit] = await Promise.all([
-      some(p.good, 4, (one) => runPlay(game, made.module, one, { name: one.name })),
-      pictures(game, made.bytes).catch((e) => { if (e.name !== 'Stopped') throw e; return { stop: e }; }),
-      clang && tests.length ? unitTests(game) : null,
-    ]);
-    if (seen.stop) notes.push(`shaders and files: ${seen.stop.message}. ${seen.stop.fix}`);
-    else { problems.push(...seen.problems); add('picture', seen.problems, `shaders, files and the graphics card, at the start and after 1s${seen.drawn ? ` (${seen.drawn.triangles} triangles)` : ''}`); }
-    if (unit) { problems.push(...unit); add('unit tests', unit, tests.map((f) => `game/${f}`).join(', ')); } else notes.push(tests.length ? 'the game\'s unit tests: this computer has no clang 16 or newer' : 'unit tests: the game has none');
-    // The same mistake shows in every play: say it once.
-    const told = new Set(problems.map((x) => `${x.where} ${x.what}`));
-    ran.forEach((r, i) => {
-      if (r.verdict === 'void') r.problems[0].what += ', and it is one of those that passed once';
-      add(p.good[i].name, r.problems, `${r.steps} steps, ${r.judged.filter((j) => j.ok).length} of ${r.judged.length} expected`);
-      for (const x of r.problems) { const key = `${x.where} ${x.what}`; if (!told.has(key)) problems.push(x); told.add(key); }
-    });
-    return answer(['shaders and errors that show only later in the game than the first second', ...never]);
-  });
+  return inLine(game, 'orc check', async () => (await judge(game, named.quick)).answer);
 }

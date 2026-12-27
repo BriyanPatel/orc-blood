@@ -70,7 +70,7 @@ export function assemble(from, stage, name) {
   const fetches = [path.join(from, 'game'), ...engine.values()].some((f) => /source:/.test(bare(fs.readFileSync(path.join(f, 'package.blood'), 'utf8'))));
   if (fetches) write('package.lock', read('package.lock'));
   write('AGENTS.md', read('docs/AGENTS.template.md').replace(/^# AGENTS\.md$/m, `# ${name}: for agents`));
-  write('.gitignore', '/.orc/\n.blood/\n');
+  write('.gitignore', '/.orc/\n/publish/\n.blood/\n');
   return { names, commit };
 }
 
