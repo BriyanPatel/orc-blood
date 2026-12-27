@@ -64,7 +64,8 @@ test "whatever the computer, it settles and nearly all pictures come in time" {
         let (p, changes, late) = watch(ms, 40000, 0.2, 16.667, saves)
         // at most two tries, there and back, in the last five and a half minutes
         assert changes <= 4 && p.step.to_u64() < 7
-        assert late < 200 || p.step == 0
+        // one in two hundred: a card just beyond what it can do has to notice it
+        assert late < 100 || p.step == 0
     } }
 }
 test "a fast screen doesn't make it greedy or afraid" {

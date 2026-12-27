@@ -45,6 +45,8 @@ pub struct Pace {
     priv trial: bool
     /// Windows in a row in which there was room.
     priv good: u32
+    /// Windows with a few late pictures on a full card, less those without.
+    priv often: u32
     /// It doesn't go above this for so many pictures.
     priv ceiling: u32
     priv rest: u32
@@ -58,7 +60,7 @@ pub struct Pace {
 pub fn pace(first: u32, steps: u32) -> Pace {
     let count = std.num.clamp(steps, 1, MOST_STEPS)
     Pace {
-        step: std.num.min(first, count - 1), steps: count, late: [], works: [], settle: SETTLE * 2, trial: false, good: 0,
+        step: std.num.min(first, count - 1), steps: count, late: [], works: [], settle: SETTLE * 2, trial: false, good: 0, often: 0,
         ceiling: count - 1, rest: 0, patience: Vec.filled(count.to_u64(), REST), doubt: Vec.filled(count.to_u64(), DOUBT),
     }
 }
@@ -73,6 +75,7 @@ priv fn Pace.go(mut p: Pace, step: u32, trial: bool) {
     p.trial = trial
     p.settle = SETTLE
     p.good = 0
+    p.often = 0
     p.late.clear()
     p.works.clear()
 }
@@ -118,6 +121,8 @@ pub fn Pace.took(mut p: Pace, between: f32, work: f32) -> bool {
     }
     if n < (if p.trial { SHORT } else { WINDOW }) { return false }
     let (late, work) = (below(p.late, 0.8), below(p.works, 0.8))
+    let some = 0u32
+    for l in p.late { if l > LATE_MS { some += 1 } }
     p.late.clear()
     p.works.clear()
     let too_much = (late > LATE_MS && work > CARD_MS) || work > FULL_MS
@@ -139,6 +144,9 @@ pub fn Pace.took(mut p: Pace, between: f32, work: f32) -> bool {
         p.down(1, 2)
         return true
     }
+    // a full card that is a little late now and then, again and again, stands just beyond what it can do
+    p.often = if some >= 2 && work > FULL_MS { p.often + 1 } else if p.often > 0 { p.often - 1 } else { 0 }
+    if p.often >= 2 && p.step > 0 { p.down(1, 2) ; return true }
     if late > LATE_MS || work > FULL_MS { p.good = 0 ; return false }
     if p.step >= p.ceiling { p.good = 1 ; return false }
     p.good += 1
