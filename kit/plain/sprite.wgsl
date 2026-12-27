@@ -18,7 +18,10 @@ struct Dot {
 
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) at: vec4f, @location(1) tail: vec4f, @location(2) light: vec4f, @location(3) look: vec4f) -> Dot {
   let corner = vec2f(select(-1.0, 1.0, i == 1u || i == 2u || i == 4u), select(-1.0, 1.0, i == 2u || i == 4u || i == 5u));
-  let half_size = at.w * 0.5;
+  // never thinner than a pixel: what would be thinner is that much fainter instead, so that far lines don't break into dots
+  let pixel = max(dot(at.xyz, frame.ahead.xyz), 0.01) * length(frame.up.xyz) * 2.0 * frame.size.w;
+  let half_size = max(at.w * 0.5, pixel * 0.9);
+  let share = clamp(at.w * 0.5 / half_size, 0.0, 1.0);
   let right = normalize(frame.right.xyz);
   let up = normalize(frame.up.xyz);
   let run = at.xyz - tail.xyz;
@@ -29,7 +32,7 @@ struct Dot {
   let along = select(vec2f(0.0, 1.0), seen / max(far, 0.000001), far > half_size * 0.05);
   let across = vec2f(along.y, -along.x);
   let place = middle + (right * across.x + up * across.y) * corner.x * half_size + (right * along.x + up * along.y) * corner.y * (half_size + far * 0.5);
-  return Dot(frame.matrix * vec4f(place, 1.0), place, corner, light.rgb, look, 1.0 + far * 0.5 / max(half_size, 0.00001));
+  return Dot(frame.matrix * vec4f(place, 1.0), place, corner, light.rgb * share, look, 1.0 + far * 0.5 / max(half_size, 0.00001));
 }
 
 fn chance(cell: vec2i, which: u32) -> f32 {

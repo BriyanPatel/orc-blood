@@ -73,3 +73,10 @@ test "debris fills its box, small pieces above all, and stays put when the box m
     for i in 0..std.num.min(p.things.len(), q.things.len()) { if p.things[i].at.far_from(q.things[i].at) < 0.0001 { same += 1 } }
     assert same > 20
 }
+
+test "a ring closes, and faces the way it is turned" {
+    let p = Picture.new()
+    p.ring(vec3(1.0, 2.0, 3.0), turn_about(UP, std.f32.HALF_PI), 3.0, 0.1, rgb(0xFFFFFF), 4.0)
+    assert p.sprites.len() == 48 && p.sprites[47].at.far_from(p.sprites[0].tail) < 0.001
+    for s in p.sprites { assert near(s.at.far_from(vec3(1.0, 2.0, 3.0)), 3.0) && near(s.at.x, 1.0) }
+}

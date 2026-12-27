@@ -76,6 +76,6 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow.
 
-**Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
+**Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 
 **Light and air:** `sun` (where it stands), `sun_color`, `sky` (straight up), `horizon`, `shade` (how much light comes from everywhere: 0.15 in space, 0.45 on a clear day, 0.8 under clouds), `haze`, `clouds`, `exposure`, `bloom`. In space: `stars: 1.0`, `nebula: 0.7` with `nebula_color`, dark `sky` and `horizon`.

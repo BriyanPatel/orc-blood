@@ -605,7 +605,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, level: u32, glows: u32, l
     // a twentieth of the colour is left at that distance
     let haze = if p.haze > 0.0 { 1.7320508 / p.haze } else { 0.0 }
     // each size of the glow adds its own; together they count the same on every level
-    let glow = 0.42 * p.bloom.clamp(0.0, 4.0) / glows.to_f32().max(1.0)
+    let glow = 0.30 * p.bloom.clamp(0.0, 4.0) / glows.to_f32().max(1.0)
     put(mut b, c.matrix(aspect)) && put(mut b, [
         r.x, r.y, r.z, level.to_f32(), u.x, u.y, u.z, 0.0, c.ahead.x, c.ahead.y, c.ahead.z, 0.0,
         sun.x, sun.y, sun.z, 0.0, tint.x, tint.y, tint.z, 0.0, sky.x, sky.y, sky.z, 0.0, horizon.x, horizon.y, horizon.z, 0.0,

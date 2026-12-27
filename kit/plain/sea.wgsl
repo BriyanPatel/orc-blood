@@ -38,6 +38,13 @@ fn slope_at(p: vec2f, finest: f32) -> vec2f {
   return sum * frame.sea.w * 1.6;
 }
 
+// Whether water goes on at a pixel beside this one: 1, or 0 where something stands.
+fn shore(pixel: vec2f, to_water: f32) -> f32 {
+  let at = clamp(pixel, vec2f(0.0), frame.size.xy - 1.0);
+  let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(at), 0), 0.0000001);
+  return step(to_water * 0.985, there);
+}
+
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
   // the middle of the picture is one metre ahead, so this counts metres ahead and not along the ray
   let to_water = frame.sea_at.x / min(s.way.y, -0.00001);
@@ -62,7 +69,8 @@ fn slope_at(p: vec2f, finest: f32) -> vec2f {
   let day = sun.sun_light.rgb / PI * max(sun.to_sun.y, 0.05) * shade + ambient_from(vec3f(0.0, 1.0, 0.0));
   // light comes through the tops of the waves
   let through = 0.8 + 0.9 * saturate(slope.x * 2.0 + slope.y);
-  let shallow = mix(frame.sea.rgb * 2.6 + vec3f(0.01, 0.06, 0.05), frame.sea.rgb, saturate(deep / clear * 0.45));
+  // the deeper, the more of the red and then of the green is swallowed
+  let shallow = frame.sea.rgb * (0.75 + 2.6 * exp(-deep / clear * vec3f(3.2, 1.0, 0.8))) + vec3f(0.0, 0.05, 0.045) * exp(-deep / clear * 1.3);
   var body = shallow * day * through;
 
   var r = reflect(-view, n);
@@ -76,13 +84,19 @@ fn slope_at(p: vec2f, finest: f32) -> vec2f {
   // the sun breaks into sparks: near ones sharp, far ones a broad path of light
   let half_way = normalize(view + sun.to_sun.xyz);
   let sharp = mix(900.0, 90.0, saturate(pixel * 1.5));
-  let glitter = pow(saturate(dot(n, half_way)), sharp) * (sharp + 8.0) / 25.0 * 0.05 * shade;
+  var glitter = pow(saturate(dot(n, half_way)), sharp) * (sharp + 8.0) / 25.0 * 0.05 * shade;
+  // and near by into single stars on the crests
+  let star = chance(vec3i(vec2i(floor(world * 24.0)), i32(frame.more.w * 7.0)), 7u);
+  glitter += step(0.985, star) * pow(saturate(dot(n, half_way)), 60.0) * 1.6 * shade * (1.0 - saturate(pixel * 18.0));
 
   // foam where it gets thin, and it comes and goes
-  let lap = 0.5 + 0.5 * sin(frame.more.w * 1.1 + cloudy(vec3f(world * 0.6, 3.0)) * 9.0);
-  let edge = 1.0 - smoothstep(0.0, 0.10 + 0.16 * lap, deep);
-  let lace = smoothstep(0.36, 0.66, cloudy(vec3f(world * 5.0, frame.more.w * 0.25)) * 0.6 + cloudy(vec3f(world * 13.0, frame.more.w * 0.4)) * 0.4 + edge * 0.35);
-  let foam = edge * lace * smoothstep(0.0, 0.015, deep) * (1.0 - saturate(pixel * 6.0));
+  // at a steep wall the depth jumps, so the way over the water counts too, as far as a pixel beside it can tell
+  let beside = min(min(shore(s.at.xy + vec2f(7.0, 2.0), to_water), shore(s.at.xy - vec2f(6.0, 3.0), to_water)), min(shore(s.at.xy + vec2f(-3.0, 8.0), to_water), shore(s.at.xy + vec2f(2.0, -9.0), to_water)));
+  let lap = cloudy(vec3f(world * 0.9, frame.more.w * 0.35));
+  let torn = cloudy(vec3f(world * 3.7, frame.more.w * 0.3)) * 0.55 + cloudy(vec3f(world * 11.0, frame.more.w * 0.5)) * 0.3 + cloudy(vec3f(world * 29.0, frame.more.w * 0.8)) * 0.15;
+  let edge = max(1.0 - smoothstep(0.0, 0.05 + 0.40 * lap * lap, deep), (1.0 - beside) * 0.8 * lap);
+  // bubbles in clumps, thick at the shore and torn into lace further out
+  let foam = smoothstep(0.62, 0.80, torn * 0.75 + edge * 0.62) * saturate(edge * 3.0) * (1.0 - saturate(pixel * 5.0));
 
   var c = mix(body, sky, mirrored) + sun.sun_light.rgb * glitter;
   c = mix(c, vec3f(0.85) * day, foam);

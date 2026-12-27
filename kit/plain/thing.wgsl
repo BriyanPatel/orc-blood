@@ -97,7 +97,7 @@ fn worn(p: Point, n: vec3f) -> vec3f {
 // cool beside warm sunlight, and what is smooth mirrors all that is really there (around.wgsl).
 fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
   let bright = dot(frame.sky.rgb, vec3f(0.3, 0.5, 0.2));
-  let cool = mix(vec3f(1.0), frame.sky.rgb / max(bright, 0.004), 0.32);
+  let cool = min(mix(vec3f(1.0), frame.sky.rgb / max(bright, 0.004), 0.62), vec3f(1.9));
   let r = reflect(-view, s.normal);
   var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
   if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
@@ -113,7 +113,11 @@ fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
 
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps.
 fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
-  var lamps = vec3f(0.0);
+  // what a lamp gives to paint and what it mirrors in it are kept apart
+  var given = vec3f(0.0);
+  var glint = vec3f(0.0);
+  var bare = s;
+  bare.albedo = s.albedo * s.metallic;
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
     let way = lamp.xyz - place;
@@ -122,10 +126,19 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
     let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
     let light = frame.lamps[i * 2u + 1u];
     // a big one is never nearer than its own size
-    if (left > 0.0) { lamps += direct_light(s, view, way / max(far, 0.001), light.rgb * left * left / (far * far + light.w * light.w + 0.15)); }
+    if (left > 0.0) {
+      let to_lamp = way / max(far, 0.001);
+      let come = light.rgb * left * left / (far * far + light.w * light.w + 0.15);
+      given += come * max(dot(s.normal, to_lamp), 0.0) / PI;
+      glint += direct_light(bare, view, to_lamp, come);
+    }
   }
-  // close to a lamp an eye gets used to it: a surface keeps its form and its colour, however near the lamp comes
-  lamps /= 1.0 + max(lamps.r, max(lamps.g, lamps.b)) / 1.1;
+  // close to a lamp an eye gets used to it: paint keeps its colour and never gets brighter than half of sunlight, and only
+  // what is mirrored may shine. A coloured lamp is a little white too, or red paint would be black beside it
+  given = mix(given, vec3f(dot(given, vec3f(0.33))), 0.30);
+  given /= 1.0 + max(given.r, max(given.g, given.b)) / 0.5;
+  glint /= 1.0 + max(glint.r, max(glint.g, glint.b)) / 2.5;
+  let lamps = s.albedo * (1.0 - s.metallic) * given * mix(1.0, s.occlusion, 0.7) + glint;
   return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view) + lamps;
 }
 
@@ -161,7 +174,7 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
   var made = Made(vec3f(1.0), vec4f(0.0), 0.0, 1.0, 0.0, 1.0);
-  if (!painted_on) { made = made_of(p.kind.y, p.within, side, long, near, fine, frame.right.w > 0.0); }
+  if (!painted_on) { made = made_of(p.kind.y, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x != 0u), near, fine, frame.right.w > 0.0); }
   // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
   let most = pixel * 0.7;
   // smooth paint and glass have no grain to see

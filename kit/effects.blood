@@ -107,6 +107,17 @@ pub fn Picture.trail(mut p: Picture, points: [Vec3], width: f32, color: Color, b
         p.sprite(Sprite { look: .Spark, at: points[i], tail: points[i + 1], size: width * (0.3 + 0.7 * k), color, bright, fade: k * k })
     }
 }
+/// A ring of light, square to the way `turn` makes of ahead: a gate far away, a shockwave. Where it would be thinner than a
+/// pixel it gets fainter and stays whole, which a model that thin can't.
+pub fn Picture.ring(mut p: Picture, middle: Vec3, turn: Turn, radius: f32, width: f32, color: Color, bright: f32) {
+    let last = middle.plus(turn.apply(vec3(radius, 0.0, 0.0)))
+    for k in 1..=48u32 {
+        let a = k.to_f32() * std.f32.TAU / 48.0
+        let next = middle.plus(turn.apply(vec3(a.cos() * radius, a.sin() * radius, 0.0)))
+        p.sprite(Sprite { look: .Spark, at: next, tail: last, size: width, color, bright })
+        last = next
+    }
+}
 /// Little things that float slowly in a box of the size `room` round `middle`. They stay where they are in the world when
 /// the box moves, so it may follow the camera.
 pub fn Picture.motes(mut p: Picture, seed: u64, name: str, middle: Vec3, room: Vec3, count: u32, color: Color, bright: f32) {
