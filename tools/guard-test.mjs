@@ -14,7 +14,7 @@ let bad = 0, many = 0;
 const at = (a, b) => `${a}@${b}`, folder = ['', 'Users', 'somebody', 'x'].join('/'), key = `gh${'p'}_${'a'.repeat(36)}`;
 
 function repo(files, { mail = ME, name = 'a', message = 'one', then } = {}) {
-  const dir = fs.mkdtempSync(path.join(base, 'r')), env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: name, GIT_COMMITTER_NAME: name, GIT_AUTHOR_EMAIL: mail, GIT_COMMITTER_EMAIL: mail, ORC_BLOOD_PRIVATE_WORDS: WORDS };
+  const dir = fs.mkdtempSync(path.join(base, 'r')), env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: name, GIT_COMMITTER_NAME: name, GIT_AUTHOR_EMAIL: mail, GIT_COMMITTER_EMAIL: mail, ORC_BLOOD_GRANTS: '{}', ORC_BLOOD_PRIVATE_WORDS: WORDS };
   for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[k];
   const git = (...a) => execFileSync('git', a, { cwd: dir, env, stdio: 'pipe' }).toString().trim();
   const put = (fs_) => { for (const [n, c] of Object.entries(fs_)) { fs.mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); if (c === null) fs.rmSync(path.join(dir, n)); else fs.writeFileSync(path.join(dir, n), c); } git('add', '-A'); };
@@ -260,6 +260,51 @@ try {
     fs.writeFileSync(path.join(r.dir, 'm'), 'for Zorgblatt Quest'); fs.appendFileSync(path.join(q.dir, 'index.html'), '\n'); q.git('add', '-A');
     for (const a of [[], ['--staged'], ['--push'], ['--message', path.join(r.dir, 'm')]]) { want(`the repo with a grant lying there, ${a[0] ?? 'all of it'}`, ask(...a), 1, 'line 2 of the list'); want(`the repo naming one, ${a[0] ?? 'all of it'}`, ask(...a, '--grant', 'page'), 2, 'only for a finished folder'); want(`the repo naming one beside --built, ${a[0] ?? 'all of it'}`, ask(...a, '--built', q.dir, '--grant', 'page'), 2, a.length ? 'only for a finished folder' : 'never for a repo'); }
     fs.writeFileSync(path.join(r.dir, 'm'), 'all clean'); want('a clean message beside a grant', ask('--message', path.join(r.dir, 'm'), '--built', q.dir, '--grant', 'page'), 2, 'only for a finished folder');
+  }
+
+  // The one picture that is shown and given to nobody
+  {
+    const listedAs = (name, licence) => ({ [name]: Buffer.from([0, 1]), 'tools/files.json': JSON.stringify({ [name]: { from: 'made here', licence } }) }), ours = 'docs/readme/our-game.webp';
+    both('the picture that is only shown', listedAs(ours, 'only shown, no licence'), 0);
+    for (const [name, licence] of [['docs/readme/other.webp', 'only shown, no licence'], ['our-game.webp', 'only shown, no licence'], ['docs/readme/our-game.webp.png', 'only shown, no licence'], [ours, 'GPL-3.0'], [ours, 'Only shown, no licence'], ['constructor', 'only shown, no licence']]) both(`${name} as ${licence}`, listedAs(name, licence), 1, 'a licence that isn\'t on our list');
+  }
+  // One line of this repo's README.md: as it stands in the private file, once, there and nowhere else
+  {
+    const line = '<a href="https://zorgblatt.example">Zorgblatt Quest, early demo</a>', older = '[Zorgblatt Quest](https://zorgblatt.example)', q = repo({ 'README.md': '# Hello\n' }), first = q.git('rev-parse', 'HEAD');
+    const gives = (x = {}) => JSON.stringify({ repo: { first, 'README.md': [line], ...x } }), run = (grants, ...a) => spawnSync('node', [guard, '--need-words', ...a], { cwd: q.dir, env: { ...q.env, ORC_BLOOD_GRANTS: grants }, encoding: 'utf8', input: '' });
+    const write = (files) => { for (const [n, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(q.dir, n)), { recursive: true }); fs.writeFileSync(path.join(q.dir, n), c); } q.git('add', '-A'); };
+    // Staged, in the history and at a push; then the throwaway commit is taken back.
+    const three = (n, files, code, text, grants = gives(), message = 'more') => {
+      write(files); want(`${n}, for the next commit`, run(grants, '--staged'), message === 'more' ? code : 0, message === 'more' ? text : undefined);
+      q.git('commit', '-q', '-m', message); want(`${n}, in the history`, run(grants), code, text); want(`${n}, at a push`, run(grants, '--push'), code, text); q.git('reset', '-q', '--hard', first);
+    };
+    const readme = (body) => ({ 'README.md': `# Hello\n${body}\nand more\n` }), no = [1, 'line 2 of the list'];
+    three('the line in README.md', readme(line), 0);
+    three('the line without a grant', readme(line), ...no, '{}');
+    three('the line as the last one, without an end', { 'README.md': `# Hello\n${line}` }, 0);
+    three('the line beside letters written as numbers', readme(`Tom &amp; Jo &#169;\n${line}`), 0);
+    for (const [n, body] of [['a second time', `${line}\n${line}`], ['the name once more', `${line}\nMore about Zorgblatt.`], ['the name without the line', 'Zorgblatt Quest'], ['only a part of it', 'Zorgblatt Quest, early demo'], ['with something behind it', `${line} now`], ['with a space behind it', `${line} `], ['with a space before it', ` ${line}`], ['with the end of a line from Windows', `${line}\r`], ['with another capital', line.replace('Quest', 'quest')], ['with a number for a letter', line.replace('Z', '&#90;')], ['with an address that goes on', line.replace('.example', '.example/more')]]) three(`the line, ${n}`, readme(body), ...no);
+    three('another word beside it', readme(`${line}\nthe secret castle`), 1, 'line 1 of the list'); three('a mail address beside it', readme(`${line}\n${at('jo', 'corp.com')}`), 1, 'a mail address');
+    for (const n of ['docs/README.md', 'NOTES.md', 'readme.txt', 'README.md.txt', 'starters/README.md']) three(`the line in ${n}`, { [n]: `${line}\n` }, 1, n);
+    three('the line in both', { ...readme(line), 'docs/a.md': `${line}\n` }, 1, 'docs/a.md');
+    three('the name in a message', readme(line), ...no, gives(), 'the picture of Zorgblatt Quest'); three('the whole line as a message', readme(line), ...no, gives(), line);
+    fs.writeFileSync(path.join(r.dir, 'm'), line); want('the line in the next message', run(gives(), '--message', path.join(r.dir, 'm')), ...no);
+    three('the name as a file', { ...readme(line), 'zorgblatt.md': 'x' }, 1, 'name of');
+    q.git('branch', 'zorgblatt'); want('the name as a branch', run(gives()), ...no); q.git('branch', '-D', 'zorgblatt'); q.git('tag', '-a', 'v1', '-m', line); want('the line in a tag', run(gives()), ...no); q.git('tag', '-d', 'v1');
+    // Only for the repo that begins with this commit, and only written as it has to be.
+    three('a grant for another repo', readme(line), ...no, gives({ first: 'a'.repeat(40) }));
+    for (const [n, x] of [['no first commit', { first: undefined }], ['a short one', { first: first.slice(0, 12) }], ['a line by itself', { 'README.md': line }], ['no line', { 'README.md': [] }], ['two lines in one', { 'README.md': [`${line}\nand more`] }], ['an empty line', { 'README.md': [''] }], ['another file', { 'README.md': [line], 'a.md': [line] }], ['a letter as a number', { 'README.md': [line.replace('Z', '&#90;')] }]]) { write(readme(line)); const k = run(gives(x), '--staged'); want(`${n} in the grant`, k, ...no); want(`${n} in the grant, and it says so`, k, 1, 'isn\'t written as'); q.git('reset', '-q', '--hard', first); }
+    write(readme(line)); want('grants that can\'t be read, for the repo', run('{ "zorgblatt', '--staged'), ...no); want('and it says so', run('{ "zorgblatt', '--staged'), 1, 'isn\'t used');
+    want('naming it doesn\'t help a folder', run(gives(), '--built', q.dir, '--grant', 'repo'), 2, 'isn\'t written as'); want('nor does it count without a name', run(gives(), '--built', q.dir), ...no); q.git('reset', '-q', '--hard', first);
+    // An older version stays in the history, and both together are one too many.
+    three('two lines that were there one after the other, both at once', readme(`${older}\n${line}`), ...no, gives({ 'README.md': [older, line] }));
+    write(readme(older)); q.git('commit', '-q', '-m', 'two'); write(readme(line)); q.git('commit', '-q', '-m', 'three');
+    want('one after the other', run(gives({ 'README.md': [older, line] })), 0); want('and without the older one', run(gives()), ...no); want('what was clean is looked at again without the grant', run('{}'), ...no);
+    const copy = path.join(base, 'copy'); execFileSync('git', ['clone', '-q', q.dir, copy], { env: q.env, stdio: 'pipe' }); want('a clone is the same repo', spawnSync('node', [guard, '--need-words'], { cwd: copy, env: { ...q.env, ORC_BLOOD_GRANTS: gives({ 'README.md': [older, line] }) }, encoding: 'utf8' }), 0);
+    // The file itself, as it lies in somebody's home
+    const house = fs.mkdtempSync(path.join(base, 'h')), file = path.join(house, '.config/orc-blood/grants.json'), { ORC_BLOOD_GRANTS: _, ...env } = q.env, atHome = () => spawnSync('node', [guard, '--need-words'], { cwd: q.dir, env: { ...env, HOME: house }, encoding: 'utf8' });
+    want('no private file', atHome(), ...no); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, gives({ 'README.md': [older, line] }), { mode: 0o600 }); want('the private file', atHome(), 0);
+    fs.chmodSync(file, 0o644); want('one that others can read', atHome(), ...no); want('and it says why', atHome(), 1, 'chmod 600');
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);
