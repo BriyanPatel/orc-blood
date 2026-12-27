@@ -9,6 +9,8 @@
 //   --need-words    fail when the list of private words is missing, instead of saying that it wasn't checked
 // The list, one word or phrase a line, comes from ORC_BLOOD_PRIVATE_WORDS or ~/.config/orc-blood/private-words.txt.
 // It is never in the repo, and a finding says only which line of it was met.
+// A WORD UNDER FIVE LETTERS IS FOUND ONLY AS IT IS WRITTEN THERE, and only standing alone, or half the code would be a find.
+// So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
 // It can't see what is drawn in a picture, spoken in a sound, encrypted, or written in base64. A person or an agent looks.
 // Exit code: 0 clean, 1 something found, 2 it couldn't look.
 import { execFileSync } from 'node:child_process';
@@ -67,10 +69,13 @@ const list = same(process.env.ORC_BLOOD_PRIVATE_WORDS || (fs.existsSync(home) ? 
 const GAP = '[\\s_./\\\\-]{0,4}';
 const words = list.split(/\r?\n/).map((w, i) => [i + 1, w.trim()]).filter(([, w]) => w && !w.startsWith('#')).map(([n, w]) => {
   const parts = w.split(/[\s_-]+/).filter(Boolean).map((p) => p.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join(GAP);
-  return [n, w.length < 5 ? new RegExp(`(?<![\\p{L}\\p{N}])${parts}(?![\\p{L}\\p{N}])`, 'gu') : new RegExp(parts, 'giu')];
+  if (w.length >= 5) return [n, new RegExp(parts, 'giu')];
+  // Between other bytes a short one counts where a program keeps its texts: between zeros or line ends, or behind its own length.
+  const long = `\\x${Buffer.byteLength(w).toString(16).padStart(2, '0')}`;
+  return [n, new RegExp(`(?<![\\p{L}\\p{N}])${parts}(?![\\p{L}\\p{N}])`, 'gu'), new RegExp(`(?<=^|[\\0\\t\\n\\r])${parts}(?=$|[\\0\\t\\n\\r])|(?<=${long})${parts}(?![\\p{L}\\p{N}])`, 'gu')];
 });
 if (!words.length) {
-  if (has('--need-words')) stop('no list of private words. Put it into ~/.config/orc-blood/private-words.txt, one word or phrase a line, or into ORC_BLOOD_PRIVATE_WORDS.');
+  if (has('--need-words')) stop('no list of private words. Put it into ~/.config/orc-blood/private-words.txt, one word or phrase a line, or into ORC_BLOOD_PRIVATE_WORDS. One under five letters is found only as it is written: list zorb, Zorb and ZORB.');
   notChecked.push('private words (there is no list here)');
 }
 
@@ -104,41 +109,60 @@ function lookOnce(where, given, isText, allowed) {
 }
 // Readable pieces only: between them random bytes would look like short words.
 const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join('\n');
-function lookIn(where, bytes, isText, deep = 0, allowed = []) {
+const word = (where, n) => say(where, `private word, line ${n} of the list`, 'Say it another way');
+function lookAmong(where, s) {
+  look(where, pieces(s), false);
+  // Besides: a phrase over several short lines, and a short word with nothing readable around it.
+  const lines = same((s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} \t\n\r]{4,}/gu) ?? []).join('\0')), whole = same(s);
+  for (const [n, re, alone] of words) if (lines.search(re) >= 0 || (alone && whole.search(alone) >= 0)) word(where, n);
+}
+function lookText(where, bytes, allowed) {
+  look(where, bytes.toString('utf8'), true, allowed);
+  if (bytes.toString('utf8').includes('\ufffd')) look(where, bytes.toString('latin1'));
+}
+// `name`: what the file is called without the endings of what was unpacked already.
+function lookIn(where, bytes, isText, deep = 0, allowed = [], name = where) {
   if (isText) {
-    look(where, bytes.toString('utf8'), true, allowed);
-    if (bytes.toString('utf8').includes('\ufffd')) look(where, bytes.toString('latin1'));
+    lookText(where, bytes, allowed);
   } else {
-    look(where, pieces(bytes.toString('utf8')), false);
+    const s = bytes.toString('utf8');
+    lookAmong(where, s);
+    // One byte a letter. Only the longer words: whatever has only English letters was found above, and here noise is full of letters.
+    if (s.includes('\ufffd')) { const old = same(pieces(bytes.toString('latin1'))); for (const [n, re, alone] of words) if (!alone && old.search(re) >= 0) word(where, n); }
     // Two bytes a letter, either half first, beginning at an even or an odd place.
     for (const from of [0, 1]) {
       const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1)));
-      look(where, pieces(half.toString('utf16le')), false);
-      look(where, pieces(half.swap16().toString('utf16le')), false);
+      lookAmong(where, half.toString('utf16le'));
+      lookAmong(where, half.swap16().toString('utf16le'));
     }
   }
   const starts = (...b) => b.every((x, i) => bytes[i] === x);
-  const open = (name, make) => {
+  const open = (what, make, asText = false) => {
     if (deep > 3) return say(where, 'packed more than three times', 'Bring it unpacked');
     let inside;
-    try { inside = make(); } catch { return say(where, `${name} that can't be opened`, 'Bring it unpacked'); }
-    lookIn(`${where} (unpacked)`, inside, false, deep + 1);
+    try { inside = make(); } catch { return say(where, `${what} that can't be opened`, 'Bring it unpacked'); }
+    lookIn(`${where} (unpacked)`, inside, false, deep + 1, [], name.replace(/\.(gz|br|brotli)$/i, ''));
+    if (asText) lookText(`${where} (unpacked)`, inside);
   };
   const most = { maxOutputLength: UNPACKED };
   if (starts(0x1f, 0x8b)) open('something packed with gzip', () => zlib.gunzipSync(bytes, most));
-  if (/\.br$/i.test(where)) open('something packed with Brotli', () => zlib.brotliDecompressSync(bytes, most));
+  if (/\.(br|brotli)$/i.test(name)) open('something packed with Brotli', () => zlib.brotliDecompressSync(bytes, most));
   if (starts(0x50, 0x4b, 3, 4) || starts(0x37, 0x7a, 0xbc, 0xaf) || starts(0x28, 0xb5, 0x2f, 0xfd) || starts(0xfd, 0x37, 0x7a, 0x58, 0x5a) || starts(0x42, 0x5a, 0x68)) say(where, 'an archive the guard can\'t open', 'Bring what is in it');
+  if (starts(0x77, 0x4f, 0x46, 0x32) || starts(0x77, 0x4f, 0x46, 0x46)) say(where, 'a packed font the guard can\'t open', 'Bring it as .ttf or .otf');
   if (starts(0x89, 0x50, 0x4e, 0x47)) for (let at = 8; at + 12 <= bytes.length;) {
     const long = bytes.readUInt32BE(at), kind = bytes.toString('latin1', at + 4, at + 8), data = bytes.subarray(at + 8, at + 8 + long);
-    // Words in a picture's file: `name 0 method data`, or `name 0 packed? 0 language 0 name 0 data`.
+    // Words in a picture's file, by its rules in an old encoding: `name 0 words`, `name 0 method data`, or `name 0 packed? 0 language 0 name 0 data`.
     const zero = data.indexOf(0);
-    if (kind === 'zTXt') open('words in a picture', () => zlib.inflateSync(data.subarray(zero + 2), most));
-    if (kind === 'iTXt' && data[zero + 1] === 1) open('words in a picture', () => zlib.inflateSync(data.subarray(data.indexOf(0, data.indexOf(0, zero + 3) + 1) + 1), most));
+    if (kind === 'tEXt' || (kind === 'iTXt' && data[zero + 1] !== 1)) lookText(where, data);
+    if (kind === 'zTXt') open('words in a picture', () => zlib.inflateSync(data.subarray(zero + 2), most), true);
+    if (kind === 'iTXt' && data[zero + 1] === 1) open('words in a picture', () => zlib.inflateSync(data.subarray(data.indexOf(0, data.indexOf(0, zero + 3) + 1) + 1), most), true);
     at += 12 + long;
   }
 }
 
 const isText = (name, bytes) => (TEXT.has(path.extname(name)) || BARE.has(name)) && !bytes.includes(0);
+// The notices name a file by its whole path: `banana.png` says nothing about `a.png`.
+const noticed = (tree, name) => { for (let i = -1; (i = tree.notices.indexOf(name, i + 1)) >= 0;) if (!/[\p{L}\p{N}_./-]$/u.test(tree.notices.slice(0, i)) && !/^([\p{L}\p{N}_/-]|\.[\p{L}\p{N}])/u.test(tree.notices.slice(i + name.length))) return true; return false; };
 // `tree`: the list and the notices that go with this file.
 function kind(name, mode, tree, where, bytes) {
   if (mode === '160000') { say(where, 'another repo inside this one', 'Bring it in as a package'); return false; }
@@ -147,7 +171,7 @@ function kind(name, mode, tree, where, bytes) {
   if (bytes ? !isText(name, bytes) : !(TEXT.has(path.extname(name)) || BARE.has(name))) {
     if (typeof entry?.from !== 'string' || !entry.from.trim() || !entry.licence) say(where, 'not a kind of text file we know', `Give it a line in ${LIST}: { "path": { "from": "made here", "licence": "MIT OR Apache-2.0" } }`);
     else if (!LICENCES.has(entry.licence)) say(where, 'a licence that isn\'t on our list', 'Leave the file out, or ask first and then add the licence to LICENCES in tools/guard.mjs');
-    else if (entry.from.trim() !== 'made here' && !tree.notices.includes(name)) say(where, `made by others, but its path isn't in ${NOTICES}`, 'Add it there with its notice');
+    else if (entry.from.trim() !== 'made here' && !noticed(tree, name)) say(where, `made by others, but its path isn't in ${NOTICES}`, 'Add it there with its notice');
   }
   return true;
 }
@@ -192,10 +216,13 @@ if (has('--message')) {
   what = `${all.length} built files`;
 } else if (has('--staged')) {
   const tree = treeOf(''), changed = new Set(git('diff', '--cached', '--name-only', '--no-renames', '--diff-filter=d', '-z').toString().split('\0').filter(Boolean));
-  // All that is there and not only what changes: a file may lose its line in the list.
+  // All that is there and not only what changes: a file may lose its line in the list, or its notice, and then it is looked at as if it were new.
+  let known = {};
+  try { known = JSON.parse(maybe('show', `HEAD:${LIST}`)) ?? {}; } catch { /* mended now, so everything in the list is new */ }
+  const last = { known, notices: (maybe('show', `HEAD:${NOTICES}`) ?? '').toString() }, says = (t, name) => JSON.stringify([t.known[name] ?? null, noticed(t, name)]);
   for (const l of git('ls-files', '-s', '-z', '--full-name', ':/').toString().split('\0').filter(Boolean)) {
     const [, mode, blob, name] = /^(\d+) (\w+) \d\t([\s\S]*)$/.exec(l);
-    if (changed.has(name) && mode !== '160000') file(name, git('cat-file', 'blob', blob), mode, tree); else kind(name, mode, tree, name);
+    if ((changed.has(name) || says(last, name) !== says(tree, name)) && mode !== '160000') file(name, git('cat-file', 'blob', blob), mode, tree); else kind(name, mode, tree, name);
   }
   for (const who of ['GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT']) { const line = git('var', who).toString(); address(who, mailOf(line)); look(who, line, false); }
   what = `${changed.size} files for the next commit`;
@@ -252,7 +279,7 @@ if (has('--message')) {
   });
   const at = [...new Set([...seen.values()].map(([c]) => c))], lists = batch(at.flatMap((c) => [`${c}:${LIST}`, `${c}:${NOTICES}`]));
   const trees = new Map(at.map((c) => [c, treeOf(c, lists.get(`${c}:${LIST}`), lists.get(`${c}:${NOTICES}`))]));
-  const keyOf = ([c, name, blob, mode]) => sum(rules, mode, blob, name, trees.get(c).known[name] ?? null, trees.get(c).notices.includes(name));
+  const keyOf = ([c, name, blob, mode]) => sum(rules, mode, blob, name, trees.get(c).known[name] ?? null, noticed(trees.get(c), name));
   const blobs = batch([...new Set([...seen.values()].filter((f) => f[3] !== '160000' && !before.has(keyOf(f))).map((f) => f[2]))]);
   for (const f of seen.values()) { const [c, name, blob, mode] = f; todo(keyOf(f), () => file(name, mode === '160000' ? Buffer.alloc(0) : blobs.get(blob), mode, trees.get(c), `${c.slice(0, 8)} ${name}`)); }
   if (words.length) { fs.writeFileSync(`${memory}.${process.pid}`, [...clean].join('\n')); fs.renameSync(`${memory}.${process.pid}`, memory); }

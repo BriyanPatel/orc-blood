@@ -8,7 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const guard = path.join(import.meta.dirname, 'guard.mjs'), hooks = path.join(import.meta.dirname, '../.githooks'), base = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-test-'));
-const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x';
+const ME = '1+someone@users.noreply.github.com', WORDS = 'secret castle\nzorgblatt\nz\u00f6rgbl\u00e4tt\nQ7x\nred fox';
 let bad = 0, many = 0;
 // Put together here, so that the guard doesn't find them in this very file.
 const at = (a, b) => `${a}@${b}`, folder = ['', 'Users', 'somebody', 'x'].join('/'), key = `gh${'p'}_${'a'.repeat(36)}`;
@@ -161,6 +161,39 @@ try {
 
   // 10: a private name is never said
   both('a file with a private name and more in it', { 'zorgblatt.md': `mail ${at('alice', 'company-x.com')}` }, 1, '[...].md:1: a mail address');
+
+  // What the second review got past it (notes 4 to 6 of 26 December 2026).
+  const old = Buffer.from('z\u00f6rgbl\u00e4tt', 'latin1'), pic8 = (kind, data) => ({ 'a.png': Buffer.concat([PNG, chunk(kind, data)]), ...listed('a.png') });
+  // so long that Brotli packs the word's letters and doesn't keep them as they are
+  const much = Buffer.from(Array.from({ length: 900 }, (_, i) => `line ${i * 7919 % 1000} of zorg and blatt\n`).join('') + 'zorgblatt'), br = zlib.brotliCompressSync(much);
+  want('that test is one: the word doesn\'t stand in the packed bytes', { status: br.includes('zorgblatt') ? 1 : 0, stdout: '', stderr: '' }, 0);
+  both('words in a picture, in an old encoding', pic8('tEXt', Buffer.concat([Buffer.from('k\0'), old])), 1, 'line 3 of the list');
+  both('packed words in a picture, in an old encoding', pic8('zTXt', Buffer.concat([Buffer.from('k\0\0'), zlib.deflateSync(old)])), 1, 'line 3 of the list');
+  both('a short word in a picture', pic8('tEXt', Buffer.from('k\0Q7x')), 1, 'line 4 of the list');
+  both('an old encoding between other bytes', { 'a.bin': Buffer.concat([Buffer.from([0, 255, 1]), old, Buffer.from([2])]), ...listed('a.bin') }, 1, 'line 3 of the list');
+  for (const [n, c] of [['a.wasm.brotli', br], ['a.wasm.br.gz', zlib.gzipSync(br)], ['a.wasm.brotli.gz', zlib.gzipSync(br)], ['a.WASM.BR', br]]) built(`packed with Brotli as ${n}`, { [n]: c }, 1, 'line 2 of the list');
+  built('clean, packed twice', { 'a.js.br.gz': zlib.gzipSync(zlib.brotliCompressSync(Buffer.from('let a = 1'))) }, 0);
+  for (const kind of ['wOF2', 'wOFF']) built(`a font as ${kind}`, { 'a.woff2': Buffer.concat([Buffer.from(kind), Buffer.alloc(60)]) }, 1, 'a packed font');
+  built('a short word between zeros', { 'a.wasm': Buffer.from('\0\x01\0Q7x\0\x02') }, 1, 'line 4 of the list');
+  built('a short word behind its length', { 'a.wasm': Buffer.from([0, 255, 3, ...Buffer.from('Q7x'), 0x7f]) }, 1, 'line 4 of the list');
+  built('a short word with two bytes a letter', { 'a.wasm': Buffer.concat([Buffer.from([0, 0]), Buffer.from('Q7x', 'utf16le'), Buffer.from([0, 0])]) }, 1, 'line 4 of the list');
+  built('a short word, packed', { 'a.gz': zlib.gzipSync('Q7x\n') }, 1, 'line 4 of the list');
+  built('a phrase over two lines, packed', { 'a.gz': zlib.gzipSync('red\nfox\n') }, 1, 'line 5 of the list');
+  built('a phrase over two lines between other bytes', { 'a.wasm': Buffer.from('\0\x01red\nfox\0') }, 1, 'line 5 of the list');
+  // found before those, and still
+  built('a phrase with blank lines and an indent', { 'a.wasm': Buffer.from('\0\x01secret\r\n\r\n\r\n castle\0') }, 1, 'line 1 of the list');
+  built('a phrase with a bit between', { 'a.gz': zlib.gzipSync('my secret\nab\ncastle\n') }, 1, 'line 1 of the list');
+  built('what only looks like a short one', { 'a.wasm': Buffer.from('\0aQ7xb\0q7x\0\x04Q7xb\0\x05Q7\0x\0') }, 0);
+  // a list or notices that change count for files that don't
+  const loses = (name, files, entry, text) => { const q = repo({ ...files, ...listed(Object.keys(files)[0], entry) }); want(`${name}, with its line`, q.staged, 0); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), '{}'); q.git('add', '-A'); want(`${name}, without it`, q.run('--staged'), 1, text); };
+  loses('a program that calls itself text', { 'a.md': Buffer.from([65, 0, 66]) }, {}, 'a.md: not a kind');
+  loses('a large text', { 'a.txt': 'x'.repeat(1100000) }, { large: 'why' }, 'over 1 MB');
+  loses('a text that talks about a licence', { 'a.md': 'No G' + 'PL-3.0 here.' }, { mentions: 'why' }, 'a licence we can\'t take');
+  loses('an address that a licence wants kept', { 'a.md': `by ${at('old', 'company-x.com')}` }, { addresses: [at('old', 'company-x.com')] }, 'a mail address');
+  { const q = repo({ 'a.md': Buffer.from([65, 0, 66]), ...listed('a.md', { from: 'somebody' }), 'THIRD-PARTY-NOTICES.md': '`a.md`: MIT' }); want('a file by others with its notice', q.staged, 0); fs.writeFileSync(path.join(q.dir, 'THIRD-PARTY-NOTICES.md'), 'nothing'); q.git('add', '-A'); want('one that loses its notice', q.run('--staged'), 1, 'its path isn\'t in'); }
+  { const q = repo({ 'a.md': 'x' }); fs.writeFileSync(path.join(q.dir, 'tools-list'), 'x'); fs.mkdirSync(path.join(q.dir, 'tools')); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), '{'); q.git('add', 'tools'); q.git('commit', '-qm', 'broken'); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), '{}'); q.git('add', 'tools'); want('mending a list that couldn\'t be read', q.run('--staged'), 0); }
+  for (const other of ['banana.png', 'x/a.png', 'a.png.txt', 'a.png/b', '\u00fca.png', 'my-a.png']) both(`a notice for ${other} is none for a.png`, { ...pic, ...listed('a.png', { from: 'somebody', licence: 'MIT' }), 'THIRD-PARTY-NOTICES.md': `\`${other}\`: MIT` }, 1, 'its path isn\'t in');
+  both('a notice at the end of a sentence', { ...pic, ...listed('a.png', { from: 'somebody', licence: 'MIT' }), 'THIRD-PARTY-NOTICES.md': 'MIT is the licence of banana.png and a.png.' }, 0);
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);
 process.exit(bad ? 1 : 0);
