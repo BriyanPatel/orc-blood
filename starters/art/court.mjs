@@ -104,9 +104,9 @@ make('plinth', (m) => {
   const wet = (paint) => (p, ring) => paint(p, ring);
   for (let side = 0; side < 4; side++) {
     const a = side * PI / 2;
-    // a moulding under the rim
-    const out = [[7.02, -0.20], [7.20, -0.24], [7.24, -0.30], [7.24, -0.38], [7.15, -0.43], [7.10, -0.50], [7.02, -0.52]];
-    stone.sheet((u, v) => { const [q, y] = [through(out, v)[0], through(out, v)[1]]; return turned([(u - 0.5) * 2 * q, y + (noise(u * 40, v * 3, side) - 0.5) * 0.012, q], [0, a, 0]); }, 30, 8, (p, u) => mul(hex(0xdcc79c), 0.75 + 0.4 * billows(p[0] * 2, p[1] * 3, p[2] * 2, 3)), () => [0, -0.3, 0]);
+    // a moulding under the rim, which lies on it
+    const out = [[6.38, -0.025], [6.72, -0.022], [7.05, -0.025], [7.08, -0.10], [7.19, -0.17], [7.24, -0.25], [7.23, -0.35], [7.14, -0.42], [7.10, -0.50], [7.02, -0.53]];
+    stone.sheet((u, v) => { const [q, y] = [through(out, v)[0], through(out, v)[1]]; return turned([(u - 0.5) * 2 * q, y + (noise(u * 40, v * 3, side) - 0.5) * 0.012, q], [0, a, 0]); }, 30, 18, (p, u) => mul(hex(0xdcc79c), 0.75 + 0.4 * billows(p[0] * 2, p[1] * 3, p[2] * 2, 3)), () => turned([0, -1.6, 5.4], [0, a, 0]));
     for (let row = 0; row < 4; row++) for (let i = 0; i < 8; i++) {
       const l = 14.1 / 8, high = 0.46, x = -7.05 + (i + 0.5 + (row % 2 ? 0.5 : 0)) * l, y = -0.75 - row * high; if (x > 7.05) continue;
       const w = min(l, (7.05 - abs(x)) * 2 + 0.02, l), own = slab(r, { dirt: 0.55 });
