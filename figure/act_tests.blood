@@ -154,8 +154,11 @@ test "clips over a joint take over from each other without a gap, and nothing sh
         Over { from: "boom", cues: [cue("lift", -0.1)], fade: 0.0 }, Over { from: "boom", cues: [cue("lift", 0.0)], fade: 0.0 }, Over { from: "boom", cues: [cue("lift", 1.0)], fade: 0.0 }
         // the first is long over: the next comes as its own share says, and what is over has no part in it
         Over { from: "boom", cues: [share(cue("sway", 9.0), 0.75), share(cue("lift", 0.3), 0.25)] }
+        // one that repeats comes by its share, and one that plays once beside another that is there does too
+        Over { from: "boom", cues: [share(Cue { clip: "lift", at: 0.3 }, 0.25)] }, Over { from: "boom", cues: [share(Cue { clip: "bow", at: 9.0 }, 0.25), share(cue("lift", 0.0), 0.25)] }
     ] { let (_, shows) = o.seen(b) ; all.push(shows) }
-    assert all == [0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.25]
+    // the last one: "lift" takes a second, so after 0.3 s it is there, whatever its share
+    assert all == [1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.25, 0.5]
     let (parts, _) = Over { from: "boom", cues: [share(cue("sway", 9.0), 0.75), share(cue("lift", 0.3), 0.25)] }.seen(b)
     assert parts == [0.0, 1.0]
 }

@@ -5,8 +5,9 @@ namespace figure
 
 /// A clip at a moment. `once`: it stays at its end; else it repeats, whatever the body says.
 pub struct Cue { pub clip: str, pub at: f64, pub share: f32 = 1.0, pub once: bool = false }
-/// Clips on a joint and all that hangs on it. `shows`: how much of them, 0 to 1. A cue that plays once goes by itself in the last `fade` seconds of its
-/// clip, and the only one also comes so; when another begins while it is there, the shares say how.
+/// Clips on a joint and all that hangs on it. Their shares may add up to less than 1: the rest is what the body does. So a clip comes by a share that
+/// grows, and goes by `shows`, how much of all of them there is, 0 to 1. A cue that plays once goes by itself in the last `fade` seconds of its clip,
+/// and if that is short, it also comes faster than its share, so that it is seen in full.
 pub struct Over { pub from: str, pub cues: Vec<Cue>, pub shows: f32 = 1.0, pub fade: f64 = 0.2 }
 /// A joint whose front goes towards a place in the world, `most` radians at most away from the clip, and only so `much` of the way, 0 to 1.
 pub struct Gaze { pub joint: str, pub to: model.Vec3, pub much: f32 = 1.0, pub most: f32 = 1.2 }
@@ -53,24 +54,26 @@ priv fn Figure.cue(mut f: Figure, b: Body, q: Cue, share: f32) {
 }
 /// The part of each cue, all together 1, and how much of the whole shows now.
 fn Over.seen(o: Over, b: Body) -> (Vec<f32>, f32) {
-    let (parts, many, all): (Vec<f32>, u64, f32) = ([], 0, 0.0)
-    for q in o.cues { if b.model.find_clip(q.clip).is_some() { many += 1 } }
+    let (parts, all): (Vec<f32>, f32) = ([], 0.0)
     for q in o.cues {
-        let there: f32 = if b.model.find_clip(q.clip) is .Some(i) { if q.once { q.there(b.model.clips[i].length, o.fade, many == 1) } else { 1.0 } } else { 0.0 }
-        parts.push(part(q.share) * there)
-        all += part(q.share) * there
+        let (coming, going): (f32, f32) = if b.model.find_clip(q.clip) is .Some(i) { q.there(b.model.clips[i].length, o.fade) } else { (0.0, 0.0) }
+        // where nothing else is there any more it needn't wait for its share
+        let w: f32 = std.f32.max(part(q.share), coming * (1.0 - std.f32.min(all, 1.0)) * (if part(q.share) > 0.0 { 1.0f32 } else { 0.0 })) * going
+        parts.push(w)
+        all += w
     }
     if all <= 0.0 { return (parts, 0.0) }
     for k in 0..parts.len() { parts[k] = parts[k] / all }
     (parts, part(o.shows) * std.f32.min(all, 1.0))
 }
-/// How much of a clip that plays once is there: nothing before its time and after its end.
-priv fn Cue.there(q: Cue, long: f64, fade: f64, alone: bool) -> f32 {
-    if !(q.at >= 0.0 && q.at < long) { return 0.0 }
+/// How far a clip that plays once has come, and how much of it hasn't gone yet: nothing before its time and after its end. One that repeats comes by its
+/// share alone.
+priv fn Cue.there(q: Cue, long: f64, fade: f64) -> (f32, f32) {
+    if !q.once { return (0.0, 1.0) }
+    if !(q.at >= 0.0 && q.at < long) { return (0.0, 0.0) }
     let takes: f64 = std.num.min(sound(fade), long * 0.4)
-    if takes <= 0.0 { return 1.0 }
-    let going = part(((long - q.at) / takes).to_f32())
-    if alone { std.f32.min(going, part((q.at / takes).to_f32())) } else { going }
+    if takes <= 0.0 { return (1.0, 1.0) }
+    (part((q.at / takes).to_f32()), part(((long - q.at) / takes).to_f32()))
 }
 
 /// The first name in it that the file doesn't have, in a sentence for a person, with those that it has.
