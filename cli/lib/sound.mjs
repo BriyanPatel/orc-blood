@@ -109,11 +109,12 @@ const NOTHING = new Set('unknown unknow unkown known unclear unsure uncertain un
 /** Those of these files of which CREDITS.md doesn't say whose they are: a line with the path, or with that of a folder below assets/, and words behind
  *  it. One that still has the words of the form to fill in says nothing, and neither does "unknown": see NOTHING. */
 export function nameless(credits, files) {
-  const lines = (credits ?? '').split('\n').filter((l) => !/WHO MADE IT|WHERE FROM|(^|[,:]\s*)LICENCE[\s.`]*$/.test(l));
+  // what stands under a heading belongs to it
+  const lines = (credits ?? '').split('\n').filter((l) => l.trim()).map((l, i, all) => (/^#+ .*assets\//.test(l) && !/^#/.test(all[i + 1] ?? '#') ? `${l} ${all[i + 1]}` : l)).filter((l) => !/WHO MADE IT|WHERE FROM|(^|[,:]\s*)LICENCE[\s.`]*$/.test(l));
   const says = (line, name, end) => {
     for (let at = -1; (at = line.indexOf(name, at + 1)) >= 0;) {
       const rest = line.slice(at + name.length);
-      if (/[\w./-]/.test(line[at - 1] ?? ' ') || end.test(rest)) continue;
+      if (!/(^|[^\w./-])(\.\/)?$/.test(line.slice(0, at)) || end.test(rest)) continue;
       // the path of another file is no answer either
       const words = files.reduce((t, f) => t.replaceAll(`assets/${f}`, ' '), rest).replace(/assets\/[^\s,;|`]*/g, ' ').toLowerCase().split(/[^\p{L}\p{N}]+/u);
       if (words.some((w) => w.length > 1 && !NOTHING.has(w))) return true;
@@ -130,8 +131,15 @@ export function uncredited(game) {
   const files = filesIn(path.join(game, 'assets')).filter((f) => /\.(wav|mp3)$/i.test(f));
   let credits = null;
   try { credits = fs.readFileSync(path.join(game, 'CREDITS.md'), 'utf8'); } catch { /* then nothing stands there */ }
-  return nameless(credits, files).map((f) => ({ where: 'CREDITS.md', what: `it doesn't say whose assets/${f} is`, fix: `Write a line: - assets/${f}: ${FORM}. If you don't know, don't guess: ask whoever brought the file. "Unknown" is no answer: then take the file out.` }));
+  const missing = nameless(credits, files), folders = new Map(), out = [];
+  for (const f of missing) { const d = path.posix.dirname(f); folders.set(d, [...(folders.get(d) ?? []), f]); }
+  const say = (what, line, more = '') => out.push({ where: 'CREDITS.md', what: `it doesn't say whose ${what}`, fix: `Write a line: - assets/${line}: ${FORM}.${more} If you don't know, don't guess: ask whoever brought it. "Unknown" is no answer: then take it out.` });
+  // sixty steps in a folder are one thing to do and not sixty
+  for (const [d, list] of folders) if (d !== '.' && list.length > 2) say(`the ${list.length} sounds in assets/${d}/ are`, `${d}/`, ' It counts for all in that folder; what in it is by somebody else needs a line of its own.'); else for (const f of list) say(`assets/${f} is`, f);
+  return out;
 }
+/** Whether a file is inside what its ending says: this browser also reads others under a wrong name, and another one may not. */
+export const isWavOrMp3 = (b) => { const word = (at, n) => String.fromCharCode(...b.subarray(at, at + n)); return (word(0, 4) === 'RIFF' && word(8, 4) === 'WAVE') || word(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0); };
 /** Sound files as the page would play them, from { key: { bytes, once } }: { key: { channels: [samples] } or { wrong } }. */
 async function unpack(files) {
   const out = {}, browser = await launch();
@@ -175,6 +183,7 @@ export async function heardOf(game, module, only = [], each = () => {}) {
   let files = {};
   for (const s of asked) if (s.file) { const bytes = from.read(s.file); if (bytes) there[key(s)] = { bytes, once: !s.loops }; }
   problems.push(...from.problems());
+  for (const f of new Set(asked.filter((s) => there[key(s)] && !isWavOrMp3(there[key(s)].bytes)).map((s) => s.file))) hints.push({ where: `assets/${f}`, what: 'inside it is neither a .wav nor an .mp3, whatever its name says, and not every browser may read it', fix: 'Save it again as one of the two. Another ending doesn\'t make another file of it.' });
   // Without the browser everything else can still be told.
   if (Object.keys(there).length) try { files = await unpack(there); } catch (e) { if (e.name !== 'Stopped') throw e; unchecked.push(`the sound files ${[...new Set(asked.filter((s) => there[key(s)]).map((s) => `assets/${s.file}`))].join(', ')}: ${e.message}. ${e.fix}`); }
   const wrong = new Set();

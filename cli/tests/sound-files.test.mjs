@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { judged, measure, measureAll, nameless, wav } from '../lib/sound.mjs';
+import { isWavOrMp3, judged, measure, measureAll, nameless, uncredited, wav } from '../lib/sound.mjs';
 import { readSounds } from '../web/game.js';
 import { RATE, Sounds, softened } from '../web/sound.js';
 import { reader } from '../lib/project.mjs';
@@ -52,8 +52,8 @@ test('sound files are read as the page reads them, and what is wrong with one is
 });
 test('a file has to have a line of its own in CREDITS.md, with something in it', () => {
   const f = ['a.wav'];
-  for (const line of ['- assets/a.wav: made by myself', '| `assets/a.wav` | Jo Doe | CC0 |', 'Rain in assets/a.wav. By Jo Doe', 'not my assets/a.wav.bak, but assets/a.wav: by Jo']) assert.deepEqual(nameless(`# x\n${line}\n`, f), [], line);
-  for (const line of ['', 'assets/a.wav', '- assets/a.wav:', 'a.wav: by Jo', 'assets/a.wav.mp3: by Jo', 'my assets are by Jo', 'assets/a.wav2: by Jo', 'old/assets/a.wav: by Jo', '- assets/a.wav: WHO MADE IT, WHERE FROM, LICENCE', '- assets/a.wav: Jo Doe, https://x.example, LICENCE', '- `assets/a.wav: Jo Doe, LICENCE`.', 'For each file in `assets/`: who made it']) assert.deepEqual(nameless(line, f), f, line);
+  for (const line of ['- assets/a.wav: made by myself', '| `assets/a.wav` | Jo Doe | CC0 |', 'Rain in assets/a.wav. By Jo Doe', 'not my assets/a.wav.bak, but assets/a.wav: by Jo', '- ./assets/a.wav: by Jo', '### assets/a.wav\n\nby Jo Doe, CC0']) assert.deepEqual(nameless(`# x\n${line}\n`, f), [], line);
+  for (const line of ['', 'assets/a.wav', '- assets/a.wav:', 'a.wav: by Jo', 'assets/a.wav.mp3: by Jo', 'my assets are by Jo', 'assets/a.wav2: by Jo', 'old/assets/a.wav: by Jo', '../assets/a.wav: by Jo', '### assets/a.wav\n### by Jo', '### assets/a.wav\nunknown', '- assets/a.wav: WHO MADE IT, WHERE FROM, LICENCE', '- assets/a.wav: Jo Doe, https://x.example, LICENCE', '- `assets/a.wav: Jo Doe, LICENCE`.', 'For each file in `assets/`: who made it']) assert.deepEqual(nameless(line, f), f, line);
   assert.deepEqual(nameless(null, f), f);
   for (const no of ['unknown', 'Unknown.', 'not known', 'unclear', 'TODO', 'TBD', 'n/a', 'none', '?', 'source unknown', 'licence unknown', 'author: unknown, source: unknown, licence: unknown', '**unknown**', "I don't know whose it is", 'assets/b.wav', 'assets/b c.mp3, assets/d.wav']) for (const line of [`- assets/a.wav: ${no}`, `| \`assets/a.wav\` | ${no} |`]) assert.deepEqual(nameless(line, ['a.wav', 'b c.mp3']), ['a.wav', 'b c.mp3'], line);
   for (const yes of ['author unknown, CC0', 'by numbers', 'made by myself', 'von mir selbst', 'Jo', '\u592a\u90ce, CC0', 'from freesound.org/s/123', 'assets/b.wav and this one: Jo Doe']) assert.deepEqual(nameless(`- assets/a.wav: ${yes}`, f), [], yes);
@@ -101,4 +101,15 @@ test('the advice for a file is something one can do with a file', () => {
 test('a buffer with nothing in it is no sound', async () => {
   const s = new Sounds(SOUNDS, async () => ({ buffer: { length: 0 } }), { store: null, page: null });
   s.begins(new Set()); await new Promise((d) => setTimeout(d)); assert.equal(s.ready.size, 0);
+});
+test('a folder of sounds is one thing to do', () => {
+  const g = game(({ write }) => { for (let i = 0; i < 60; i++) write(`assets/steps/${i}.wav`, 'x'); for (const f of ['a.wav', 'b.wav', 'c.wav', 'two/1.mp3', 'two/2.mp3']) write(`assets/${f}`, 'x'); });
+  try {
+    const r = uncredited(g.at); assert.equal(r.length, 6); assert.equal(r.filter((p) => /the 60 sounds in assets\/steps\/ are/.test(p.what) && p.fix.includes('- assets/steps/: WHO')).length, 1);
+    fs.writeFileSync(g.file('CREDITS.md'), '- assets/steps/: Jo Doe, CC0\n'); assert.equal(uncredited(g.at).length, 5);
+  } finally { g.end(); }
+});
+test('what is inside a file is told by its first bytes', () => {
+  assert.ok(isWavOrMp3(wav(tone(0.01)))); for (const b of ['ID3\x04', '\xff\xfb\x90', '\xff\xf3\x40']) assert.ok(isWavOrMp3(Buffer.from(b, 'latin1')));
+  for (const b of ['OggS\0', 'fLaC', '\0\0\0\x20ftypM4A', 'RIFF1234AVI ', '']) assert.ok(!isWavOrMp3(Buffer.from(b, 'latin1')), b);
 });

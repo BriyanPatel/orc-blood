@@ -94,12 +94,15 @@ async function keyboard({ actions }) {
  *  of any kind lets them begin. A game without any is left alone: no worker, no M. */
 function sounds({ game, module }) {
   if (!game.sounds.length) return null;
-  const made = new Map(), order = [], files = game.sounds.filter((s) => s.file).map((s) => s.file), bytes = new Map();
+  const made = new Map(), order = [], files = game.sounds.filter((s) => s.file).map((s) => s.file), bytes = new Map(), unread = [...files];
   // Files come once the game stands, so that it doesn't wait for them, and are there when the first sound is asked for. The waiting page hears nothing
   // of them.
   const fetched = (f) => bytes.get(f) ?? bytes.set(f, fetch(address(f)).then((a) => (a.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
   const read = async ({ file: f, loops }) => {
     const b = await fetched(f);
+    // as it came it isn't needed any more once every sound of that file has it
+    unread.splice(unread.indexOf(f), 1);
+    if (!unread.includes(f)) bytes.delete(f);
     if (!b || !globalThis.OfflineAudioContext) return null;
     // a copy, for a file may be two sounds, and decoding takes the bytes away
     try { return { buffer: await decoded(new Uint8Array(b.slice(0)), !loops) }; } catch { note({ kind: 'file', text: `assets/${f} can't be read as a sound` }); return null; }
