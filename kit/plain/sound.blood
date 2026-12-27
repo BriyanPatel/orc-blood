@@ -6,12 +6,13 @@ namespace plain
 pub fn sounds<G: kit.Game>(mut out: [u8]) -> u32 {
     let (w, odd) = (std.json.Writer.new(), G.about().odd_sounds())
     w.begin_array()
-    for (name, tone) in G.about().all_sounds() {
+    for (name, made) in G.about().all_sounds() {
         w.begin_object()
         w.key("name") ; w.str(name)
-        w.key("loops") ; w.bool(tone.like.goes_on())
-        // what is a tune stays in tune; feet and blows are a little different each time
-        w.key("vary") ; w.f64(if tone.like.is_tune() { 0.0 } else { 0.03 })
+        w.key("loops") ; w.bool(made.goes_on())
+        // what is a tune stays in tune; feet and blows are a little different each time. A file is heard as it was made
+        w.key("vary") ; w.f64(match made { .Tone(t) => if t.like.is_tune() { 0.0 } else { 0.03 }, .File(_, _) => 0.0 })
+        if made is .File(file, _) { w.key("file") ; w.str(file) }
         w.end_object()
     }
     // what `about` asks of a sound and can't be: the page passes it over, the tools tell it
@@ -19,12 +20,12 @@ pub fn sounds<G: kit.Game>(mut out: [u8]) -> u32 {
     w.end_array()
     give(mut out, std.bytes.of_str(w.finish()))
 }
-/// The samples of the `i`-th, 48,000 a second, one channel. Nothing after the last. Needs no game that runs, so a worker of
+/// The samples of the `i`-th, 48,000 a second, one channel. Nothing after the last, and for a file. Needs no game that runs, so a worker of
 /// its own can do it.
 pub fn sound<G: kit.Game>(i: u32, mut out: [f32]) -> u32 {
     let all = G.about().all_sounds()
     if i.to_u64() >= all.len() { return 0 }
-    give_floats(mut out, make(all[i.to_u64()].1))
+    match all[i.to_u64()].1 { .Tone(t) => give_floats(mut out, make(t)), .File(_, _) => 0 }
 }
 /// What the last step asked for, a line each. Reading it changes nothing.
 pub fn heard<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {

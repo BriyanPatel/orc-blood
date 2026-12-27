@@ -108,7 +108,8 @@ export function readNumbers(text) {
   return out;
 }
 
-/** The sounds a module has, in their order: [{ name, loops, vary }]. Empty for a game without any. `odd` beside them: what its
+const inside = (path) => !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..');
+/** The sounds a module has, in their order: [{ name, loops, vary, file }], `file` only for one that comes from a file. Empty for a game without any. `odd` beside them: what its
  *  `about` asks of a sound and can't be, [{ name, wrong }], for the tools. */
 export function readSounds(instance) {
   if (!instance.has('orc_sounds')) return Object.assign([], { odd: [] });
@@ -117,10 +118,12 @@ export function readSounds(instance) {
   if (!Array.isArray(list) || !list.every((s) => typeof s?.name === 'string')) throw new GameError('orc_sounds does not have the form of the contract', 'It is a list, and each sound in it has a name and says whether it loops. See "Sound" in CONTRACT.md.');
   const odd = list.filter((s) => s.wrong), seen = new Set();
   list = list.filter((s) => !s.wrong);
-  for (const { name, loops } of list) {
+  for (const { name, loops, file } of list) {
+    if (/\.(wav|mp3)$/i.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'The name comes first and then the file: .sound_file("gate", "gate.wav").');
     if (!/^[a-z][a-z0-9_-]*$/.test(name)) throw new GameError(`a sound is called ${JSON.stringify(name)}`, 'A name begins with a small letter and has only small letters, digits, _ and -.');
     if (seen.has(name)) throw new GameError(`two sounds are called ${name}`, 'Give the one in `.sound(..)` another name. If you want one of the kit\'s own to be different (pass, hit, win, ...), use `.retune(.Hit, kit.Tone { like: .Hit, .. })`.');
     if (typeof loops !== 'boolean') throw new GameError(`orc_sounds doesn't say whether ${name} loops`, 'Give it `loops`: true or false.');
+    if (file !== undefined && (typeof file !== 'string' || !inside(file) || !/\.(wav|mp3)$/i.test(file))) throw new GameError(`the sound ${name} comes from the file ${JSON.stringify(file)}`, 'It has to be a .wav or an .mp3, which every browser reads, named from the folder assets/, with / between folders and without `..`.');
     seen.add(name);
   }
   return Object.assign(list, { odd });
@@ -244,7 +247,7 @@ export class Game {
     const out = [];
     if (!this.i.has('orc_want')) return out;
     for (let path; (path = this.i.text('orc_want', this.h, this.wanted)); this.wanted++) {
-      if (path.startsWith('/') || path.includes('\\') || path.split('/').includes('..')) throw new GameError(`the game asks for the file ${path}`, 'Files are named from the folder assets/, with / between folders and without `..`.');
+      if (!inside(path)) throw new GameError(`the game asks for the file ${path}`, 'Files are named from the folder assets/, with / between folders and without `..`.');
       out.push({ i: this.wanted, path });
       this.files.push(path);
       if (this.wanted > 10000) throw new GameError('the game asks for files without end', 'orc_want has to give nothing once `i` is past the last file.');

@@ -93,11 +93,23 @@ test "a game changes the kit's sounds and adds its own" {
     let all = about("t").retune(.Hit, Tone { like: .Hit, pitch: 0.5 }).sound("gate", Tone { like: .Pass }).all_sounds()
     assert all.len() == 15 && all[14].0 == "gate"
     let hit = 0.0f32
-    for (name, tone) in all { if name == "hit" { hit = tone.pitch } }
+    for (name, made) in all { if name == "hit" { if made is .Tone(t) { hit = t.pitch } } }
     assert hit == 0.5
 }
 test "a retune that can't be is told" {
     let a = about("t").sound("gate", Tone { like: .Pass }).retune(.Hit, Tone { like: .Wind }).retune(.Own(0), Tone { like: .Win }).retune(.Pass, Tone { like: .Near }).sound("echo", Tone { like: .Own(0) })
     let wrong = a.odd_sounds()
     assert wrong.len() == 3 && wrong[2].0 == "echo" && wrong[2].1 == "like" && wrong[0].0 == "hit" && wrong[0].1 == "loop" && wrong[1].0 == "gate" && wrong[1].1 == "own"
+}
+test "files count with the game's other sounds, and a loop has to be held" {
+    let a = about("t").sound_file("gate", "gate.wav").sound("echo", Tone { like: .Pass }).loop_file("rain", "sky/rain.wav")
+    let all = a.all_sounds()
+    let n = all.len()
+    assert all[n - 3].0 == "gate" && all[n - 2].0 == "echo" && all[n - 1].0 == "rain" && all[n - 1].1.goes_on() && !all[n - 3].1.goes_on()
+    assert a.odd_sounds().is_empty()
+    let s = Sound.new(a)
+    s.play(.Own(0), How {})
+    s.hold(.Own(2), How {})
+    s.play(.Own(2), How {})
+    assert s.lines() == "play gate 1 1\nhold rain 1 1\nwrong rain play\n"
 }
