@@ -194,12 +194,16 @@ function live({ game, host, module, words }, cover) {
   });
   let asked = 0, answered = 0;
   coming.wanted = [];
+  /** Sees to files and jobs. True when there was something new. */
   const background = () => {
+    const before = asked;
+    let jobs = 0;
     // One that doesn't come is an answer, too.
     for (const { i, path } of game.wants()) { asked += 1; coming.wanted.push(`assets/${path}`); file(path).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
     for (;;) {
       const free = workers.filter((w) => w.busy < 2).sort((a, b) => a.busy - b.busy)[0], job = free && game.job();
-      if (!job) return;
+      if (!job) return jobs > 0 || asked > before;
+      jobs += 1;
       free.busy += 1;
       free.postMessage({ job }, [job.buffer]);
     }
@@ -258,19 +262,26 @@ function live({ game, host, module, words }, cover) {
   // Nothing is stepped or drawn before the files are there that the game wants at once, and what is made of them.
   // Otherwise the scene comes piece by piece, and somebody walks before there is a floor. What it wants later holds
   // nothing up. No picture is asked for here, so it goes on in a hidden page as well.
-  (async () => {
+  const settled = async () => {
+    let any = false;
     // Somebody on a slow line waits as long as something comes.
     for (coming.news = performance.now(); running && performance.now() - coming.news < PATIENCE; await new Promise((done) => { setTimeout(done, 30); })) {
-      background();
+      any = background() || any;
       const why = game.problem();
       if (why) throw Error(why);
       if (answered === asked && workers.every((w) => !w.busy)) break;
     }
-    if (!running) return;
+    return any;
+  };
+  (async () => {
+    await settled();
     // The first picture takes long, because all shaders are made for it. It is made behind the curtain, and neither the
-    // game's clock nor orc_took hears of it.
-    paint(0);
-    await host.device.queue.onSubmittedWorkDone().catch(() => {});
+    // game's clock nor orc_took hears of it. It may be the first to want a file, and then it is made again with that.
+    for (let i = 0; running && i < 8; i++) {
+      paint(0);
+      await host.device.queue.onSubmittedWorkDone().catch(() => {});
+      if (!await settled()) break;
+    }
     if (!running) return;
     cover.end();
     sound?.fetch();

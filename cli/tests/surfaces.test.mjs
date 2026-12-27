@@ -1,6 +1,7 @@
 // The engine's own pictures of surfaces: a game asks for engine/surfaces/NAME.glb, and they lie in its copy of the engine.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 import { launch } from '../lib/browser.mjs';
@@ -63,4 +64,29 @@ test('one file: a surface that was left out is missed in silence, and the game g
     await page.waitForTimeout(500);
     assert.deepEqual([said, await page.evaluate(() => document.querySelector('#stop').hidden)], [[], true]);
   } finally { await browser.close(); }
+});
+
+test('the first picture a player sees has the file that only the picture asked for', async () => {
+  const g = made(late), { code, json } = await g.orc('publish', '--json');
+  assert.equal(code, 0, JSON.stringify(json.problems));
+  // The file comes slowly, as on a slow line.
+  const sent = [], server = http.createServer((ask, answer) => { const name = ask.url.slice(1) || 'index.html', file = g.file(`publish/${name}`), there = fs.existsSync(file); setTimeout(() => { if (name.endsWith('stone.glb')) sent.push(name); answer.writeHead(there ? 200 : 404, { 'content-type': name.endsWith('.js') ? 'text/javascript' : name.endsWith('.html') ? 'text/html' : 'application/octet-stream' }); answer.end(there ? fs.readFileSync(file) : ''); }, name.endsWith('stone.glb') ? 700 : 0); });
+  let browser = null;
+  try {
+    await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
+    browser = await launch();
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => !document.querySelector('#loading'), null, { timeout: 60000, polling: 20 });
+    assert.deepEqual([sent, await page.evaluate(() => document.querySelector('#stop').hidden)], [['assets/engine/surfaces/stone.glb'], true]);
+  } finally { await browser?.close(); server.close(); server.closeAllConnections(); }
+});
+
+test('a file that only a play\'s very last picture asks for is looked for, too', async () => {
+  // Won after 68 steps: past the first second, and not one of the steps that are drawn on the way.
+  const g = made(({ swap, write }) => { swap(BLOOD, 'if g.peeks { g.x += 0.25 }', 'if g.over == 1 && g.wants.len() == 1 { g.wants.push("engine/surfaces/nope.glb") }'); write('plays/last.play', 'hold left 10\nuntil state = won within 5s hold right\n'); });
+  const { code, json } = await g.orc('play', 'last', '--json');
+  assert.equal(json.steps, 68, JSON.stringify(json));
+  assert.equal(code, 1);
+  assert.ok(says(json, /^assets\/engine\/surfaces\/nope\.glb$/, /it has no such file/), JSON.stringify(json.problems));
 });
