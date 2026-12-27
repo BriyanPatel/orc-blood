@@ -39,7 +39,7 @@ pub fn load(bytes: [u8], options: LoadOptions) -> Model fails { LoadError } {
     let nothing = std.json.Doc.parse("[]") catch { _ => fail .BadJson { at: 0 } }
     let accessors = root.get("accessors") ?? nothing.root()
     let views = root.get("bufferViews") ?? nothing.root()
-    let src = Source { accessors, views, bin: bytes[at.bin_at..at.bin_end], loose }
+    let src = Source { accessors, views, bin: bytes[at.bin_at..at.bin_end], loose, laid: if loose { read_laid(root.get("materials") ?? nothing.root())? } else { [] } }
 
     let node_list = root.get("nodes") ?? nothing.root()
     let mesh_list = root.get("meshes") ?? nothing.root()
@@ -60,6 +60,7 @@ pub fn load(bytes: [u8], options: LoadOptions) -> Model fails { LoadError } {
 
     if node_list.len() > MAX_NODES { fail .TooBig { what: "nodes", got: node_list.len(), limit: MAX_NODES } }
     let (nodes, place) = read_nodes(node_list, meshes, skin_list.len(), loose)?
+    if loose { leave_out_other_scenes(root, node_list, place, mut nodes)? }
     let morph_count = 0u64
     for n in mut nodes {
         n.first_morph = morph_count
@@ -181,9 +182,10 @@ priv fn rest_of_matrix(j: std.json.DocNode) -> Trs fails { LoadError } {
     floats_into(j, "matrix", mut m)?
     let (x, y, z) = (Vec3 { x: m[0], y: m[1], z: m[2] }, Vec3 { x: m[4], y: m[5], z: m[6] }, Vec3 { x: m[8], y: m[9], z: m[10] })
     let (sx, sy, sz) = (x.length(), y.length(), z.length())
-    if !(sx > 0.0000001 && sy > 0.0000001 && sz > 0.0000001) { fail invalid("a node that is squeezed to nothing") }
+    let whole: f32 = x.cross(y).dot(z)
+    if !(sx > 0.0000001 && sy > 0.0000001 && sz > 0.0000001) || !(whole.abs() > 0.00001 * sx * sy * sz) { fail invalid("a node that is squeezed to nothing") }
     // a mirrored one keeps that in its scale
-    if x.cross(y).dot(z) < 0.0 { sx = -sx }
+    if whole < 0.0 { sx = -sx }
     let (a, b) = (x.over(sx), y.over(sy).minus(x.over(sx).times(x.over(sx).dot(y.over(sy)))).normalized())
     let turn = turn_of(a, b, a.cross(b))
     Trs { move_by: Vec3 { x: m[12], y: m[13], z: m[14] }, turn, scale: Vec3 { x: sx, y: sy, z: sz } }
@@ -204,6 +206,20 @@ priv fn turn_of(x: Vec3, y: Vec3, z: Vec3) -> Quat {
         Quat { x: (z.x + x.z) / s, y: (z.y + y.z) / s, z: s * 0.25, w: (x.y - y.x) / s }
     }
     q.normalized()
+}
+
+/// Of several scenes only the one that the file shows is drawn. Joints of the others stay, without their meshes.
+priv fn leave_out_other_scenes(root: std.json.DocNode, list: std.json.DocNode, place: Vec<u64>, mut nodes: Vec<Node>) fails { LoadError } {
+    let .Some(scenes) = root.get("scenes") else { return }
+    if scenes.len() < 2 { return }
+    let shown: Vec<bool> = Vec.filled(nodes.len(), false)
+    let .Some(tops) = item(scenes, index_at(root, "scene", scenes.len())? ?? 0, "scene")?.get("nodes") else { return }
+    for i in 0..tops.len() { if tops.at(i) is .Some(v) { shown[place[as_index(v, "node", list.len())?]] = true } }
+    // parents come before their children
+    for i in 0..nodes.len() {
+        if nodes[i].parent is .Some(p) { if shown[p] { shown[i] = true } }
+        if !shown[i] { nodes[i].mesh = .None ; nodes[i].skin = .None }
+    }
 }
 
 /// A turn from the file, made exactly one long. One that is nowhere near that is an error.
@@ -348,7 +364,10 @@ priv fn read_mesh(src: Source, j: std.json.DocNode, materials: u64, mut used: Us
     let .Some(list) = j.get("primitives") else { fail invalid("a mesh without primitives") }
     if !list.is_array() || list.len() == 0 { fail invalid("a mesh without primitives") }
     let out = Mesh { name: text_or_empty(j, "name")?, verts: [], skin: [], indices: [], tangents: [], uv1: [], colors: [], morphs: [], primitives: [] }
-    let head = item(list, 0, "primitive")?
+    // the first that is drawn: points and lines have no morph targets
+    let k = 0u64
+    if src.loose { while k + 1 < list.len() && count_or(item(list, k, "primitive")?, "mode", 4)? < 4 { k += 1 } }
+    let head = item(list, k, "primitive")?
     let morphs = if head.get("targets") is .Some(t) { t.len() } else { 0 }
     if morphs > MAX_MORPHS { fail .TooBig { what: "morph targets in a mesh", got: morphs, limit: MAX_MORPHS } }
     let weights: Vec<f32> = Vec.filled(morphs, 0.0f32)
@@ -394,6 +413,8 @@ priv fn read_primitive(src: Source, j: std.json.DocNode, materials: u64, mut out
     if bare && !src.loose { fail unsupported("a mesh without normals") }
     let nm: Vec<f32> = if attributes.get("NORMAL") is .Some(a) { read_floats(src, as_count(a, "NORMAL")?, 3, n, "NORMAL")? } else { Vec.filled(n * 3, 0.0f32) }
     let uv: Vec<f32> = if attributes.get("TEXCOORD_0") is .Some(a) { read_floats(src, as_count(a, "TEXCOORD_0")?, 2, n, "TEXCOORD_0")? } else { Vec.filled(n * 2, 0.0f32) }
+    let laid = if index_at(j, "material", materials)? is .Some(i) && i < src.laid.len() { src.laid[i] } else { Laid {} }
+    if laid != (Laid {}) { lay(laid, mut uv) }
     let bounds = Box3 {}
     for v in 0..n {
         let at = Vec3 { x: p[v * 3], y: p[v * 3 + 1], z: p[v * 3 + 2] }
@@ -410,7 +431,9 @@ priv fn read_primitive(src: Source, j: std.json.DocNode, materials: u64, mut out
     } else if out.tangents.len() > 0 { for _ in 0..n * 4 { out.tangents.push(0.0) } }
     if attributes.get("TEXCOORD_1") is .Some(a) {
         while out.uv1.len() < first * 2 { out.uv1.push(0.0) }
-        out.uv1.append_move(read_floats(src, as_count(a, "TEXCOORD_1")?, 2, n, "TEXCOORD_1")?)
+        let second = read_floats(src, as_count(a, "TEXCOORD_1")?, 2, n, "TEXCOORD_1")?
+        if laid != (Laid {}) { lay(laid, mut second) }
+        out.uv1.append_move(move second)
     } else if out.uv1.len() > 0 { for _ in 0..n * 2 { out.uv1.push(0.0) } }
     if attributes.get("COLOR_0") is .Some(a) {
         while out.colors.len() < first * 4 { out.colors.push(1.0) }
@@ -544,7 +567,7 @@ priv fn read_targets(src: Source, j: std.json.DocNode, n: u64, mut morphs: Vec<M
         let t = item(list, i, "morph target")?
         let it = t.fields()
         while it.next(t) is .Some(f) {
-            if !f.key_eq("POSITION") && !f.key_eq("NORMAL") { fail unsupported("morph target attribute ${f.key_str()}") }
+            if !f.key_eq("POSITION") && !f.key_eq("NORMAL") && !src.loose { fail unsupported("morph target attribute ${f.key_str()}") }
         }
         take(mut used.morph_floats, n * 6, MAX_FLOATS, "numbers in morph targets")?
         keep(mut used, n * 24)?
@@ -556,9 +579,51 @@ priv fn read_targets(src: Source, j: std.json.DocNode, n: u64, mut morphs: Vec<M
 
 // --- materials and images ---
 
+priv fn lay(l: Laid, mut uv: Vec<f32>) {
+    for i in 0..uv.len() / 2 {
+        let (u, v) = (uv[i * 2], uv[i * 2 + 1])
+        uv[i * 2] = l.a * u + l.b * v + l.c
+        uv[i * 2 + 1] = l.d * u + l.e * v + l.f
+    }
+}
+/// How each material's pictures lie. There is one uv for all of them, so they have to lie the same way.
+priv fn read_laid(list: std.json.DocNode) -> Vec<Laid> fails { LoadError } {
+    let nothing = std.json.Doc.parse("{}") catch { _ => fail .BadJson { at: 0 } }
+    let out: Vec<Laid> = []
+    for i in 0..list.len() {
+        let j = item(list, i, "material")?
+        let pbr = j.get("pbrMetallicRoughness") ?? nothing.root()
+        let all: Vec<Laid> = []
+        for t in [pbr.get("baseColorTexture"), pbr.get("metallicRoughnessTexture"), j.get("normalTexture"), j.get("occlusionTexture"), j.get("emissiveTexture")] {
+            if t is .Some(one) { all.push(laid_of(one)?) }
+        }
+        if j.get("extensions") is .Some(more) { if more.get(OLDER) is .Some(o) { if o.get("diffuseTexture") is .Some(one) { all.push(laid_of(one)?) } } }
+        for l in all { if l != all[0] { fail unsupported("a material whose pictures are moved in different ways") } }
+        out.push(if all.is_empty() { Laid {} } else { all[0] })
+    }
+    out
+}
+priv fn laid_of(t: std.json.DocNode) -> Laid fails { LoadError } {
+    let .Some(all) = t.get("extensions") else { return Laid {} }
+    let .Some(x) = all.get("KHR_texture_transform") else { return Laid {} }
+    read_lay(x)?
+}
+priv fn read_lay(x: std.json.DocNode) -> Laid fails { LoadError } {
+    let (offset, scale): ([f32; 2], [f32; 2]) = ([0.0, 0.0], [1.0, 1.0])
+    floats_into(x, "offset", mut offset)?
+    floats_into(x, "scale", mut scale)?
+    let turn = float_or(x, "rotation", 0.0)?
+    // only for pictures, so a last bit that differs between computers is no matter
+    let (s, c) = if turn == 0.0 { (0.0f32, 1.0f32) } else { (turn.sin(), turn.cos()) }
+    Laid { a: c * scale[0], b: s * scale[1], c: offset[0], d: -(s * scale[0]), e: c * scale[1], f: offset[1] }
+}
+/// Materials as they were before glTF had metal and roughness of its own.
+priv const OLDER: str = "KHR_materials_pbrSpecularGlossiness"
+
 priv fn texture_use(j: std.json.DocNode, key: str, textures: u64, loose: bool) -> Option<TextureUse> fails { LoadError } {
     let .Some(t) = j.get(key) else { return .None }
     let uv_set = count_or(t, "texCoord", 0)?
+    if loose { if t.get("extensions") is .Some(all) { if all.get("KHR_texture_transform") is .Some(x) { uv_set = count_or(x, "texCoord", uv_set)? } } }
     if uv_set > 1 { if loose { return .None } ; fail unsupported("more than two uv sets") }
     .Some(TextureUse { texture: need_index(t, "index", textures)?, uv_set })
 }
@@ -573,6 +638,15 @@ priv fn read_materials(list: std.json.DocNode, textures: u64, loose: bool) -> Ve
         floats_into(pbr, "baseColorFactor", mut base)?
         let emissive: [f32; 3] = [0.0, 0.0, 0.0]
         floats_into(j, "emissiveFactor", mut emissive)?
+        let (metal, rough, picture) = (float_or(pbr, "metallicFactor", 1.0)?, float_or(pbr, "roughnessFactor", 1.0)?, texture_use(pbr, "baseColorTexture", textures, loose)?)
+        if loose && j.get("pbrMetallicRoughness").is_none() {
+            if j.get("extensions") is .Some(all) { if all.get(OLDER) is .Some(o) {
+                floats_into(o, "diffuseFactor", mut base)?
+                metal = 0.0
+                rough = 1.0 - std.f32.clamp(float_or(o, "glossinessFactor", 1.0)?, 0.0, 1.0)
+                picture = texture_use(o, "diffuseTexture", textures, loose)?
+            } }
+        }
         let mode = text_or_empty(j, "alphaMode")?
         let alpha: Alpha = if mode == "" || mode == "OPAQUE" { .Opaque }
             else if mode == "MASK" { .Mask(float_or(j, "alphaCutoff", 0.5)?) }
@@ -580,8 +654,8 @@ priv fn read_materials(list: std.json.DocNode, textures: u64, loose: bool) -> Ve
         let normal = j.get("normalTexture") ?? nothing.root()
         let occlusion = j.get("occlusionTexture") ?? nothing.root()
         out.push(Material {
-            name: text_or_empty(j, "name")?, base_color: base, base_texture: texture_use(pbr, "baseColorTexture", textures, loose)?
-            metallic: float_or(pbr, "metallicFactor", 1.0)?, roughness: float_or(pbr, "roughnessFactor", 1.0)?
+            name: text_or_empty(j, "name")?, base_color: base, base_texture: picture
+            metallic: metal, roughness: rough
             metal_rough_texture: texture_use(pbr, "metallicRoughnessTexture", textures, loose)?
             normal_texture: texture_use(j, "normalTexture", textures, loose)?, normal_scale: float_or(normal, "scale", 1.0)?
             occlusion_texture: texture_use(j, "occlusionTexture", textures, loose)?, occlusion_strength: float_or(occlusion, "strength", 1.0)?

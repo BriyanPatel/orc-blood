@@ -141,11 +141,11 @@ test "files that are not models give errors" {
 }
 
 test "a job carries how its file is to be read" {
-    let o = LoadOptions { bake_fps: 23.976, drop_still_tracks: false, thin_keys: true, moves_only: ["root", "h\u{fc}fte"], loops: ["walk"] }
+    let o = LoadOptions { bake_fps: 23.976, drop_still_tracks: false, thin_keys: true, moves_only: ["root", "h\u{fc}fte"], loops: ["walk"], from_anywhere: true }
     let b = std.bytes.Bytes.new()
     put_options(mut b, o)
     let .Some(got) = get_options(mut std.bytes.Reader.new(b.view_of())) else { assert false; return }
-    assert got.bake_fps == 23.976 && !got.drop_still_tracks && got.thin_keys && got.moves_only == o.moves_only && got.loops == o.loops
+    assert got.from_anywhere && got.bake_fps == 23.976 && !got.drop_still_tracks && got.thin_keys && got.moves_only == o.moves_only && got.loops == o.loops
     for cut in 0..b.len() { assert get_options(mut std.bytes.Reader.new(b.view_of()[0..cut])).is_none() }
 }
 

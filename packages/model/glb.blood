@@ -4,7 +4,11 @@ namespace model
 
 /// The two JSON lists that describe the binary chunk, and the chunk.
 /// `loose`: `LoadOptions.from_anywhere`.
-priv struct Source { accessors: std.json.DocNode, views: std.json.DocNode, bin: [u8], loose: bool }
+priv struct Source { accessors: std.json.DocNode, views: std.json.DocNode, bin: [u8], loose: bool, laid: Vec<Laid> }
+
+/// How a material's pictures are moved, turned and scaled on the mesh (KHR_texture_transform): u is a u + b v + c, v is d u + e v + f.
+@derive(Copy, Eq)
+priv struct Laid { a: f32 = 1.0, b: f32 = 0.0, c: f32 = 0.0, d: f32 = 0.0, e: f32 = 1.0, f: f32 = 0.0 }
 
 /// Where the two chunks are.
 priv struct Chunks { json_at: u64, json_end: u64, bin_at: u64, bin_end: u64 }

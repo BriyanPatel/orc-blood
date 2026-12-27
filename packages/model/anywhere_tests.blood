@@ -83,3 +83,28 @@ test "small whole numbers are read as they stand, a clip without a name gets one
     assert m.meshes[0].verts[1] == 1.0 && m.clips[0].name == "clip 1" && m.clips[1].name == "clip 2" && m.clips[0].tracks.len() == 1
     match try load(more, LoadOptions {}) { .Ok(_) => { assert false }, .Err(e) => { assert e.message().contains("quantization") } }
 }
+
+test "pictures that are moved on the mesh lie right, and older materials keep their colour" {
+    let mats = r#","textures":[{"source":0}],"images":[],"materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0.5,0,0,1]}},{"extensions":{"KHR_materials_pbrSpecularGlossiness":{"diffuseFactor":[0.2,0.4,0.6,1],"glossinessFactor":0.25}}}]"#
+    let m = load(glb(TWO, WORN, mats.replace(r#""textures":[{"source":0}],"images":[],"#, "")), OPEN)?
+    let old = m.materials[1]
+    assert old.base_color == [0.2, 0.4, 0.6, 1.0] && old.metallic == 0.0 && old.roughness == 0.75 && m.materials[0].metallic == 1.0
+    // a quarter round, twice as large and moved: what the extension's own formula gives
+    let l = Laid { a: 0.0, b: 2.0, c: 0.5, d: -3.0, e: 0.0, f: 0.25 }
+    let uv: Vec<f32> = [1.0, 0.0, 0.0, 1.0]
+    lay(l, mut uv)
+    assert uv == [0.5, -2.75, 2.5, 0.25]
+    let doc = std.json.Doc.parse(r#"{"offset":[0.5,0.25],"scale":[3,2],"rotation":1.5707963}"#) catch { _ => { assert false; return } }
+    let r = read_lay(doc.root())?
+    assert (r.b - l.b).abs() < 0.0001 && (r.d - l.d).abs() < 0.0001 && r.a.abs() < 0.0001 && r.c == 0.5 && r.f == 0.25
+}
+
+test "of several scenes only the one that is shown is drawn, and points before a body are no matter" {
+    let two = r#"{"name":"stem","children":[1]},{"name":"leaf","translation":[0,1,0]},{"name":"skin","mesh":0,"skin":0},{"name":"copy","children":[4]},{"name":"other","mesh":0,"skin":0}"#
+    for (scenes, first, second) in [(r#","scenes":[{"nodes":[0,2]},{"nodes":[3]}]"#, true, false), (r#","scenes":[{"nodes":[3]},{"nodes":[0,2]}]"#, false, true)] {
+        let m = load(glb(two, WORN, scenes), OPEN)?
+        assert m.is_whole() && m.nodes[m.find_node("skin") ?? 0].mesh.is_some() == first && m.nodes[m.find_node("other") ?? 0].mesh.is_some() == second
+    }
+    let flat = r#"{"name":"stem","children":[1]},{"name":"leaf","matrix":[-1,0,0,0,1,0,0,0,0,0,1,0,0,0,0,1]},{"mesh":0,"skin":0}"#
+    match try load(glb(flat, WORN, ""), OPEN) { .Ok(_) => { assert false }, .Err(e) => { assert e.message().contains("squeezed") } }
+}
