@@ -6,9 +6,9 @@ import { CLI, launch } from './browser.mjs';
 import { filesIn } from './project.mjs';
 import { stopped } from './say.mjs';
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.txt': 'text/plain' };
+export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.txt': 'text/plain' };
 // Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
-const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:";
+export const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:";
 
 /** `files`: what is asked for below assets/ and doesn't lie in the game: { name: bytes }. */
 function serve(game, wasm, files = {}) {

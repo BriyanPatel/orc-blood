@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLI } from './browser.mjs';
+import { me, quoted } from './open.mjs';
 import { filesIn, sum } from './project.mjs';
 import { options, stopped } from './say.mjs';
 import { BLOOD } from './tools.mjs';
@@ -98,7 +99,7 @@ export async function create(argv) {
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
   return {
     verdict: 'pass', folder: plain[0], starter: named.from, engine: names, commit,
-    lines: [`Made ${plain[0]} from the starter ${named.from}, with the engine's ${names.join(', ') || 'nothing'}.`, 'Next:', `  cd ${/^[\w./-]+$/.test(plain[0]) ? plain[0] : `'${plain[0]}'`}`, '  orc check        # is all well?', '  orc see          # what does it look like?', 'Then read AGENTS.md there.'],
+    lines: [`Made ${plain[0]} from the starter ${named.from}, with the engine's ${names.join(', ') || 'nothing'}.`, 'Next:', `  cd ${quoted(plain[0])}`, '  orc check        # is all well?', '  orc see          # what does it look like?', 'Then read AGENTS.md there.', 'To play it, a person runs this and stops it with Ctrl+C:', `  ${me()} open ${quoted(to)}`], play: `${me()} open ${quoted(to)}`,
     unchecked: ['whether it builds on this computer: orc check does that'],
   };
 }

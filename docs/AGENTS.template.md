@@ -15,6 +15,7 @@ orc see [play] [--strip 12] [--json]     # shot, strip, or --film -> .orc/see/
 orc see --from 0,20,30 --to 0,0,0        # free camera shot (never changes game numbers)
 orc play win [--watch score,ship.x]      # run plays/win.play, check expects, watch numbers
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
+orc open [--no-browser]                  # for a person: play it in one's own browser, Ctrl+C ends it
 orc blood guide list                     # list Blood's built-in guide topics (std, language, traps, ...)
 orc blood map --sig 'kit.*'              # list signatures in a package or module
 orc blood show NAME                      # inspect a symbol's docs, signature, or callers
@@ -22,6 +23,7 @@ orc blood show NAME                      # inspect a symbol's docs, signature, o
 
 - Every `orc` command prints short text by default or `--json`. Exit codes: `0` pass, `1` fail, `2` not counted (bad flags, missing tool, or play with no `expect`).
 - `orc check` always ends by listing what it did **not** check. Never report "done" without looking at a picture (`orc see`) and running a play (`orc play`).
+- End your answer to a person with how to play, as its last line: `orc open` and this folder's full path, with `orc` called the way you call it yourself. Never put that path into a file of the game.
 - Keep passing plays in `plays/*.play`: `orc check` re-runs kept plays so earlier behavior cannot regress silently.
 
 ## Folder layout

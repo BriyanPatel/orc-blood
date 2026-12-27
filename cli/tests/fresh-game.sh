@@ -19,4 +19,9 @@ for s in "$cli"/../starters/*/; do
   orc see "$(ls plays/*.play | head -1)" --strip 6
   for m in $(ls assets/*.glb 2>/dev/null | head -2); do orc model "$m"; done
   orc publish
+  # as a person plays it: the address answers, and Ctrl+C ends it with 0
+  node "$cli/orc.mjs" open --json >"$work/open.json" 2>/dev/null & at=$!
+  for _ in $(seq 100); do grep -q '"url"' "$work/open.json" && break; sleep 0.2; done
+  node -e 'fetch(JSON.parse(require("fs").readFileSync(process.argv[1])).url).then((r) => { console.log("orc open answers", r.status); process.exit(r.status === 200 ? 0 : 1); })' "$work/open.json"
+  kill -INT $at; wait $at
 done

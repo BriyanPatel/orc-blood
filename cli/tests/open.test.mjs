@@ -1,0 +1,140 @@
+// orc open: the address, who gets a window and who doesn't, what is served and what not, building again, and the end.
+// No test opens a window: the program that would do it is a stand-in, and PATH holds nothing else.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { launch } from '../lib/browser.mjs';
+import { me, opener, quoted } from '../lib/open.mjs';
+import { game } from './kit.mjs';
+
+const ORC = path.join(import.meta.dirname, '../orc.mjs'), running = new Set();
+after(() => { for (const c of running) c.kill('SIGKILL'); });
+/** `orc open` at work: { url, said(), end(signal) }. */
+async function start(g, ...args) {
+  const fake = g.file('fake');
+  fs.mkdirSync(fake, { recursive: true });
+  for (const name of ['xdg-open', 'open']) fs.writeFileSync(path.join(fake, name), `#!/bin/sh\necho "$1" >> '${g.file('opened')}'\n`, { mode: 0o755 });
+  const c = spawn(process.execPath, [ORC, 'open', ...args, '--json'], { cwd: g.at, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: fake, DISPLAY: ':none', ORC_NO_BROWSER: '', CI: '', SSH_CONNECTION: '', SSH_TTY: '' } });
+  running.add(c);
+  let out = '', err = '';
+  c.stderr.on('data', (d) => { err += d; });
+  const over = new Promise((done) => { c.on('close', (code, signal) => { running.delete(c); done([code, signal]); }); });
+  const first = await new Promise((done, fail) => { c.stdout.on('data', (d) => { out += d; try { done(JSON.parse(out)); } catch { /* not all of it yet */ } }); over.then((r) => fail(Error(`it ended: ${r} ${out} ${err}`))); });
+  return { first, url: first.url, said: () => err, end: (signal = 'SIGINT') => { c.kill(signal); return over; } };
+}
+const ask = (url, more = {}) => new Promise((done, fail) => { const r = http.request(url, more, (a) => { let t = ''; a.on('data', (d) => { t += d; }); a.on('end', () => done({ code: a.statusCode, text: t, type: a.headers['content-type'] })); }); r.on('error', fail); r.end(); });
+const until = async (what, long = 20000) => { for (const from = Date.now(); Date.now() - from < long;) { if (await what()) return true; await new Promise((r) => { setTimeout(r, 100); }); } return false; };
+
+test('a window only for a person who sits there', () => {
+  const at = { asked: false, tty: true, env: { DISPLAY: ':0' }, platform: 'linux' };
+  assert.deepEqual(opener(at), { program: 'xdg-open' });
+  assert.deepEqual(opener({ ...at, env: {}, platform: 'darwin' }), { program: 'open' });
+  for (const less of [{ asked: true }, { tty: false }, { env: {} }, { env: { DISPLAY: ':0', CI: '1' } }, { env: { DISPLAY: ':0', SSH_CONNECTION: 'x' } }, { env: { DISPLAY: ':0', ORC_NO_BROWSER: '1' } }, { platform: 'darwin', tty: false }, { platform: 'darwin', env: { ORC_NO_BROWSER: '1' } }]) assert.ok(opener({ ...at, ...less }).why, JSON.stringify(less));
+});
+
+test('the line to copy works where orc is on the path and where it isn\'t', () => {
+  const g = game();
+  try {
+    assert.match(me({ PATH: '' }), /^node .*orc\.mjs'?$/);
+    fs.symlinkSync(ORC, g.file('orc'));
+    assert.equal(me({ PATH: g.at }), 'orc');
+    assert.equal(quoted('/a b/it\'s'), '\'/a b/it\'\\\'\'s\'');
+    assert.equal(spawnSync('sh', ['-c', `printf %s ${quoted('/a b/it\'s')}`], { encoding: 'utf8' }).stdout, '/a b/it\'s');
+  } finally { g.end(); }
+});
+
+test('it serves this game to this computer and nothing else, opens nothing by itself, and ends cleanly', async () => {
+  const g = game();
+  try {
+    const o = await start(g), second = await start(g, g.at);
+    assert.match(o.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    assert.notEqual(o.url, second.url, 'two at once have an address each');
+    assert.equal(o.first.name, 'Test square');
+    assert.ok(o.first.keys.includes('right: ArrowRight or KeyD'));
+    assert.match(o.first.browser, /^not opened/);
+    assert.ok(!fs.existsSync(g.file('opened')), 'no window without a terminal');
+    assert.match((await ask(o.url)).text, /orc-reload\.js/);
+    assert.equal((await ask(`${o.url}game.wasm`)).type, 'application/wasm');
+    assert.equal((await ask(`${o.url}assets/colours.txt`)).text, 'red\n');
+    for (const p of ['workspace.blood', '..%2f..%2fetc%2fpasswd', 'assets/..%2fworkspace.blood', 'assets/../../workspace.blood', 'game/game.blood', '%E0%A4%A']) assert.ok((await ask(o.url + p)).code >= 400, p);
+    assert.equal((await ask(o.url, { headers: { host: 'example.com' } })).code, 403, 'a foreign name that leads here');
+    assert.equal((await ask(o.url, { method: 'POST' })).code, 405);
+    assert.equal((await g.orc('play', 'win')).code, 0, 'the other commands go on beside it');
+    assert.deepEqual(await o.end(), [0, null]);
+    assert.deepEqual(await second.end('SIGTERM'), [0, null]);
+    await assert.rejects(ask(o.url));
+    assert.deepEqual(fs.readdirSync(g.file('.orc/line')), []);
+  } finally { g.end(); }
+});
+
+test('at a terminal it hands the address to the system\'s browser, once', { skip: process.platform !== 'linux' || !fs.existsSync('/usr/bin/script') }, async () => {
+  const g = game();
+  try {
+    fs.mkdirSync(g.file('fake'));
+    fs.writeFileSync(g.file('fake/xdg-open'), `#!/bin/sh\necho "$1" >> '${g.file('opened')}'\n`, { mode: 0o755 });
+    const c = spawn('/usr/bin/script', ['-qec', `exec '${process.execPath}' '${ORC}' open`, '/dev/null'], { cwd: g.at, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, SHELL: '/bin/sh', PATH: g.file('fake'), DISPLAY: ':none', ORC_NO_BROWSER: '', CI: '', SSH_CONNECTION: '', SSH_TTY: '' } });
+    running.add(c);
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; });
+    assert.ok(await until(() => fs.existsSync(g.file('opened'))), out);
+    assert.match(fs.readFileSync(g.file('opened'), 'utf8'), /^http:\/\/127\.0\.0\.1:\d+\/\n$/);
+    assert.match(out, /Your browser opens it\./);
+    c.stdin.write('\x03');      // Ctrl+C, as a terminal sends it
+    await new Promise((done) => { c.on('close', done); });
+    running.delete(c);
+    assert.match(out, /stopped/);
+  } finally { g.end(); }
+});
+
+test('a change is built and the page begins anew; one that doesn\'t build is told, and the game stays', async () => {
+  const g = game(), browser = await launch(), o = await start(g);
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } }), change = (from, to, f = 'game/game.blood') => fs.writeFileSync(g.file(f), g.read(f).toString().replace(from, to));
+    await page.goto(o.url);
+    assert.ok(await until(async () => await page.title() === 'Test square'));
+    change('"Test square"', '"Another name"');
+    assert.ok(await until(async () => await page.title().catch(() => '') === 'Another name'), o.said());
+    change('namespace game', 'namespace game\npub fn bad() -> u32 { missing }');
+    assert.ok(await until(async () => (await page.locator('pre').allInnerTexts())[0]?.includes('missing')), o.said());
+    assert.match((await page.locator('pre').innerText()), /game\/game\.blood:2/);
+    assert.equal(await page.title(), 'Another name');
+    change('\npub fn bad() -> u32 { missing }', '');
+    assert.ok(await until(async () => await page.locator('pre').count().catch(() => 1) === 0), o.said());
+    const built = o.said().match(/building/g).length;
+    fs.writeFileSync(g.file('assets/colours.txt'), 'blue and green\n');
+    const began = o.said().length;
+    assert.ok(await until(() => o.said().slice(began - 1).includes('begins anew')), o.said());
+    assert.equal(o.said().match(/building/g).length, built, 'a picture or a sound needs no building');
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('without WebGPU the page says in plain words what to do', async () => {
+  const g = game(), browser = await launch(), o = await start(g);
+  try {
+    for (const [what, how] of [
+      [/no WebGPU.*current Chrome or Edge/, () => Object.defineProperty(Navigator.prototype, 'gpu', { value: undefined })],
+      [/no graphics card.*hardware acceleration/, () => { GPU.prototype.requestAdapter = async () => null; }],
+      [/only from a safe address.*https/, () => Object.defineProperty(globalThis, 'isSecureContext', { value: false })],
+    ]) {
+      const page = await browser.newPage();
+      await page.addInitScript(how);
+      await page.goto(o.url);
+      assert.ok(await until(() => page.locator('#stop').isVisible(), 5000), String(what));
+      assert.match((await page.locator('#stop').innerText()).replaceAll('\n', ' '), what);
+      await page.close();
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
+test('a game that doesn\'t build is not opened', async () => {
+  const g = game(({ write }) => write('game/bad.blood', 'namespace game\npub fn bad() -> u32 { missing }\n'));
+  try {
+    const { code, json } = await g.orc('open', '--json');
+    assert.equal(code, 1);
+    assert.match(json.problems[0].where, /bad\.blood:2/);
+    assert.equal((await g.orc('open', '--port', '80', '--json')).code, 2);
+  } finally { g.end(); }
+});

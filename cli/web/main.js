@@ -23,8 +23,11 @@ function stop(title, text) {
 }
 
 async function open() {
-  const adapter = await navigator.gpu?.requestAdapter(tool ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
-  if (!adapter) throw Object.assign(new Error('This game draws with WebGPU, and this browser offers none. Use a current Chrome, Edge or Safari, and check that hardware acceleration is on in its settings.'), { kind: 'card' });
+  const no = (text) => Object.assign(new Error(text), { kind: 'card' });
+  if (!isSecureContext) throw no('Browsers draw such games only from a safe address: one that begins with https, or 127.0.0.1 on your own computer. Open the game under such an address.');
+  if (!navigator.gpu) throw no('This browser can’t draw the game: it has no WebGPU. Open the same address in a current Chrome or Edge, or on a Mac in Safari 26 or newer.');
+  const adapter = await navigator.gpu.requestAdapter(tool ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
+  if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
   const device = await adapter.requestDevice();
   const answer = await fetch('game.wasm');
   if (!answer.ok) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
