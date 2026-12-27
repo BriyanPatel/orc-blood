@@ -14,21 +14,34 @@ export function readGlb(bytes) {
   let json = null, bin = Buffer.alloc(0);
   for (let at = 12; at + 8 <= b.length;) {
     const long = b.readUInt32LE(at), kind = b.readUInt32LE(at + 4), body = b.subarray(at + 8, at + 8 + long);
+    if (at + 8 + long > b.length) throw broken('it is cut off inside');
     if (kind === 0x4e4f534a) try { json = JSON.parse(body.toString('utf8')); } catch (e) { throw broken(`its description can't be read: ${e.message}`); }
     else if (kind === 0x004e4942) bin = body;
     at += 8 + long;
   }
-  if (!json) throw broken('it has no description in it');
+  const plain = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  if (!plain(json)) throw broken('it has no description in it');
+  // From here on every list is a list of objects, so that nobody has to ask again.
+  for (const k of ['accessors', 'animations', 'buffers', 'bufferViews', 'cameras', 'images', 'materials', 'meshes', 'nodes', 'scenes', 'skins', 'textures']) if (json[k] !== undefined && !(Array.isArray(json[k]) && json[k].every(plain))) throw broken(`its ${k} are no list of things`);
+  for (const k of ['extensionsUsed', 'extensionsRequired']) if (json[k] !== undefined && !Array.isArray(json[k])) throw broken(`its ${k} are no list`);
+  const indices = (x) => x === undefined || (Array.isArray(x) && x.every((i) => Number.isInteger(i) && i >= 0));
+  for (const m of json.meshes ?? []) if (!Array.isArray(m.primitives) || !m.primitives.every((p) => plain(p) && plain(p.attributes) && p.attributes.POSITION !== undefined)) throw broken(`the mesh ${m.name ?? ''} has no places in it`);
+  for (const n of [...(json.nodes ?? []), ...(json.scenes ?? [])]) if (!indices(n.children) || !indices(n.nodes)) throw broken('the order of its parts is broken');
+  for (const n of json.nodes ?? []) for (const [k, long] of [['matrix', 16], ['translation', 3], ['rotation', 4], ['scale', 3]]) if (n[k] !== undefined && !(Array.isArray(n[k]) && n[k].length === long && n[k].every((x) => typeof x === 'number'))) throw broken(`the ${k} of the part ${n.name ?? ''} is broken`);
+  for (const s of json.skins ?? []) if (!indices(s.joints) || !s.joints) throw broken('its bones are broken');
   return { json, bin };
 }
 
 function numbers({ json, bin }, index, what) {
   const a = json.accessors?.[index], v = json.bufferViews?.[a?.bufferView], kind = KINDS[a?.componentType], wide = WIDTH[a?.type];
-  if (!a || !kind || !wide) throw broken(`${what} points at data that isn't there`);
+  if (!a || !kind || !wide) throw broken(`${what} point at data that isn't there`);
   const [Type, full] = kind, size = Type.BYTES_PER_ELEMENT, stride = v?.byteStride || size * wide, from = (v?.byteOffset ?? 0) + (a.byteOffset ?? 0);
+  if (![a.count, from, stride].every((x) => Number.isInteger(x) && x >= 0) || stride < size * wide) throw broken(`${what} have impossible sizes`);
+  // Before any room is made: a small file may claim to be a big one.
+  if (v && (v.buffer || (a.count && from + stride * (a.count - 1) + size * wide > bin.length))) throw broken(`${what} read past the end of the file`);
+  if (!v && a.count > 5e6) throw broken(`${what} are ${a.count} times nothing`);
   const out = new Float64Array(a.count * wide);
   if (!v) return { out, wide, count: a.count };      // all zero, or only changes to it
-  if (v.buffer || from + stride * (a.count - 1) + size * wide > bin.length) throw broken(`${what} reads past the end of the file`);
   const view = new DataView(bin.buffer, bin.byteOffset, bin.length), get = { Int8Array: 'getInt8', Uint8Array: 'getUint8', Int16Array: 'getInt16', Uint16Array: 'getUint16', Uint32Array: 'getUint32', Float32Array: 'getFloat32' }[Type.name];
   for (let i = 0; i < a.count; i++) for (let k = 0; k < wide; k++) { const x = view[get](from + i * stride + k * size, true); out[i * wide + k] = a.normalized ? Math.max(-1, x / full) : x; }
   return { out, wide, count: a.count };
@@ -46,7 +59,9 @@ const grow = (b, p) => { for (let k = 0; k < 3; k++) { b.lo[k] = Math.min(b.lo[k
 
 /** All triangles where they stand, in metres: { points, normals, triangles: [a, b, c]…, parts, box }. */
 export function flatten(glb) {
-  const { json } = glb, points = [], normals = [], triangles = [], parts = [], all = box(), scene = json.scenes?.[json.scene ?? 0]?.nodes ?? json.nodes?.map((_, i) => i) ?? [];
+  const { json } = glb, points = [], normals = [], triangles = [], parts = [], all = box(), below = new Set((json.nodes ?? []).flatMap((n) => n.children ?? []));
+  // Without scenes, whatever is nobody's child is a beginning.
+  const scene = json.scenes?.[json.scene ?? 0]?.nodes ?? (json.scenes ? [] : (json.nodes ?? []).map((_, i) => i).filter((i) => !below.has(i)));
   let bad = 0, noNormals = 0, oddNormals = 0;
   const seen = new Set();
   const walk = (i, above) => {
@@ -78,7 +93,7 @@ export function flatten(glb) {
         const order = p.indices === undefined ? Float64Array.from({ length: at.count }, (_, k) => k) : numbers(glb, p.indices, `the triangles of ${part.name}`).out;
         for (let k = 0; k + 2 < order.length; k += 3) {
           const t = [base + order[k], base + order[k + (turns ? 2 : 1)], base + order[k + (turns ? 1 : 2)]];
-          if (t.some((v) => v >= points.length)) throw broken(`a triangle of ${part.name} names a corner that isn't there`);
+          if (t.some((v) => !Number.isInteger(v) || v < base || v >= points.length)) throw broken(`a triangle of ${part.name} names a corner that isn't there`);
           triangles.push(t);
           part.triangles += 1;
         }
@@ -127,7 +142,10 @@ export function pictureSize(b) {
   if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return [b.readUInt32BE(16), b.readUInt32BE(20)];
   if (b.length > 4 && b.readUInt16BE(0) === 0xffd8) for (let at = 2; at + 9 < b.length;) {
     if (b[at] !== 0xff) return null;
+    while (b[at + 1] === 0xff) at += 1;      // it may be filled up
     const kind = b[at + 1];
+    if (kind === 1 || (kind >= 0xd0 && kind <= 0xd8)) { at += 2; continue; }      // marks without a length
+    if (at + 9 > b.length) return null;
     if (kind >= 0xc0 && kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(kind)) return [b.readUInt16BE(at + 7), b.readUInt16BE(at + 5)];
     at += 2 + b.readUInt16BE(at + 2);
   }
@@ -142,10 +160,11 @@ export function measure(glb) {
   const { json, bin } = glb, problems = [], hints = [], bad = (where, what, fix) => problems.push({ where, what, fix }), hint = (where, what, fix) => hints.push({ where, what, fix });
   // What packages/model reads stands in its load.blood.
   if (json.buffers?.some((b) => b.uri) || json.images?.some((i) => i.uri)) bad('file', 'parts of it lie in other files', 'Export one .glb with everything inside.');
-  const odd = (json.extensionsUsed ?? []).filter((e) => e !== 'KHR_materials_specular');
+  const odd = [...new Set([...(json.extensionsUsed ?? []), ...(json.extensionsRequired ?? [])])].filter((e) => e !== 'KHR_materials_specular');
   if (odd.length) bad('file', `it uses ${odd.join(', ')}, which the engine doesn't read`, 'Export it without: no compression, and plain materials with colour, roughness, metal and light of their own.');
   if (json.nodes?.some((n) => n.matrix)) bad('file', 'its parts are placed with matrices, which the engine doesn\'t read', 'Export places, turns and sizes one by one, or leave a matrix out that changes nothing.');
-  if (json.cameras?.length) hint('file', 'there is a camera in it', 'Leave cameras and lights out of the export. The game has its own.');
+  if (json.cameras?.length) bad('file', 'there is a camera in it, and the engine refuses that', 'Leave cameras and lights out of the export. The game has its own.');
+  for (const [k, what] of [['scenes', 'scenes'], ['buffers', 'blocks of data']]) if (json[k]?.length > 1) bad('file', `there are ${json[k].length} ${what} in it, and the engine reads one`, 'Export only the one thing.');
 
   const f = flatten(glb), { triangles, points, normals, parts } = f;
   if (!triangles.length) { bad('file', 'there is no triangle in it', 'Export the mesh itself, and as triangles.'); return { facts: { triangles: 0 }, problems, hints, flat: f }; }

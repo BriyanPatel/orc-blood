@@ -25,6 +25,13 @@ test('places, sizes and mirrored parts are followed', () => {
   assert.deepEqual(problems, [], 'a mirrored part is not inside out');
 });
 
+test('without scenes, a part below another one is found once', () => {
+  const { facts, problems } = look([good, good], (j) => { delete j.scenes; delete j.scene; j.nodes[0].children = [1]; j.nodes[1].translation = [5, 0, 0]; });
+  assert.equal(facts.triangles, 24);
+  assert.equal(facts.size.x, 7);
+  assert.deepEqual(problems, []);
+});
+
 test('each fault is found, with what to do', () => {
   const inside = { ...good, triangles: good.triangles.map(([a, b, c]) => [a, c, b]) }, outward = look([good]).flat.normals, one = { ...good, triangles: good.triangles.map((t, i) => (i ? t : [t[0], t[2], t[1]])), normals: outward };
   for (const [name, r, where, what] of [
@@ -39,6 +46,9 @@ test('each fault is found, with what to do', () => {
     ['compressed', look([good], (j) => { j.extensionsUsed = ['KHR_draco_mesh_compression']; }), /file/, /KHR_draco/],
     ['lines', look([good, block([0, 0, 0], [1, 1, 1])], (j) => { j.meshes[1].primitives[0].mode = 1; }), /triangles/, /lines or points/],
     ['no number', look([block([0, 0, 0], [1, NaN, 1])]), /triangles/, /no real place/],
+    ['needs what is not read', look([good], (j) => { j.extensionsRequired = ['EXT_meshopt_compression']; }), /file/, /EXT_meshopt/],
+    ['a camera', look([good], (j) => { j.cameras = [{}]; }), /file/, /camera/],
+    ['two scenes', look([good], (j) => { j.scenes.push({ nodes: [] }); }), /file/, /2 scenes/],
     ['nothing', look([good], (j) => { j.scenes[0].nodes = []; }), /file/, /no triangle/],
   ]) { const p = has(r.problems, where, what); assert.ok(p, `${name}: ${JSON.stringify(r.problems)}`); assert.ok(p.fix.length > 20, name); }
 });
@@ -58,7 +68,10 @@ test('what may be meant so is a hint and no fault', () => {
 
 test('broken files say so and nothing breaks', () => {
   const b = glb([good]);
-  for (const [bytes, what] of [[Buffer.from('hello'), /no \.glb/], [b.subarray(0, 300), /cut off/], [glb([good], (j) => { j.accessors[0].count = 1e6; }), /past the end/], [glb([good], (j) => { j.nodes[0].children = [0]; }), /in a ring/], [glb([good], (j) => { j.nodes[0].mesh = 7; }), /isn't there/]]) assert.throws(() => measure(readGlb(bytes)), (e) => e.name === 'Stopped' && what.test(e.message), String(what));
+  for (const [bytes, what] of [[Buffer.from('hello'), /no \.glb/], [b.subarray(0, 300), /cut off/], [glb([good], (j) => { j.accessors[0].count = 1e6; }), /past the end/], [glb([good], (j) => { j.nodes[0].children = [0]; }), /in a ring/], [glb([good], (j) => { j.nodes[0].mesh = 7; }), /isn't there/],
+    [glb([good], (j) => { j.buffers = 'bad'; }), /buffers are no list/], [glb([good], (j) => { j.accessors[0].count = -1; }), /impossible sizes/], [glb([good], (j) => { j.accessors[0].count = 1e8; delete j.accessors[0].bufferView; }), /times nothing/], [glb([good], (j) => { j.bufferViews[0].byteOffset = -100; }), /impossible sizes/],
+    [glb([good], (j) => { Object.assign(j.accessors[2], { componentType: 5122, bufferView: 0 }); }), /names a corner that isn't there/], [glb([good], (j) => { delete j.meshes[0].primitives; }), /no places/], [glb([good], (j) => { delete j.meshes[0].primitives[0].attributes; }), /no places/], [glb([good], (j) => { j.skins = [{}]; }), /bones are broken/],
+    [glb([good], (j) => { j.nodes[0].translation = ['a', 0, 0]; }), /translation of the part/], [glb([good], (j) => { j.nodes = [null]; }), /nodes are no list/], [glb([good], (j) => { j.scenes[0].nodes = 'x'; }), /order of its parts/]]) assert.throws(() => measure(readGlb(bytes)), (e) => e.name === 'Stopped' && what.test(e.message), String(what));
 });
 
 test('the outline and the pictures\' sizes', () => {
@@ -66,6 +79,7 @@ test('the outline and the pictures\' sizes', () => {
   assert.deepEqual([at(50, 50), at(50, 5), at(5, 50)], [1, 0, 0]);
   assert.deepEqual(pictureSize(small), [3, 2]);
   assert.deepEqual(pictureSize(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 20, 0, 30, 3, 0, 0])), [30, 20]);
+  assert.deepEqual(pictureSize(Buffer.from([0xff, 0xd8, 0xff, 0x01, 0xff, 0xff, 0xff, 0xc0, 0, 11, 8, 0, 20, 0, 30, 3, 0, 0])), [30, 20], 'filled up');
 });
 
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-model-')), models = path.join(import.meta.dirname, '../../starters/space/assets');
@@ -95,4 +109,26 @@ test('a model the engine can\'t read is a fault, in the engine\'s own words', ()
   assert.equal(r.code, 1);
   assert.ok(has(r.json.problems, /^file$/, /matrices/));
   assert.ok(has(r.json.problems, /^the engine$/, /./), JSON.stringify(r.json.problems));
+});
+
+test('a sheet with one side: from behind nothing is to be seen, and that is said', () => {
+  fs.writeFileSync(path.join(at, 'one.glb'), glb([{ ...block([-1, 0, 0], [1, 1, 0]), triangles: [[0, 2, 1], [0, 3, 2]] }]));
+  const { json } = orc('one.glb');
+  assert.ok(has(json.hints, /^the views$/, /nothing of it is to be seen from .*"back"/), JSON.stringify(json.hints));
+  assert.ok(!json.hints.some((h) => /"front"/.test(h.what)));
+});
+
+test('a broken engine is not the model\'s fault and no pass either', () => {
+  const root = path.join(import.meta.dirname, '../..'), engine = path.join(at, 'engine');
+  for (const f of ['packages', 'kit', 'docs', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'package.lock', 'cli/CONTRACT.md']) fs.cpSync(path.join(root, f), path.join(engine, f), { recursive: true });
+  fs.appendFileSync(path.join(engine, 'kit/plain/plain.blood'), '\npub fn broken( {\n');
+  fs.writeFileSync(path.join(at, 'good.glb'), glb([good]));
+  fs.writeFileSync(path.join(at, 'inside.glb'), glb([{ ...good, triangles: good.triangles.map(([a, b, c]) => [a, c, b]) }]));
+  const run = (file) => { const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'model', file, '--json'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_REPO: engine } }); return { code: r.status, json: JSON.parse(r.stdout) }; };
+  const a = run('good.glb');
+  assert.deepEqual([a.code, a.json.verdict], [2, 'void'], JSON.stringify(a.json.problems));
+  assert.ok(has(a.json.problems, /^the engine$/, /doesn't build/));
+  assert.equal(run('inside.glb').code, 1, 'a fault that was counted stays one');
+  fs.rmSync(path.join(engine, 'kit/example'), { recursive: true });
+  assert.deepEqual([run('good.glb').code, has(run('good.glb').json.problems, /^the engine$/, /not complete/) !== undefined], [2, true]);
 });

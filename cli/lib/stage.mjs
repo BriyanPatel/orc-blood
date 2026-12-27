@@ -132,6 +132,15 @@ export class Stage {
       return { colours: count.size, most: `#${[p & 255, (p >> 8) & 255, (p >> 16) & 255].map((x) => x.toString(16).padStart(2, '0')).join('')}`, share: Math.round(n / (width * height) * 1000) / 1000 };
     }, png.toString('base64'));
   }
+  /** The share of places at which two pictures of one size differ. */
+  async differ(a, b) {
+    return (await this.desk()).evaluate(async (both) => {
+      const [x, y] = await Promise.all(both.map(async (b64) => { const i = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))])), c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return c.getImageData(0, 0, i.width, i.height).data; }));
+      let n = 0;
+      for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 12) n += 1;
+      return n / (x.length / 4);
+    }, [a.toString('base64'), b.toString('base64')]);
+  }
   /** Several pictures on one sheet, each with its step on it. */
   async sheet(pictures, { width, height, columns }) {
     const b64 = await (await this.desk()).evaluate(async ({ all, width, height, columns }) => {

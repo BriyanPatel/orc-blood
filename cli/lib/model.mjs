@@ -10,9 +10,11 @@ import { assemble } from './new.mjs';
 import { png } from './png.mjs';
 import { build, findGame, short } from './project.mjs';
 import { options, stopped } from './say.mjs';
-import { emptiness } from './see.mjs';
 import { Stage } from './stage.mjs';
-import { HOME } from './tools.mjs';
+import { HOME, PARTS, wrong } from './tools.mjs';
+
+/** The engine itself is broken: that says nothing about the model, for better or worse. */
+const fault = (what) => Object.assign(stopped(what, 'This is a fault of the engine and not of the model. Bring its repository up to date.', 'the engine'), { engine: true });
 
 export const help = `orc model FILE.glb [--out SHEET.png] [--json]
   Measures a model and says what is wrong with it and what to do: size in metres, which way up and forward, triangles and
@@ -36,13 +38,15 @@ async function viewer() {
   const web = path.join(process.env.ORC_REPO ? path.resolve(process.env.ORC_REPO) : path.join(CLI, '..'), 'kit/example/game/web.blood');
   fs.rmSync(stage, { recursive: true, force: true });
   fs.mkdirSync(stage, { recursive: true });
-  assemble(path.join(CLI, 'viewer'), stage, 'viewer');
-  fs.copyFileSync(web, path.join(stage, 'game/web.blood'));      // the same in every game
+  try {
+    assemble(path.join(CLI, 'viewer'), stage, 'viewer');
+    fs.copyFileSync(web, path.join(stage, 'game/web.blood'));      // the same in every game
+  } catch (e) { throw fault(`the engine is not complete: ${e.message}`); }
   // The files go over the old ones, so that Blood builds only what is new.
   for (const f of ['engine', 'game']) fs.rmSync(path.join(game, f), { recursive: true, force: true });
   fs.cpSync(stage, game, { recursive: true });
   const made = await build(game);
-  if (!made.module) throw stopped(`the engine's viewer doesn't build: ${made.problems[0].where ?? ''} ${made.problems[0].what}`, 'This is a fault of the engine and not of the model. Bring its repository up to date.');
+  if (!made.module) throw fault(`its viewer doesn't build: ${made.problems[0].where ?? ''} ${made.problems[0].what}`);
   return { game, bytes: made.bytes };
 }
 
@@ -65,24 +69,28 @@ async function views(bytes, flat, half) {
   return inLine(path.join(HOME, 'viewer'), 'orc model', async () => {
     const { game, bytes: wasm } = await viewer(), stage = await Stage.open(game, wasm, { width: WIDTH, height: HEIGHT, files: { 'model.glb': bytes } });
     try {
-      const middle = lo.map((x, k) => (x + hi[k]) / 2), radius = Math.hypot(...lo.map((x, k) => hi[k] - x)) / 2, far = half / Math.tan(LENS / 2 * Math.PI / 180) + radius * 0.5, taken = [], problems = [];
-      if (stage.stands) await stage.do('go', 1);
-      for (const [label, way] of VIEWS) {
-        if (!stage.stands) break;
+      const middle = lo.map((x, k) => (x + hi[k]) / 2), radius = Math.hypot(...lo.map((x, k) => hi[k] - x)) / 2, far = half / Math.tan(LENS / 2 * Math.PI / 180) + radius * 0.5, taken = [], unseen = [];
+      let refused = null;
+      const shoot = async (way) => {
         const long = Math.hypot(...way), eye = middle.map((x, k) => x + way[k] / long * far);
         // From straight above, up on the picture has to be some side: a hair's breadth off the vertical decides it.
         if (!way[0] && !way[2]) eye[2] += far * 0.0005 * way[1];
-        if (!await stage.do('look', eye, middle, LENS)) break;
-        const seen = await stage.do('draw');
-        if (!seen) break;
-        if (seen.problem) { stage.found.push({ kind: 'game', text: seen.problem, fix: 'That is what the engine says when it loads the file. Export it so that it fits.' }); break; }
-        const shot = await stage.bare(), empty = emptiness(seen, await stage.colours(shot));
-        if (empty) problems.push({ where: `the view "${label}"`, what: empty.what, fix: 'The engine draws nothing of it from there. Look at the order of its triangles and its size.' });
-        taken.push({ png: shot, label });
+        const seen = await stage.do('look', eye, middle, LENS) && await stage.do('draw');
+        if (seen?.problem) { refused = seen.problem; return null; }
+        return seen ? stage.bare() : null;
+      };
+      if (stage.stands) await stage.do('go', 1);
+      for (const [label, way] of VIEWS) { const shot = await shoot(way); if (!shot) break; taken.push({ png: shot, label }); }
+      // Once more without the model: what is the same then was never the model.
+      if (taken.length === VIEWS.length && await stage.do('start', { seed: '1', level: 1, orders: [{ kind: 'hold', held: ['hide'], look: [0, 0], wheel: 0, steps: 1 }] }) && await stage.do('go', 1)) {
+        for (const [i, [label, way]] of VIEWS.entries()) { const shot = await shoot(way); if (!shot) break; if (await stage.differ(taken[i].png, shot) < 0.0005) unseen.push(label); }
       }
-      const own = await stage.problems(), fault = own.find((p) => ['shader', 'card', 'stream', 'page'].includes(p.kind));
-      if (fault) throw stopped(`the engine's own picture is broken: ${fault.where ? `${fault.where}: ` : ''}${fault.what.split('\n')[0]}.`, 'This is a fault of the engine and not of the model. Bring its repository up to date.');
-      return { taken, problems: [...own.map(({ kind, ...p }) => ({ where: 'the engine', ...p })), ...problems] };
+      const own = await stage.problems(), broken = own[0];
+      // Whether the file is refused, the engine says in a sentence. Everything else that goes wrong here is its own fault.
+      if (broken) throw fault(`it can't draw the model: ${broken.where ? `${broken.where}: ` : ''}${broken.what.split('\n')[0]}`);
+      if (refused) return { taken: [], hints: [], problems: [{ where: 'the engine', what: refused, fix: 'That is what the engine says when it loads the file. Export it so that it fits.' }] };
+      const what = `nothing of it is to be seen from ${unseen.length === VIEWS.length ? 'any side' : unseen.map((v) => `"${v}"`).join(', ')}`, fix = 'The backs of faces aren\'t drawn. Look at the order of its triangles and its size, or give a sheet a second side.';
+      return { taken, problems: unseen.length === VIEWS.length ? [{ where: 'the views', what, fix }] : [], hints: unseen.length && unseen.length < VIEWS.length ? [{ where: 'the views', what, fix }] : [] };
     } finally { await stage.close(); }
   });
 }
@@ -98,19 +106,25 @@ export async function model(argv) {
     if (e.name !== 'Stopped') throw e;
     return { verdict: 'fail', file: plain[0], problems: [{ where: plain[0], what: e.message, fix: e.fix }], lines: [] };
   }
-  const { facts, flat } = found, problems = [...found.problems], hints = found.hints, unchecked = [], lines = [];
+  const { facts, flat } = found, problems = [...found.problems], hints = [...found.hints], unchecked = [], lines = [];
   let game = null;
   try { game = findGame(); } catch { /* it may lie anywhere */ }
   const out = named.out ? path.resolve(named.out) : path.join(game ?? HOME, game ? '.orc/see' : 'models', `model-${name}.png`), shown = game && !named.out ? short(game, out) : named.out ?? out;
-  let sheet = null;
+  let sheet = null, broken = null;
   if (facts.triangles && !flat.bad) {
-    const half = tall(flat), seen = await views(bytes, flat, half).catch((e) => { if (e.name !== 'Stopped') throw e; unchecked.push(`how the engine draws it, and whether it loads: ${e.message} ${e.fix}`); return { taken: [], problems: [] }; });
+    const half = tall(flat), missing = Object.keys(PARTS).map((p) => [PARTS[p].name, wrong(p)]).filter(([, w]) => w), none = { taken: [], problems: [], hints: [] };
+    if (missing.length) unchecked.push(`how the engine draws it, and whether it loads: ${missing.map((x) => x.join(' ')).join(', ')}. Run: orc doctor --install`);
+    const seen = missing.length ? none : await views(bytes, flat, half).catch((e) => { if (!e.engine) throw e; broken = e; return none; });
     problems.push(...seen.problems);
+    hints.push(...seen.hints);
     const all = [...seen.taken, ...OUTLINES.map((i) => ({ png: outline(flat, VIEWS[i][1], half), label: `outline: ${VIEWS[i][0]}` }))];
-    const paper = await Stage.paper().catch((e) => { if (e.name !== 'Stopped') throw e; unchecked.push(`what it looks like: ${e.message}. ${e.fix}`); return null; });
+    const paper = missing.length ? null : await Stage.paper();
     if (paper) try {
       fs.mkdirSync(path.dirname(out), { recursive: true });
-      fs.writeFileSync(out, await paper.sheet(all, { width: WIDTH, height: HEIGHT, columns: 4 }));
+      // Whole or not at all: two may look at the same model.
+      const next = `${out}.${process.pid}`;
+      fs.writeFileSync(next, await paper.sheet(all, { width: WIDTH, height: HEIGHT, columns: 4 }));
+      fs.renameSync(next, out);
       sheet = shown;
     } finally { await paper.close(); }
   }
@@ -122,5 +136,8 @@ export async function model(argv) {
     if (sheet) lines.push(`sheet: ${sheet}`);
     unchecked.push('whether the front looks to -z and whether it is what you wanted: look at the sheet');
   }
-  return { verdict: problems.length ? 'fail' : 'pass', file: plain[0], ...(sheet && { sheet }), ...facts, problems, hints, unchecked, lines };
+  // With a fault of its own the model fails; else a broken engine can't say anything about it.
+  const verdict = problems.length ? 'fail' : broken ? 'void' : 'pass';
+  if (broken) problems.push({ where: broken.where, what: broken.message, fix: broken.fix });
+  return { verdict, file: plain[0], ...(sheet && { sheet }), ...facts, problems, hints, unchecked, lines };
 }
