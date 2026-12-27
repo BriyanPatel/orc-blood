@@ -1,6 +1,8 @@
 # figure
 
-Figures with a skeleton, out of any `.glb`: posed, drawn, and with a shadow. `example/` shows all of it: three made-up creatures that walk, look at a light, and one that carries a lantern (`figure/example/build.sh`).
+Figures with a skeleton, out of any `.glb`: posed, drawn, and with a shadow.
+
+**A game doesn't need any of this.** It names its files in `figures`, keeps a `kit.Actor` and draws it with `p.actor`: see `kit/actor.blood`. This package is what works beneath, for whoever paints by themselves.
 
 ```blood
 let fox = figure.load(bytes) catch { t => { say("${t.what} ${t.fix}") ; return } }
@@ -47,10 +49,17 @@ crew.draw(mut c)
 
 **When the game keeps what its figures do.** `f.act(body, act)` poses a figure out of plain numbers: clips with their seconds and shares, clips over a joint, and where joints look. Nothing is kept from one picture to the next, so a tool that draws one step in ten shows the same as a fast screen. `body.lacks(act, file)` tells of a name that isn't in the file, `body.at_rest()` how tall it is, `f.around(body)` the box round it now, and `body.glows()` what shines in it.
 
-**What is in a file:** `body.card()` tells it as JSON: height and lowest point in the file's units, clips with their seconds, joints, shapes, the clip in which it stands still, and which way it seems to face, if its feet tell. `files/strider.glb` is a creature to try all of this with, made by `files/make.mjs`, which also makes files that are refused.
+**What is in a file:** `body.card()` tells it as JSON: height and lowest point in the file's units, clips with their seconds, joints, shapes, the clip in which it stands still, and which way it seems to face, if its feet tell.
 
 - **Every rig works.** The joints' own axes, which each program lays differently, never matter: all is measured against the resting model, whose front is +z, as glTF asks.
 - **Mirrored, squashed and tiny skeletons** are no matter either.
 - **Names that aren't there** do nothing, or give `false`; never a crash, and never another joint. `body.clips()` and `body.joints()` list what there is.
 - **The same on every computer:** the same steps give the same bits on Apple's chips, x86-64 and in WebAssembly. A test holds that.
 - **What it can't take, it says,** with what to do about it: no skeleton, a mesh that isn't bound to it, more than 256 joints, a damaged file. Cameras, lights, extra extensions, missing normals or names are no trouble. A vertex goes with at most four joints.
+
+## Checks
+```sh
+node tools/test-packages.mjs figure     # with the pinned compiler
+figure/example/build.sh                 # three made-up creatures that walk, look at a light, and one that carries a lantern
+node figure/files/make.mjs --check      # files/strider.glb is still what this makes; it also makes files that are refused
+```
