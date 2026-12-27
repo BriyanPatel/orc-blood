@@ -219,7 +219,12 @@ try {
     want('what the grant gives', use(), 0, '4 finds covered');
     want('the same folder without naming it', go({ page: g }, '--built', d), 1, 'line 2 of the list');
     const page1 = (more, says = 1, n = 'line 2 of the list') => { put('index.html', `${page}\n${more}`); return [use(), says, n]; };
-    for (const [n, more] of [['in small letters', 'zorgblatt quest'], ['a part of it', 'Zorgblatt'], ['inside a longer name', 'https://zorgblatt.example/secret'], ['with something before it', 'my-Zorgblatt Quest'], ['with an ending', 'Zorgblatt Quest.exe'], ['written with numbers', 'z&#111;rgblatt'], ['in a comment', '<!-- the zorgblatt repo -->']]) want(`the word ${n} is not in the grant`, ...page1(more));
+    for (const [n, more] of [['in small letters', 'zorgblatt quest'], ['a part of it', 'Zorgblatt'], ['inside a longer name', 'https://zorgblatt.example/secret'], ['with something before it', 'my-Zorgblatt Quest'], ['with an ending', 'Zorgblatt Quest.exe'], ['written with numbers', 'z&#111;rgblatt'], ['in a comment', '<!-- the zorgblatt repo -->'], ['with a question behind it', 'https://zorgblatt.example/?secret=1'], ['with a mark behind it', 'https://zorgblatt.example/#a'], ['with a port', 'https://zorgblatt.example/:8080']]) want(`the word ${n} is not in the grant`, ...page1(more));
+    // Seen as the granted text on the page, but not written so. The count leaves room for one more, so that only the writing is wrong.
+    for (const [n, more] of [['a number for a letter', 'Z&#111;rgblatt Quest'], ['a number for its first letter', '&#90;orgblatt Quest'], ['a name for its space', 'Zorgblatt&nbsp;Quest'], ['a letter behind it as a number', 'Zorgblatt Quest&#115;'], ['an ending as a number', 'Zorgblatt Quest&#46;exe'], ['a letter before it as a number', '&#120;Zorgblatt Quest']]) { put('index.html', page.replace('Zorgblatt Quest', more)); want(`${n} is not in the grant`, use(), 1, 'line 2 of the list'); }
+    want('other letters written as numbers beside it', ...page1('Tom &amp; Jo, &#169; &commat; all', 0, '4 finds covered'));
+    want('the name at the end of a question', ...page1('Do you know Zorgblatt Quest?', 0, '5 finds'));
+    want('another word written as a number beside it', ...page1('the s&#101;cret castle', 1, 'line 1 of the list'));
     want('another word', ...page1('the secret castle', 1, 'line 1 of the list'));
     want('a key beside it', ...page1(key, 1, 'an access key'));
     want('an address beside it', ...page1(at('jo', 'zorgblatt.example'), 1, 'a mail address'));
@@ -234,14 +239,20 @@ try {
     want('nor when the picture is in the texts', use({ texts: { ...g.texts, 'pics/zorgblatt.webp': { 'by zorgblatt': 1, zorgblatt: 1 } } }), 1, 'line 2 of the list'); put('pics/zorgblatt.webp', Buffer.from([1, 0, 2]));
     const copy = fs.mkdtempSync(path.join(base, 'c')); fs.cpSync(d, copy, { recursive: true });
     want('a copy of the folder', use({}, copy), 2, 'another folder'); want('a folder inside it', use({}, path.join(d, 'pics')), 2, 'another folder');
+    fs.symlinkSync(d, path.join(base, 'link')); want('a link to the folder', use({}, path.join(base, 'link')), 2, 'another folder'); want('a link to it with a / at the end', use({}, `${path.join(base, 'link')}/`), 2, 'another folder');
+    want('a grant for a link', use({ folder: path.join(base, 'link') }), 2, 'another folder'); want('a grant for a link with a / at the end', use({ folder: `${path.join(base, 'link')}/` }), 2, 'another folder');
+    want('a grant for a folder that isn\'t there', use({ folder: path.join(base, 'gone') }), 2, 'another folder'); want('the folder with a / at the end', use({}, `${d}/`), 0, '4 finds covered');
+    want('an empty grant list doesn\'t fall back to the file', go('', '--built', d, '--grant', 'page'), 2, 'no grants');
+    want('two names', go({ page: g, two: g }, '--built', d, '--grant', 'page', '--grant', 'two'), 2, 'not more'); want('two folders', go({ page: g }, '--built', d, '--built', copy, '--grant', 'page'), 2, 'not more');
     want('an unknown name', go({ page: g }, '--built', d, '--grant', 'pag'), 2, 'no grant of that name'); want('a name that every object has', go({ page: g }, '--built', d, '--grant', 'constructor'), 2, 'no grant of that name');
     want('no name', go({ page: g }, '--built', d, '--grant'), 2, 'no grant of that name');
     want('grants that can\'t be read', go('{ "zorgblatt', '--built', d, '--grant', 'page'), 2, 'no grants');
-    for (const [n, x] of [['no folder', { folder: undefined }], ['a folder without its beginning', { folder: 'out' }], ['a text by itself', { texts: { 'index.html': 'Zorgblatt Quest' } }], ['a list without numbers', { texts: { 'index.html': ['Zorgblatt Quest'] } }], ['an empty text', { texts: { 'index.html': { '': 1 } } }], ['no real number', { texts: { 'index.html': { 'Zorgblatt Quest': true } } }], ['a word too many', { all: true }]]) want(`a grant with ${n}`, use(x), 2, 'isn\'t written as');
+    for (const [n, x] of [['no folder', { folder: undefined }], ['a folder without its beginning', { folder: 'out' }], ['a text by itself', { texts: { 'index.html': 'Zorgblatt Quest' } }], ['a list without numbers', { texts: { 'index.html': ['Zorgblatt Quest'] } }], ['an empty text', { texts: { 'index.html': { '': 1 } } }], ['no real number', { texts: { 'index.html': { 'Zorgblatt Quest': true } } }], ['a letter written as a number', { texts: { 'index.html': { 'Z&#111;rgblatt Quest': 1 } } }], ['a word too many', { all: true }]]) want(`a grant with ${n}`, use(x), 2, 'isn\'t written as');
     // never for the repo, whatever is asked for
     const q = repo({ 'index.html': page, ...listed('x') }), repoGrant = JSON.stringify({ page: { ...g, folder: q.dir } }), ask = (...a) => spawnSync('node', [guard, ...a], { cwd: q.dir, env: { ...q.env, ORC_BLOOD_GRANTS: repoGrant }, encoding: 'utf8', input: '' });
     fs.writeFileSync(path.join(r.dir, 'm'), 'for Zorgblatt Quest'); fs.appendFileSync(path.join(q.dir, 'index.html'), '\n'); q.git('add', '-A');
-    for (const a of [[], ['--staged'], ['--push'], ['--message', path.join(r.dir, 'm')]]) { want(`the repo with a grant lying there, ${a[0] ?? 'all of it'}`, ask(...a), 1, 'line 2 of the list'); want(`the repo naming one, ${a[0] ?? 'all of it'}`, ask(...a, '--grant', 'page'), 2, 'only for a finished folder'); want(`the repo naming one beside --built, ${a[0] ?? 'all of it'}`, ask(...a, '--built', q.dir, '--grant', 'page'), a.length ? 2 : 1, a.length ? 'only for a finished folder' : 'FAIL'); }
+    for (const a of [[], ['--staged'], ['--push'], ['--message', path.join(r.dir, 'm')]]) { want(`the repo with a grant lying there, ${a[0] ?? 'all of it'}`, ask(...a), 1, 'line 2 of the list'); want(`the repo naming one, ${a[0] ?? 'all of it'}`, ask(...a, '--grant', 'page'), 2, 'only for a finished folder'); want(`the repo naming one beside --built, ${a[0] ?? 'all of it'}`, ask(...a, '--built', q.dir, '--grant', 'page'), 2, a.length ? 'only for a finished folder' : 'never for a repo'); }
+    fs.writeFileSync(path.join(r.dir, 'm'), 'all clean'); want('a clean message beside a grant', ask('--message', path.join(r.dir, 'm'), '--built', q.dir, '--grant', 'page'), 2, 'only for a finished folder');
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 console.log(bad ? `${bad} of ${many} wrong` : `all ${many} right`);

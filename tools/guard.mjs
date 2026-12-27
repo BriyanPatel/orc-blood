@@ -17,8 +17,9 @@
 // A grant is for a page of ours that has to say one of those words, and never for this repo. It stands in a private file of its own,
 // ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json, and nothing uses it that doesn't name it:
 //   { "NAME": { "folder": "/the/one/folder", "texts": { "index.html": { "Zorb Quest": 3, "https://zorb.example/": 1 } }, "names": ["pictures/zorb.webp"] } }
-// `texts`: in exactly this file exactly this text, whole, with the same capitals, and no more often than the number says. `names`: a file that may be called so; what is
-// in it is looked at as always. Another folder, file or way to write it stays refused, and so do keys, addresses and folders.
+// `texts`: in exactly this file exactly this text, letter for letter, whole, and no more often than the number says. `names`: a file
+// that may be called so; what is in it is looked at as always. Another folder, file or way to write it stays refused, and so do
+// keys, addresses and folders.
 // It can't see what is drawn in a picture, spoken in a sound, encrypted, or written in base64. A person or an agent looks.
 // Exit code: 0 clean, 1 something found, 2 it couldn't look.
 import { execFileSync } from 'node:child_process';
@@ -112,22 +113,30 @@ const asShown = (s) => s.replace(/&(?:#0*([1-9]\d{0,6});?|#x0*([1-9a-f][0-9a-f]{
 /** Where `s` stands in a text by itself and not as a part of a longer name or path: [from, to] each. */
 function alone(text, s) {
   const out = [];
-  for (let i = -1; (i = text.indexOf(s, i + 1)) >= 0;) if (!/[\p{L}\p{N}_./-]$/u.test(text.slice(Math.max(0, i - 2), i)) && !/^([\p{L}\p{N}_/-]|\.[\p{L}\p{N}])/u.test(text.slice(i + s.length, i + s.length + 3))) out.push([i, i + s.length]);
+  for (let i = -1; (i = text.indexOf(s, i + 1)) >= 0;) if (!/[\p{L}\p{N}_./-]$/u.test(text.slice(Math.max(0, i - 2), i)) && !/^([\p{L}\p{N}_/-]|[.?#:@=%+~]+[\p{L}\p{N}_/-])/u.test(text.slice(i + s.length, i + s.length + 8))) out.push([i, i + s.length]);
   return out;
 }
 let granted = 0;
 function look(where, given, isText = true, allowed = [], list = words, grant = {}) {
-  const shown = same(asShown(given));
-  lookOnce(where, given, isText, allowed, list, grant);
+  const text = same(given), free = Object.entries(grant).flatMap(([g, times]) => alone(text, g).slice(0, times)).sort((a, b) => a[0] - b[0]);
+  granted += lookOnce(where, text, isText, allowed, list, free);
   // All of it once more. What was told already is told once; leaving anything out here would leave a way through.
-  if (shown !== same(given)) lookOnce(where, shown, isText, allowed, list, grant);
+  // Granted is only what stands in the file letter for letter: those places are carried over, and what looks like them only now is a find.
+  let out = '', at = 0;
+  const still = [];
+  for (const [from, to] of free) if (from >= at) { out += asShown(text.slice(at, from)); still.push([out.length, out.length + to - from]); out += text.slice(from, to); at = to; }
+  out += asShown(text.slice(at));
+  const shown = same(out);
+  if (shown !== text) lookOnce(where, shown, isText, allowed, list, shown === out ? still.filter(([from, to]) => alone(out, out.slice(from, to)).some(([f]) => f === from)) : []);
 }
-function lookOnce(where, given, isText, allowed, list, grant) {
+/** `free`: the places where a private word may stand. Gives how many did. */
+function lookOnce(where, given, isText, allowed, list, free) {
   const text = same(given), place = (i) => (isText ? `${where}:${text.slice(0, i).split('\n').length}` : where);
   for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !(what === MAIL && allowed.includes(m[0]))) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
   // A find is fine only when all of it lies inside a granted text: what is longer than that is another word.
-  const free = Object.entries(grant).flatMap(([g, times]) => alone(text, same(g)).slice(0, times));
-  for (const [n, re] of list) for (const m of text.matchAll(re)) { if (free.some(([from, to]) => m.index >= from && m.index + m[0].length <= to)) { granted += 1; continue; } say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
+  let fine = 0;
+  for (const [n, re] of list) for (const m of text.matchAll(re)) { if (free.some(([from, to]) => m.index >= from && m.index + m[0].length <= to)) { fine += 1; continue; } say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
+  return fine;
 }
 // Readable pieces only: between them random bytes would look like short words.
 const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join('\n');
@@ -219,21 +228,27 @@ const mailOf = (line) => /<([^>]*)>/.exec(line)?.[1] ?? '';
 function grantFor(folder) {
   if (!has('--grant')) return { texts: {}, names: [] };
   if (!has('--built') || has('--staged') || has('--message') || has('--push')) stop('--grant is only for a finished folder, with --built. What goes into the repo gets none.');
+  if (['--grant', '--built'].some((n) => args.indexOf(n) !== args.lastIndexOf(n))) stop('one --built and one --grant, not more');
   const at = path.join(os.homedir(), '.config/orc-blood/grants.json'), name = after('--grant');
   let all = null;
-  try { all = JSON.parse(process.env.ORC_BLOOD_GRANTS || fs.readFileSync(at, 'utf8')); } catch { stop('there are no grants that can be read. They stand in ~/.config/orc-blood/grants.json; the head of tools/guard.mjs says how.'); }
+  try { all = JSON.parse(process.env.ORC_BLOOD_GRANTS ?? fs.readFileSync(at, 'utf8')); } catch { stop('there are no grants that can be read. They stand in ~/.config/orc-blood/grants.json; the head of tools/guard.mjs says how.'); }
   const g = name && Object.hasOwn(all ?? {}, name) ? all[name] : null, object = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  // Written as it stands in the file: nothing in it means another letter.
+  const exact = (s) => typeof s === 'string' && s.trim() && s === same(s) && s === asShown(s);
   if (!g) stop('there is no grant of that name');
   if (!object(g)) stop('that grant isn\'t written as the head of tools/guard.mjs shows');
   const { folder: one, texts = {}, names = [], ...more } = g;
-  if (typeof one !== 'string' || !path.isAbsolute(one) || !object(texts) || !Object.values(texts).every((f) => object(f) && Object.entries(f).every(([s, n]) => s.trim() && Number.isInteger(n) && n > 0)) || !Array.isArray(names) || !names.every((s) => typeof s === 'string' && s.trim()) || Object.keys(more).length) stop('that grant isn\'t written as the head of tools/guard.mjs shows');
-  const real = (f) => { try { return fs.realpathSync(f); } catch { return null; } };
-  if (real(one) !== real(folder)) stop('that grant is for another folder');
+  if (typeof one !== 'string' || !path.isAbsolute(one) || !object(texts) || !Object.values(texts).every((f) => object(f) && Object.entries(f).every(([s, n]) => exact(s) && Number.isInteger(n) && n > 0)) || !Array.isArray(names) || !names.every(exact) || Object.keys(more).length) stop('that grant isn\'t written as the head of tools/guard.mjs shows');
+  // Both are the folder itself and no link to it. One with a history of its own is a repo, whatever it is called.
+  const real = (f) => { try { return fs.lstatSync(path.resolve(f)).isDirectory() ? fs.realpathSync(f) : null; } catch { return null; } };
+  if (!real(one) || real(one) !== real(folder)) stop('that grant is for another folder');
+  if (fs.existsSync(path.join(folder, '.git'))) stop('--grant is never for a repo, and that folder is one');
   return { texts, names };
 }
 
 let what;
-if (has('--grant') && !has('--built')) grantFor('');
+// Before anything else is looked at: beside --message or --staged it must not pass unheard.
+if (has('--grant') && (!has('--built') || has('--staged') || has('--message') || has('--push'))) grantFor('');
 if (has('--message')) {
   // Whole: `git commit -m` keeps lines that begin with #.
   lookIn('message', fs.readFileSync(after('--message')), true);
