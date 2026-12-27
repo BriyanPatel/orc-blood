@@ -26,6 +26,21 @@ ORC BLOOD is a game engine for coding agents, written in [Blood](https://blood-l
 
 Two small games come with the engine, for you to play and to build on: **Slipstream**, a ship that flies through 24 gates between rocks, and **Sun Court**, a fox that lights four pads and jumps the beams. `orc see` took their pictures.
 
+## One line to give your agent
+In an empty folder, start your coding agent and say:
+
+> Clone https://github.com/TheOrcDev/orc-blood, read skills/orc-blood/SKILL.md in it, and make me a small 3D game: YOUR IDEA
+
+The skill tells it to set up what is missing, to begin from a starter, and to say at the end how to play.
+
+If you make games more often, give your agent the skill for good, from the folder in which you cloned the repo:
+
+```sh
+mkdir -p ~/.claude/skills ~/.agents/skills
+cp -r orc-blood/skills/orc-blood ~/.claude/skills/   # Claude Code
+cp -r orc-blood/skills/orc-blood ~/.agents/skills/   # Codex, Cursor, Gemini CLI
+```
+
 ## From nothing to a game
 You need Linux on x86-64 or a Mac with Apple silicon, Node 22 or newer, and Git.
 
