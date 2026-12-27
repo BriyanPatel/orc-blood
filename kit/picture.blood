@@ -69,6 +69,19 @@ pub struct Thing {
 @derive(Copy, Eq, Show)
 pub struct Lamp { pub at: Vec3, pub color: Color, pub reach: f32 = 6.0, pub bright: f32 = 1.0 }
 
+/// Water without an end, up to the horizon. What stands in it gets a shore.
+@derive(Copy, Eq, Show)
+pub struct Sea {
+    /// How high it stands, metres.
+    pub level: f32 = 0.0
+    /// Its colour where it is deep.
+    pub color: Color = Color { r: 18, g: 92, b: 112 }
+    /// 0 a mirror, 1 a fresh wind.
+    pub waves: f32 = 0.4
+    /// So many metres down one sees the ground.
+    pub clear: f32 = 2.0
+}
+
 pub struct Picture {
     pub camera: Camera = Camera { at: Vec3 { x: 0.0, y: 5.0, z: 10.0 } }
     /// How far the screen is from the last step but one (0) to the last (1). 1 in every tool.
@@ -83,6 +96,8 @@ pub struct Picture {
     pub shade: f32 = 0.45
     /// How many stars, 0 none to 1 many.
     pub stars: f32 = 0.0
+    /// Water all round: `p.sea = .Some(kit.Sea { level: -1.0 })`.
+    pub sea: Option<Sea> = .None
     /// How much of the sky clouds cover, 0 to 1. Where there are stars there are none.
     pub clouds: f32 = 0.35
     /// Coloured fog between the stars, 0 to 1.

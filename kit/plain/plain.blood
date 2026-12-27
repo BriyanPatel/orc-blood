@@ -71,8 +71,9 @@ priv const SPARK: u32 = 9
 priv const FORM: u32 = 10
 priv const MIRROR: u32 = 11
 priv const GLASS: u32 = 12
+priv const SEA: u32 = 13
 
-priv const FRAME_BYTES: u64 = 752
+priv const FRAME_BYTES: u64 = 784
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -153,7 +154,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL$FINISH_WGSL"), (EDGES, EDGES_WGSL.replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL$FINISH_WGSL"), (EDGES, EDGES_WGSL.replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
@@ -167,6 +168,7 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + SHADE, render.Pipeline { shader: SHADERS + SHADE, layouts: [FRAME_LAYOUT, p.light.cast_layout()], slots: [corner, thing], depth: .Some(.Less), depth_bias: 2, cull: 0, has_fragment: false })
     p.out.pipeline(PIPELINES + MIRROR, render.Pipeline { shader: SHADERS + MIRROR, layouts: [FRAME_LAYOUT, p.light.layout()], targets: [.Rgba16Float], cull: 0 })
     p.out.layout(DEPTH_LAYOUT, [.DepthTexture])
+    p.out.pipeline(PIPELINES + SEA, render.Pipeline { shader: SHADERS + SEA, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT, SEEN_LAYOUT], targets: [.Rgba16Float], cull: 0, blend: 1 })
     for (n, blend) in [(SMOKE, 1u32), (SPARK, 2u32)] {
         let slot = render.VertexSlot { stride: SPRITE_BYTES, per_instance: true, attrs: [(0, 0, .F32x4), (1, 16, .F32x4), (2, 32, .F32x4), (3, 48, .F32x4)] }
         p.out.pipeline(PIPELINES + n, render.Pipeline { shader: SHADERS + SPARK, layouts: [FRAME_LAYOUT, p.light.layout(), DEPTH_LAYOUT], slots: [slot], targets: [.Rgba16Float], cull: 0, blend })
@@ -455,6 +457,16 @@ fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) 
     }
     p.out.end_pass()
 
+    if picture.sea is .Some(s) && s.level < picture.camera.at.y {
+        p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
+        p.out.use_pipeline(PIPELINES + SEA)
+        p.out.use_group(0, FRAME_GROUP)
+        p.out.use_group(1, p.light.group())
+        p.out.use_group(2, DEPTH_GROUP)
+        p.out.use_group(3, SEEN_GROUP)
+        p.out.draw(3, 1, 0, 0)
+        p.out.end_pass()
+    }
     if smoke + sparks > 0 {
         p.out.pass(1, [render.ColorTarget { texture: LIGHT }], .None)
         p.out.use_group(0, FRAME_GROUP)
@@ -587,6 +599,9 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, level: u32, glows: u32, l
     let (r, u) = (c.right().times(edge * aspect), c.up.times(edge))
     let (sun, tint, sky, horizon, nebula) = (p.sun.unit_or(kit.UP), p.sun_color.light(), p.sky.light(), p.horizon.light(), p.nebula_color.light())
     let stars = p.stars.clamp(0.0, 1.0)
+    let sea = p.sea ?? kit.Sea {}
+    let water = sea.color.light()
+    if !(sea.level.is_finite() && sea.waves.is_finite() && sea.clear.is_finite()) { return false }
     // a twentieth of the colour is left at that distance
     let haze = if p.haze > 0.0 { 1.7320508 / p.haze } else { 0.0 }
     // each size of the glow adds its own; together they count the same on every level
@@ -598,6 +613,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, level: u32, glows: u32, l
         p.exposure.clamp(0.0, 100.0), glow, p.clouds.clamp(0.0, 1.0) * (1.0 - stars), p.nebula.clamp(0.0, 1.0),
         nebula.x, nebula.y, nebula.z, (lamps.len() / 8).to_f32(),
         wide, high, 1.0 / wide, 1.0 / high,
+        water.x, water.y, water.z, sea.waves.clamp(0.0, 1.0), sea.level - c.at.y, if p.sea.is_some() { 1.0 } else { 0.0 }, sea.clear.clamp(0.05, 1000.0), 0.0,
     ]) && put(mut b, lamps) && put(mut b, Vec.filled(LAMPS * 8 - lamps.len(), 0.0f32))
 }
 /// A light as the shader takes it: how far it reaches, what a white wall one metre away gets, and how big it is.

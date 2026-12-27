@@ -44,6 +44,7 @@ impl Game for Broken {
             23 => p.words.box(.Top, 0.0, 3.0, 2.0, NONE, 0.0, rgb(0xFFFFFF))
             24 => p.words.box(.Top, 0.0, 3.0, 2.0, 2.0, NONE, rgb(0xFFFFFF))
             25 => p.words.text(.Top, 0.0, 3.0, NONE, rgb(0xFFFFFF), "big")
+            26 => p.sea = .Some(Sea { level: NONE })
             _ => {}
         }
     }
@@ -73,7 +74,7 @@ test "the game gets no input that isn't a number, and it is told of once, with i
     assert r.problem().contains("`wheel`")
 }
 test "nothing broken gets into the picture, and the problem says what it was" {
-    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text"]
+    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`"]
     for how in 0..told.len() {
         let r = run<Broken>(1, 1)
         r.step(Moves { look_x: 0.1 })
