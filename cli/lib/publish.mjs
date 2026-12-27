@@ -24,7 +24,8 @@ orc publish --one-file [--out FILE.html]     the whole game as one page: publish
   CREDITS.md in the game's folder who made the game and what in assets/ is by others: it comes first on that page.
   Every sound, model, picture and font in assets/ needs a line there, or the game isn't published. One form is read, for a
   file or for a folder below assets/:  - assets/rain.wav: WHO MADE IT, LICENCE
-  Nothing is put online. Upload the folder to any web host that has https; no special settings are needed.
+  Nothing is put online. Upload what is in the folder to any web host that has https, for example Vercel, Netlify or
+  GitHub Pages; no special settings are needed.
   --one-file   everything in one .html, the licences too: it opens by a double click, without a web host, and can be shown inside
                another page. Where that page may not hold the mouse, moving it over the picture turns the view. The folder is
                better for a game of its own on the web: its pieces load one by one and are kept.`;
@@ -180,7 +181,7 @@ export async function publish(argv) {
     const kept = bringOver(stage, to, files.map((f) => f.file), record);
     const shown = named.out ?? short(game, to);
     if (kept.length) lines.push(`Left as they were, because orc didn't write them: ${kept.slice(0, 5).join(', ')}${kept.length > 5 ? `, and ${kept.length - 5} more` : ''}`);
-    lines.push(`${shown}/: ${files.length} files, ${MB(total)}; a visitor's first visit asks for ${MB(seen.bytes)}, and the first picture was there`, 'Nothing is online yet. Upload this folder to any web host with https; it needs no settings.');
+    lines.push(`${shown}/: ${files.length} files, ${MB(total)}; a visitor's first visit asks for ${MB(seen.bytes)}, and the first picture was there`, 'Nothing is online yet. Upload what is in this folder to any web host with https, for example Vercel, Netlify or GitHub Pages; it needs no settings.');
     return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'your web host itself: open the address once when it is there'], lines };
   });
 }
