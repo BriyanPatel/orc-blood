@@ -213,9 +213,22 @@ export class Model {
     const text = JSON.stringify(doc), json = Buffer.from(text.padEnd(text.length + (-text.length & 3))), data = Buffer.concat(chunks), head = Buffer.alloc(20), mid = Buffer.alloc(8);
     head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.length + data.length, 8); head.writeUInt32LE(json.length, 12); head.write('JSON', 16);
     mid.writeUInt32LE(data.length, 0); mid.write('BIN\0', 4);
-    fs.writeFileSync(path.resolve(import.meta.dirname, '..', starter, 'assets', `${this.name}.glb`), Buffer.concat([head, json, mid, data]));
+    fs.writeFileSync(path.resolve(import.meta.dirname, '..', starter, 'assets', `${this.name}.glb`), rounded(Buffer.concat([head, json, mid, data])));
     console.log(this.name, count, 'triangles,', round((28 + json.length + data.length) / 1024), 'KB');
   }
+}
+
+/** The same file with its numbers in steps of about a sixteenth of a millimetre. Hundreds of thousands of numbers read as
+ *  letters look like a mail address by chance now and then, and tools/guard.mjs refuses that; then another step is taken. */
+export function rounded(glb) {
+  const long = glb.readUInt32LE(12), doc = JSON.parse(glb.subarray(20, 20 + long)), address = /[\p{L}\p{N}._%+-]@(?:[\p{L}\p{N}-]{1,63}\.){1,8}\p{L}{2,24}/u;
+  const reads = (b) => [b.toString('utf8'), ...[0, 1].flatMap((from) => { const half = Buffer.from(b.subarray(from, from + (b.length - from & ~1))), low = half.toString('utf16le'); return [low, half.swap16().toString('utf16le')]; })].some((t) => address.test(t.normalize('NFKC')));
+  for (const step of [16384, 15000, 14000, 13000, 12000, 11000, 10000]) {
+    const b = Buffer.from(glb);
+    for (const a of doc.accessors) if (a.componentType === 5126) { const v = doc.bufferViews[a.bufferView]; for (let i = 0; i < v.byteLength; i += 4) { const at = 28 + long + v.byteOffset + i; b.writeFloatLE(round(b.readFloatLE(at) * step) / step, at); } }
+    if (!reads(b)) return b;
+  }
+  return glb;
 }
 
 function gridded(at, nu, nv, out) {

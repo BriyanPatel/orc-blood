@@ -58,7 +58,7 @@ fn hud(mut w: kit.Words, g: Play) {
         let k = soft(26.0, 46.0, since.to_f32())
         w.box(.Bottom, 0.0, 9.0, 108.0, 25.0, 3.0, ink.faded(0.76 * k))
         w.text(.Bottom, 0.0, 21.0, 9.0, kit.rgb(0xFF9A78).faded(k), if g.struck { "THE BEAM GOT YOU" } else { "TOO LATE" })
-        w.text(.Bottom, 0.0, 13.0, 4.8, pearl.faded(k * (0.80 + 0.20 * (t * 3.2).sin())), "Space to try the ${if g.round == 0 { "morning" } else if g.round == 1 { "afternoon" } else { "dusk" }} again,  R for a new game")
+        w.text(.Bottom, 0.0, 13.0, 4.8, pearl.faded(k * (0.80 + 0.20 * (t * 3.2).sin())), "Space to try the ${if g.round == 0 { "morning" } else if g.round == 1 { "afternoon" } else { "dusk" }} again, R for a new game")
         return
     }
     if g.rest > 0 {

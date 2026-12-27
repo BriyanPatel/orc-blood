@@ -55,7 +55,7 @@ fn runner(mut p: kit.Picture, g: Play) {
         root.at = root.at.minus(root.turn.apply(kit.UP.times(hips * TALL * fall)).times(0.35))
     }
     let sag = if g.state == .Lost && !hit { soft(0.0, 0.5, over) } else { 0.0 }
-    let lean = -0.27 * q.run * (1.0 - q.air * 0.6) - q.give * 0.30 + q.air * q.rise * 0.10 - sag * 0.30
+    let lean = -0.37 * q.run * (1.0 - q.air * 0.6) - q.give * 0.30 + q.air * q.rise * 0.10 - sag * 0.30
     let breath = (t * 1.9).sin()
     let still = (1.0 - q.run) * (1.0 - q.air) * (1.0 - cheer)
     let body = root.next(kit.UP.times(hips + hop / TALL), about_z(0.035 * still).then(about_x(lean)).then(about_y(swing * 0.20 - 0.10 * still)))
@@ -74,7 +74,7 @@ fn runner(mut p: kit.Picture, g: Play) {
             let w = (t * between(1.7, 13.0, wind) - n.to_f32() * 0.95 - lag).sin()
             link.size = TALL * (1.0 - n.to_f32() * 0.055)
             link.wear(mut p, 23)
-            link = link.next(kit.vec3(0.0, 0.0, 0.198), about_x(w * between(0.05, 0.30, wind) + if n == 0 { droop * 0.42 } else { 0.0 }).then(about_y(0.12 * wind * (w * 1.3 + lag))))
+            link = link.next(kit.vec3(0.0, 0.0, 0.198), about_x(w * between(0.05, 0.46, wind) + 0.05 * wind + if n == 0 { droop * 0.42 } else { 0.0 }).then(about_y(0.12 * wind * (w * 1.3 + lag))))
         }
     }
     // the tail: three lengths, each a little later than the one before
@@ -100,10 +100,10 @@ fn runner(mut p: kit.Picture, g: Play) {
         // at rest one paw holds the strap of the pack; after the win both go up beside the head
         let rest = (1.0 - q.run) * (1.0 - q.air) * (1.0 - cheer) * if s > 0.0 { 1.0f32 } else { 0.0 }
         let out = between(between(0.17, 0.13, q.run) + q.air * (0.62 - 0.25 * q.rise), 2.62 + 0.14 * (t * 12.8 + s).sin(), cheer) + rest * 0.10
-        let raised = between(shoulder, 0.12, cheer) + rest * 0.42
+        let raised = between(shoulder, 0.12, cheer) + rest * 0.30
         let arm = body.next(kit.vec3(s * 0.212, 0.372, 0.0), about_x(raised + if hit { 1.1 } else { 0.0 }).then(about_z(s * out)))
         arm.wear(mut p, 27)
-        arm.next(kit.vec3(0.0, -0.232, 0.0), about_x(between(elbow, 0.10, cheer) + rest * 1.72).then(about_z(-s * rest * 0.95))).wear(mut p, 28)
+        arm.next(kit.vec3(0.0, -0.232, 0.0), about_x(between(elbow, 0.10, cheer) + rest * 1.60).then(about_z(-s * rest * 0.95))).wear(mut p, 28)
     }
 
     // dust under the feet

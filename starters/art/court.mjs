@@ -15,6 +15,14 @@ function cut(poly, at, angle) {
   poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], s = side(p), t = side(q); (s >= 0 ? a : b).push(p); if (s * t < 0) { const k = s / (s - t), c = [mix(p[0], q[0], k), mix(p[1], q[1], k)]; a.push(c); b.push(c); } });
   return [a, b];
 }
+/** Two pieces with a crack between them that wanders as cracks do. */
+function cracked(poly, at, angle, r) {
+  const parts = cut(poly, at, angle), ends = parts[0].filter((p) => parts[1].some((q) => hypot(p[0] - q[0], p[1] - q[1]) < 1e-9));
+  if (ends.length !== 2) return parts;
+  const [a, b] = ends, long = hypot(b[0] - a[0], b[1] - a[1]), n = max(4, floor(long / 0.13)), side = [-(b[1] - a[1]) / long, (b[0] - a[0]) / long], seed = r.of(0, 99);
+  const way = Array.from({ length: n - 1 }, (_, i) => { const t = (i + 1) / n, off = ((noise(t * 3.1 + seed) - 0.5) * 0.34 + (noise(t * 11 + seed, 4) - 0.5) * 0.10) * sin(t * PI) ** 0.5 * min(long, 1.2); return [mix(a[0], b[0], t) + side[0] * off, mix(a[1], b[1], t) + side[1] * off]; });
+  return parts.map((p) => p.flatMap((q, i) => { const next = p[(i + 1) % p.length]; return q === a && next === b ? [q, ...way] : q === b && next === a ? [q, ...[...way].reverse()] : [q]; }));
+}
 /** Smaller by a joint, with an uneven outline, and here and there a corner or an edge that has broken off. */
 function worn(poly, r, { joint = 0.010, step = 0.26, rough = 0.005, chips = 0.10, deep = 0.05 } = {}) {
   const c = middle(poly), out = [];
@@ -62,7 +70,7 @@ make('terrace', (m) => {
   };
   const divide = (poly, most) => {
     if (area(poly) < most) {
-      if (r() < 0.20) { const c = middle(poly), a = r.of(0, PI); for (const q of cut(poly, [c[0] + r.of(-0.2, 0.2), c[1] + r.of(-0.2, 0.2)], a)) lay(q, 0.004, 0.03); } else lay(poly, 0.010, 0.05);
+      if (r() < 0.13) { const c = middle(poly), a = r.of(0, PI); for (const q of cracked(poly, [c[0] + r.of(-0.2, 0.2), c[1] + r.of(-0.2, 0.2)], a, r)) lay(q, 0.003, 0.012); } else lay(poly, 0.010, 0.05);
       return;
     }
     const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]), w = max(...xs) - min(...xs), d = max(...zs) - min(...zs), along = w > d * r.of(0.8, 1.25);
@@ -160,22 +168,27 @@ make('padlight', (m) => {
 // what floats over the next pad: a sun of brass round a core of light
 make('marker', (m) => {
   const brass = m.stuff('brass', { ...brassy, rough: 0.22 }), light = m.stuff('light', { color: 0xffffff, rough: 0.2, glow: 1 });
-  const torus = (R, t, n) => (u, v) => [cos(u * tau) * (R + cos(v * tau) * t), sin(u * tau) * (R + cos(v * tau) * t), sin(v * tau) * t * 1.5];
-  brass.sheet(torus(0.27, 0.024, 1), 40, 8, () => [1, 1, 1], (v, u) => [cos(u * tau) * 0.27, sin(u * tau) * 0.27, 0]);
+  const torus = (R, t, n) => (u, v) => [cos(u * tau) * (R + cos(v * tau) * t * (1 + 0.16 * cos(u * tau * 48))), sin(u * tau) * (R + cos(v * tau) * t * (1 + 0.16 * cos(u * tau * 48))), sin(v * tau) * t * 1.7 * (1 + 0.22 * (cos(u * tau * 24) > 0.2 ? 1 : 0))];
+  brass.sheet(torus(0.27, 0.030, 1), 96, 8, (p, u) => mul([1, 1, 1], cos(u * tau * 24) > 0.2 ? 1 : 0.55), (v, u) => [cos(u * tau) * 0.27, sin(u * tau) * 0.27, 0]);
   for (let i = 0; i < 12; i++) { const a = i * tau / 12, long = i % 2 ? 0.40 : 0.47, d = [cos(a), sin(a), 0], w = [-sin(a), cos(a), 0]; const p = [add(mul(d, 0.285), mul(w, 0.045)), add(mul(d, 0.285), mul(w, -0.045)), mul(d, long)]; for (const s of [1, -1]) { const ridge = add(mul(d, 0.30), [0, 0, 0.022 * s]); brass.tri(p[0], ridge, p[2], [1, 1, 1], [1, 1, 1], [1, 1, 1], unit([w[0] * 0.5, w[1] * 0.5, s])); brass.tri(ridge, p[1], p[2], [1, 1, 1], [1, 1, 1], [1, 1, 1], unit([-w[0] * 0.5, -w[1] * 0.5, s])); } }
-  const core = [[0, 0.21, 0], [0.13, 0, 0], [0, 0, 0.13], [-0.13, 0, 0], [0, 0, -0.13], [0, -0.21, 0]];
-  for (let i = 0; i < 4; i++) { const a = core[1 + i], b = core[1 + (i + 1) % 4]; light.tri(core[0], b, a, [1, 1, 1]); light.tri(core[5], a, b, [1, 1, 1]); }
+  // a crystal of sixteen faces; each lets through another part of the light
+  const faces = [light, m.stuff('light_dim', { color: 0xffffff, rough: 0.1, glow: 0.42 }), m.stuff('light_deep', { color: 0xffffff, rough: 0.1, glow: 0.16 })];
+  const at = (i, q, y, off = 0) => { const a = (i + off) * tau / 8; return [cos(a) * q, y, sin(a) * q]; };
+  for (let i = 0; i < 8; i++) for (const s of [1, -1]) {
+    const top = [0, 0.235 * s, 0], a = at(i, 0.075, 0.12 * s), b = at(i + 1, 0.075, 0.12 * s), d = at(i, 0.132, 0.015 * s), e = at(i + 1, 0.132, 0.015 * s), put = (f, p, q, t) => (s > 0 ? faces[f].tri(p, t, q, [1, 1, 1]) : faces[f].tri(p, q, t, [1, 1, 1]));
+    put((i * 2 + (s > 0 ? 0 : 1)) % 3, top, b, a); put((i + 1 + (s > 0 ? 1 : 0)) % 3, a, b, d); put((i + 1 + (s > 0 ? 1 : 0)) % 3, b, e, d);
+  }
   return { dark: 0 };
 });
 
 // ---- the beam: a white core, two threads that wind round it, and a carriage at each end
 make('beam', (m) => {
-  const core = m.stuff('core', { color: 0xffd8c0, rough: 0.3, glow: 1 });
+  const core = m.stuff('core', { color: 0xffd48a, rough: 0.3, glow: 1 });
   core.sheet((u, v) => { const a = u * tau, x = (v - 0.5) * 13.0; return [x, cos(a) * 0.040, sin(a) * 0.040]; }, 8, 10, undefined, (v) => [(v - 0.5) * 13, 0, 0]);
 });
 make('coil', (m) => {
-  const s = m.stuff('coil', { color: 0xff2410, rough: 0.3, glow: 1 });
-  for (const k of [0, 1, 2]) { const way = (v) => { const a = v * 13.0 / 1.25 * tau + k * tau / 3, q = 0.098; return [(v - 0.5) * 13.0, cos(a) * q, sin(a) * q]; }; s.sheet((u, v) => { const a = u * tau, c = way(v), out = unit([0, c[1], c[2]]), t = 0.017; return add(c, add(mul([1, 0, 0], cos(a) * t), mul(out, sin(a) * t))); }, 4, 130, undefined, way); }
+  const s = m.stuff('coil', { color: 0xff3a08, rough: 0.3, glow: 0.8 });
+  for (const k of [0, 1, 2]) { const way = (v) => { const a = v * 13.0 / 1.25 * tau + k * tau / 3, q = 0.074; return [(v - 0.5) * 13.0, cos(a) * q, sin(a) * q]; }; s.sheet((u, v) => { const a = u * tau, c = way(v), out = unit([0, c[1], c[2]]), t = 0.014; return add(c, add(mul([1, 0, 0], cos(a) * t), mul(out, sin(a) * t))); }, 4, 130, undefined, way); }
 });
 make('emitter', (m) => {
   // looks to -x, towards the court; the light leaves at the origin
@@ -195,7 +208,7 @@ make('emitter', (m) => {
 });
 
 // ---- the colonnade on the far side
-const fluted = (rows, seed, ragged = 0) => { const f = (u, v) => { const [q, y] = through(rows, v), a = u * tau, inside = ease(0.03, 0.08, v) * ease(0.97, 0.93, v) * (ragged ? ease(1, 0.9, v) + 0.4 : 1), chip = max(0, billows(cos(a) * 3 + seed, y * 1.6, sin(a) * 3, 3) - 0.60) * 0.5, k = q * (1 - 0.060 * inside * abs(cos(a * 10)) ** 0.8 - chip); return [cos(a) * k, y + (ragged && v > 0.9 ? (noise(cos(a) * 3 + seed, sin(a) * 3) - 0.6) * ragged * ease(0.9, 1, v) : 0), sin(a) * k]; }; f.middle = (v) => [0, through(rows, v)[1], 0]; return f; };
+const fluted = (rows, seed, ragged = 0) => { const f = (u, v) => { const [q, y] = through(rows, v), a = u * tau, inside = ease(0.03, 0.08, v) * ease(0.97, 0.93, v) * (ragged ? ease(1, 0.9, v) + 0.4 : 1), chip = max(0, billows(cos(a) * 3 + seed, y * 1.6, sin(a) * 3, 3) - 0.60) * 0.5, k = q * (1 - 0.060 * inside * abs(cos(a * 10)) ** 0.8 - chip); return [cos(a) * k, y + (ragged ? ((noise(cos(a) * 2.6 + seed, sin(a) * 2.6) - 0.5) * 1.5 + (noise(cos(a) * 9, sin(a) * 9 + seed, v * 20) - 0.5) * 0.5 + cos(a + 1) * 0.35) * ragged * ease(0.62, 0.86, v) * (q / 0.4) : 0), sin(a) * k]; }; f.middle = (v) => [0, through(rows, v)[1], 0]; return f; };
 const aged = (tint = 0xe2cda2) => (p) => { const c = hex(tint), streak = billows(Math.atan2(p[0], p[2]) * 6, p[1] * 0.5, 3, 3), low = ease(1.0, 0.0, p[1]); return blend(mul(c, 0.74 + streak * 0.5), hex(0x6b5a38), low * 0.35 * billows(p[0] * 4, p[1] * 4, p[2] * 4, 3) * 1.6); };
 const base = (stone, r) => { for (const [w, y, h] of [[1.42, 0.30, 0.45], [1.22, 0.52, 0.20]]) stone.piece(worn(rect(0, 0, w, w), r, { joint: 0, chips: 0.2, deep: 0.07, step: 0.35 }), { y, high: h, edge: 0.03, paint: slab(r) }); stone.sheet(lathe([[0.60, 0.52], [0.64, 0.57], [0.62, 0.64], [0.53, 0.67], [0.51, 0.71], [0.56, 0.75], [0.55, 0.80], [0.47, 0.83], [0.44, 0.86]], true), 32, 12, aged(), (v) => [0, 0.7, 0]); };
 make('column', (m) => {
@@ -211,7 +224,7 @@ make('column', (m) => {
 make('ruin', (m) => {
   const r = dice(32), stone = m.stuff('limestone', { rough: 0.8 });
   base(stone, r);
-  stone.sheet(fluted([[0.42, 0.84], [0.405, 1.0], [0.40, 1.5], [0.395, 2.0], [0.39, 2.3], [0.32, 2.36], [0.004, 2.30]], 8, 0.7), 60, 12, aged());
+  stone.sheet(fluted([[0.42, 0.84], [0.405, 1.0], [0.40, 1.5], [0.395, 2.0], [0.39, 2.3], [0.33, 2.33], [0.18, 2.24], [0.004, 2.26]], 8, 0.7), 60, 22, aged());
   return { far: 0.5, dark: 0.75 };
 });
 make('arch', (m) => {
@@ -246,9 +259,10 @@ const boulder = (c, size, seed) => { const r = dice(seed), planes = Array.from({
 const rocky = (tint, level = 0) => (p, u, v, n) => { const layer = noise(p[1] * 7 + rough(p, 1.2, 3) * 3, 2, 5), c = mul(hex(tint), 0.62 + billows(p[0] * 2, p[1] * 2, p[2] * 2, 4) * 0.45 + layer * 0.18 + max(n[1], 0) * 0.14); return blend(c, hex(0x3a4028), ease(level + 0.42, level + 0.05, p[1]) * 0.7); };
 make('isle', (m) => {
   const r = dice(41), sand = m.stuff('beach', { rough: 0.95 }), rock = m.stuff('rock', { rough: 0.88 }), grass = m.stuff('grass_blades', { rough: 0.7 });
-  const land = (u, v) => { const a = u * tau, q = v * 3.6 * (1 + 0.20 * sin(a * 2 + 1) + 0.12 * sin(a * 3)), h = 0.62 * (1 - ease(0, 0.62, v)) + 0.16 - ease(0.38, 1, v) * 1.75; const x = cos(a) * q, z = -sin(a) * q; return [x, h + rough([x, 0, z], 0.9, 2) * 0.35 * (1 - v), z]; };
-  sand.sheet(land, 36, 16, (p) => { const wet = ease(0.10, 0.0, p[1]), c = blend(hex(0xecd2a0), hex(0xa9875a), wet * 0.8); return blend(mul(c, 0.86 + noise(p[0] * 3, p[2] * 3) * 0.22), hex(0x6f7a3c), ease(0.52, 0.66, billows(p[0] * 0.8 + 3, 0, p[2] * 0.8, 3)) * ease(0.42, 0.62, p[1]) * 0.7); }, () => [0, -9, 0]);
+  const land = (u, v) => { const a = u * tau, q = v * 3.6 * (1 + 0.20 * sin(a * 2 + 1) + 0.12 * sin(a * 3)), h = 0.62 * (1 - ease(0, 0.62, v)) + 0.16 - ease(0.38, 1, v) * 1.75; const x = cos(a) * q, z = -sin(a) * q; return [x, h + rough([x, 0, z], 0.9, 2) * 0.35 * (1 - v) + (sin((x * 0.5 + z + noise(x * 1.3, z * 1.3) * 1.5) * 9) * 0.012 + rough([x, 0, z], 5, 3) * 0.05) * ease(0.9, 0.5, v), z]; };
+  sand.sheet(land, 56, 30, (p) => { const edge = p[1] + (noise(p[0] * 2.2, p[2] * 2.2) - 0.5) * 0.10, wet = ease(0.20, 0.13, edge), c = blend(hex(0xf0d6a4), hex(0x8f6c44), wet * 0.85); return blend(mul(c, 0.86 + noise(p[0] * 3, p[2] * 3) * 0.22), hex(0x6f7a3c), ease(0.52, 0.66, billows(p[0] * 0.8 + 3, 0, p[2] * 0.8, 3)) * ease(0.42, 0.62, p[1]) * 0.7); }, () => [0, -9, 0]);
   for (const [x, y, z, s, k] of [[1.5, 0.10, 0.9, 0.62, 1], [2.05, 0.0, 0.2, 0.40, 2], [-1.6, 0.05, 1.2, 0.52, 3], [-0.7, 0.02, -1.95, 0.60, 4], [-1.25, 0.0, -1.6, 0.34, 5], [1.0, 0.05, 1.75, 0.30, 6]]) rock.sheet(boulder([x, y, z], [s, s * 0.8, s * 0.9], k), 14, 10, rocky(0xb29874));
+  for (let i = 0; i < 40; i++) { const a = r.of(0, tau), q = r.of(0.4, 2.3), x = cos(a) * q, z = sin(a) * q, s = r.of(0.025, 0.085); rock.sheet(boulder([x, land(((-a / tau) % 1 + 1) % 1, q / 3.6)[1] + s * 0.2, z], [s, s * 0.6, s * 0.8], 50 + i), 7, 4, () => mul(blend(hex(0xd8c4a0), hex(0x7a6650), r()), 0.9)); }
   for (let t = 0; t < 26; t++) { const a = r.of(0, tau), q = r.of(0.15, 1.45), x = cos(a) * q, z = sin(a) * q, y = land(((-a / tau) % 1 + 1) % 1, q / 3.6)[1] - 0.03; const c = blend(hex(0x5f7a2c), hex(0xc0aa55), r()); for (let i = 0; i < 10; i++) blade(grass, r, [x + r.of(-0.06, 0.06), y, z + r.of(-0.06, 0.06)], r.of(0, tau), r.of(0.16, 0.42), 0.014, c); }
   return { far: 0.8, dark: 0.7 };
 });
@@ -292,9 +306,14 @@ make('frond', (m) => {
 // a tall rock far out, with green on top; 1 high, 1 wide: the game stretches it
 make('stack', (m) => {
   const rock = m.stuff('rock', { rough: 0.9 });
-  const f = (u, v) => { const a = u * tau, top = ease(0.62, 1, v), q = (0.54 - 0.16 * v + 0.16 * (billows(cos(a) * 1.5 + 4, v * 2.2, sin(a) * 1.5, 4) - 0.5) * 3 - 0.20 * abs(noise(cos(a) * 5, v * 0.6, sin(a) * 5) - 0.5) * 2 + 0.03 * noise(1, v * 16, 2)) * (1 - top ** 2.4), y = 1 - (1 - v) ** 1.25; return [cos(a) * q, y * (1 + 0.75 * (noise(cos(a) * 1.7 + 3, 0, sin(a) * 1.7) - 0.5) * v * (1 - top)) - 0.06, sin(a) * q]; };
-  f.middle = (v) => [0, v * 0.7, 0];
-  rock.sheet(f, 34, 24, (p, u, v, n) => { const layer = noise(p[1] * 22, 3, 1); let c = mul(blend(hex(0xc7a67c), hex(0x94714f), layer), 0.72 + billows(p[0] * 5, p[1] * 5, p[2] * 5, 3) * 0.5); c = blend(c, hex(0x5d8a34), ease(0.40, 0.70, n[1]) * ease(0.35, 0.6, p[1])); return blend(c, hex(0x3a4028), ease(0.05, 0.0, p[1])); });
+  const cleft = (a, y) => { const k = noise(cos(a) * 3.2 + 7, y * 0.7, sin(a) * 3.2), l = noise(cos(a) * 8 + 2, y * 1.6, sin(a) * 8); return (1 - ease(0, 0.10, abs(k - 0.5))) * 0.75 + (1 - ease(0, 0.12, abs(l - 0.5))) * 0.35; };
+  const f = (u, v) => {
+    const a = u * tau, top = ease(0.70, 1, v), y = v < 0.75 ? v / 0.75 : 1, shelf = y * 9 + noise(cos(a) * 1.5, 3, sin(a) * 1.5) * 1.6, ledge = shelf - floor(shelf);
+    const q = (0.50 - 0.13 * y + 0.34 * (billows(cos(a) * 1.4 + 4, y * 1.1, sin(a) * 1.4, 4) - 0.5) - 0.055 * ledge ** 0.6 - 0.10 * cleft(a, y) + 0.03 * (noise(cos(a) * 14, y * 9, sin(a) * 14) - 0.5)) * (1 - top ** 1.7);
+    return [cos(a) * q, y * (0.94 + 0.30 * (noise(cos(a) * 1.3 + 3, 0, sin(a) * 1.3) - 0.5)) * (1 - top * 0.12) + top * 0.16 * (1 - top * 0.4) * noise(cos(a) * 2, 5, sin(a) * 2) - 0.06, sin(a) * q];
+  };
+  f.middle = (v) => [0, v * 0.6, 0];
+  rock.sheet(f, 60, 40, (p, u, v, n) => { const a = u * tau, y = min(v / 0.75, 1), layer = noise(p[1] * 26, 3, 1); let c = mul(blend(hex(0xd9b586), hex(0x8f6743), layer), 0.70 + billows(p[0] * 6, p[1] * 9, p[2] * 6, 3) * 0.55); c = mul(c, 1 - 0.55 * min(cleft(a, y), 1) * ease(1, 0.9, y)); c = blend(c, mul(hex(0x55822e), 0.7 + noise(p[0] * 20, p[2] * 20) * 0.6), ease(0.50, 0.75, n[1]) * ease(0.40, 0.6, p[1])); return blend(c, hex(0x3a4028), ease(0.05, 0.0, p[1])); });
   return { far: 0.4, dark: 0.75 };
 });
 make('reef', (m) => {

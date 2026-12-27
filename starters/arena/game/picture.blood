@@ -12,7 +12,7 @@ fn evenly(k: f32) -> kit.Vec3 { kit.vec3(k, k, k) }
 const SEA: f32 = -2.1
 const AMBER: u32 = 0xFFB02E
 const MINT: u32 = 0x2FF5C4
-const HEAT: u32 = 0xFF2A16
+const HEAT: u32 = 0xFF3A0C
 
 fn court(mut p: kit.Picture, g: Play) {
     let day = g.show.day
@@ -58,13 +58,11 @@ fn pads(mut p: kit.Picture, g: Play) {
             // it makes room for whoever is nearly there
             let away = soft(1.7, 3.6, g.show.now.at.minus(at).level().length())
             p.add(kit.Thing { shape: .Model(6), at: up, turn: about_y(0.75 * (t * 1.5).sin()), color: kit.rgb(0xFFC45A), glow: 0.3, size: evenly(1.22 * away.max(0.001)) })
-            // a shaft of light, so that one finds it from the other end
-            p.sprite(kit.Sprite { look: .Spark, at: at.plus(kit.UP.times(4.6)), tail: at.plus(kit.UP.times(2.5)), size: 0.55, color: kit.rgb(AMBER), bright: (0.8 + 0.14 * (t * 5.2).sin()) * away })
+            crown(mut p, at, kit.rgb(AMBER), 1.15 + 0.25 * (t * 2.6).sin(), 1.5, t)
             p.stream(g.seed, "rising", at.plus(kit.UP.times(0.1)), kit.Burst { look: .Dust, color: kit.rgb(0xFFCE70), count: 16, size: 0.07, speed: 1.7, life: 1.5, falls: -0.3, spread: 0.42, bright: 4.0 })
         }
         if lit {
-            let shaft = 0.02 + 0.30 * flash * flash
-            p.sprite(kit.Sprite { look: .Spark, at: at.plus(kit.UP.times(2.0 + 3.6 * soft(0.0, 0.3, age))), tail: at.plus(kit.UP.times(0.2)), size: 1.3 + 0.5 * flash, color: kit.rgb(MINT), bright: shaft })
+            crown(mut p, at, kit.rgb(MINT), 0.34 + 2.6 * soft(0.0, 0.12, age) * (1.0 - soft(0.2, 1.0, age)), 0.9 + 2.0 * flash, t)
             p.burst(g.seed + c.to_u64(), "lit", at.plus(kit.UP.times(0.12)), age, kit.Burst { color: kit.rgb(0xFFE08A), count: 54, size: 0.048, speed: 8.2, life: 1.0, spread: 0.46, bright: 9.0 })
             // a ring of light runs outwards over the floor
             if age < 0.55 {
@@ -85,6 +83,19 @@ fn pads(mut p: kit.Picture, g: Play) {
     let awake = if g.state == .Won { 1.0f32 } else if g.rest > CHARGE { 0.8 } else { g.score.to_f32() * 0.12 }
     p.add(kit.Thing { shape: .Model(3), at: kit.Vec3 {}, color: kit.rgb(0xE8C890).mix(kit.rgb(0xFFB638), awake.min(1.0) * 2.0), glow: -1.0 + awake * (0.95 + 0.15 * (t * 3.0).sin()) })
     if g.state == .Won { sunrise(mut p, g) }
+}
+
+/// Thin rays that stand on the rim of a pad and end softly above it.
+fn crown(mut p: kit.Picture, at: kit.Vec3, color: kit.Color, high: f32, bright: f32, t: f32) {
+    for n in 0..24u32 {
+        let a = n.to_f32() * std.f32.TAU / 24.0
+        let foot = at.plus(kit.vec3(a.sin() * 1.07, 0.04, a.cos() * 1.07))
+        let tall = high * (0.72 + 0.28 * (t * 2.1 + n.to_f32() * 2.4).sin())
+        // three lengths over each other: bright below, faint at the top
+        for (part, much) in [(0.34f32, 1.0f32), (0.68, 0.5), (1.0, 0.28)] {
+            p.sprite(kit.Sprite { look: .Spark, at: foot.plus(kit.UP.times(tall * part)), tail: foot, size: 0.045, color, bright: bright * much })
+        }
+    }
 }
 
 fn fire(mut p: kit.Picture, g: Play, c: u32, at: kit.Vec3, much: f32) {
@@ -110,6 +121,8 @@ fn sunrise(mut p: kit.Picture, g: Play) {
     // from every pad a thread of light goes up into it
     for c in 0..4u32 {
         let foot = corner(c).plus(kit.UP.times(0.15))
+        // not through whoever stands there
+        if foot.minus(g.hero.at).level().length() < 1.7 { continue }
         let reach = soft(0.0, 0.7, age)
         p.sprite(kit.Sprite { look: .Spark, at: foot.mix(at, reach), tail: foot, size: 0.30, color: kit.rgb(0xFFDF90), bright: 1.5 })
         p.sprite(kit.Sprite { look: .Spark, at: foot.mix(at, reach), tail: foot, size: 0.07, color: kit.rgb(0xFFFFFF), bright: 3.6 })
@@ -119,12 +132,30 @@ fn sunrise(mut p: kit.Picture, g: Play) {
         let again = age - 0.5 - n.to_f32() * 0.42
         if again < 0.0 { continue }
         let turn = again / 2.1
-        let since = (turn - turn.floor()) * 2.1
         let a = n.to_f32() * 1.257 + turn.floor() * 0.7
-        let color = if n % 2 == 0 { kit.rgb(0xFFD060) } else { kit.rgb(0x58FFD8) }
-        p.burst(g.seed + n.to_u64() * 7 + turn.floor().to_u64(), "joy", kit.vec3(a.sin() * 4.6, 5.0 + (a * 3.0).sin(), a.cos() * 4.6), since, kit.Burst { color, count: 46, speed: 5.4, life: 1.9, size: 0.055, falls: 2.6, bright: 8.0 })
+        let color = if n % 2 == 0 { kit.rgb(0xFFC050) } else { kit.rgb(0x58FFD8) }
+        // behind the court, away from the camera
+        firework(mut p, g.seed + n.to_u64() * 7 + turn.floor().to_u64(), kit.vec3(a.sin() * 7.5, 6.4 + 1.4 * (a * 3.0).sin(), -6.0 - 2.5 * a.cos().abs()), (turn - turn.floor()) * 2.1, color)
     }
 }
+/// A ball of embers: each has a bright head and a tail that gets thinner and fades.
+fn firework(mut p: kit.Picture, seed: u64, at: kit.Vec3, age: f32, color: kit.Color) {
+    let r = kit.dice(seed, "joy")
+    for _ in 0..34u32 {
+        let way = kit.vec3(r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0), r.range_f32(-1.0, 1.0)).unit_or(kit.UP).times(r.range_f32(2.6, 3.6))
+        let life = r.range_f32(1.3, 2.0)
+        if age >= life { continue }
+        let fade = 1.0 - age / life
+        let last = ember(at, way, age)
+        p.sprite(kit.Sprite { look: .Dust, at: last, tail: last, size: 0.17, color: kit.rgb(0xFFFFFF).mix(color, 0.4), bright: 5.0, fade })
+        for n in 1..4u32 {
+            let next = ember(at, way, (age - n.to_f32() * 0.07).max(0.0))
+            p.sprite(kit.Sprite { look: .Spark, at: last, tail: next, size: 0.075 - n.to_f32() * 0.018, color, bright: 4.2 / n.to_f32(), fade })
+            last = next
+        }
+    }
+}
+fn ember(at: kit.Vec3, way: kit.Vec3, age: f32) -> kit.Vec3 { at.plus(way.times((1.0 - 1.0 / (1.0 + 1.6 * age)) * 1.1)).minus(kit.UP.times(0.55 * age * age)) }
 
 /// How strong the beams are. They go out at the end of a round, and before the next they charge: thin and flickering, and
 /// harmless until they are whole.
@@ -183,17 +214,13 @@ fn ray(mut p: kit.Picture, g: Play, n: u64, at: kit.Vec3, much: f32) {
     if past < 0.7 && n == g.show.which.to_u64() {
         p.burst(g.seed, "cleared", g.show.over, past, kit.Burst { color: kit.rgb(0xFFC070), count: 34, size: 0.045, speed: 5.2, life: 0.7, way: kit.UP, spread: 0.6, bright: 9.0 })
     }
-    // little flashes that jump along it
-    let r = kit.dice(g.seed + (t * 24.0).floor().clamp(0.0, 1.0e9).to_u64() * 2 + n, "flash")
-    for _ in 0..if g.detail == 0 { 2u32 } else { 5 } {
-        let x = r.range_f32(-6.0, 5.2)
-        let last = mid.plus(along.apply(kit.vec3(x, 0.0, 0.0)))
-        for step in 1..5u32 {
-            let high = if step == 4 { 0.0f32 } else { r.range_f32(-0.12, 0.24) }
-            let next = mid.plus(along.apply(kit.vec3(x + step.to_f32() * 0.19, high, r.range_f32(-0.17, 0.17))))
-            p.sprite(kit.Sprite { look: .Spark, at: next, tail: last, size: 0.042, color: kit.rgb(0xFFB090), bright: 7.0 * much })
-            last = next
-        }
+    // embers that rise from it and go out
+    let r = kit.dice(g.seed + n, "embers")
+    for _ in 0..if g.detail == 0 { 8u32 } else { 26 } {
+        let (x, long, off, high) = (r.range_f32(-6.3, 6.3), r.range_f32(0.5, 1.1), r.unit_f32(), r.range_f32(0.35, 0.9))
+        let k = t / long + off - (t / long + off).floor()
+        let spot = mid.plus(along.apply(kit.vec3(x + 0.12 * (t * 5.0 + x * 9.0).sin(), high * k, 0.0)))
+        p.sprite(kit.Sprite { look: .Dust, at: spot, tail: spot, size: 0.075 * (1.0 - 0.6 * k), color: kit.rgb(0xFF9A3C), bright: 6.0 * much, fade: 1.0 - k })
     }
 }
 
@@ -205,7 +232,8 @@ fn beyond(mut p: kit.Picture, g: Play) {
         let at = kit.vec3(i.to_f32() * 4.5, -2.0, -11.4)
         // two of the seven have fallen
         if i == 3 { p.add(model(11, at, 0.6)) } else { p.add(model(10, at, i.to_f32() * 1.3)) }
-        if i < 2 { p.add(model(12, at.plus(kit.vec3(2.25, 4.10, 0.0)), 0.0)) }
+        // its top would lay a hard dark slab on the water, which real water doesn't show
+        if i < 2 { p.add(kit.Thing { shape: .Model(12), at: at.plus(kit.vec3(2.25, 4.10, 0.0)), casts: false }) }
     }
     p.add(kit.Thing { shape: .Model(11), at: kit.vec3(-10.6, -2.0, 9.6), turn: about_y(2.0) })
     // place, size, and which way the palm leans
