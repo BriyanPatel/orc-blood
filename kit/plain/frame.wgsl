@@ -24,6 +24,9 @@ struct Frame {
   sea_at: vec4f,
   // two for each lamp: its place and reach, its light and how big it is
   lamps: array<vec4f, 32>,
+  // one for each stuff: the layer of its picture and one more, 0 for none; how many pictures go on a metre; what brings the
+  // picture to a mean brightness of 1 (laid.wgsl)
+  laid: array<vec4f, 16>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

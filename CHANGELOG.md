@@ -10,11 +10,13 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### New
 - What Blood keeps of its builds stays below 5 GB, or what `ORC_CACHE_GB` or `~/.config/orc-blood/cache-gb` says: after a build, `orc` removes what belongs to deleted folders and then what was not used for longest. `orc doctor` says how much it is, and `orc doctor --clean` clears it. What 0.1.0 has left there counts only from the next build of its game on, and what belongs to games you have deleted since stays. To be rid of that, delete the folder `cache` in `~/.local/share/orc-blood` once, while no `orc` runs: the next build of each game makes its part anew and takes longer.
+- Pictures of surfaces that the engine brings along: `.Limestone` and `.Leaves`. A game asks for them as for every stuff, `p.of(.Limestone)` after `p.box(..)`, and has no file to load. `seed: 1` and so on in a `kit.Thing` lets equal things look different.
 
 ### Mended
 - `orc doctor` notices when a computer has no Git, and says how to get it. Until now it passed, and the first build then blamed the network.
 - `AGENTS.md` of a game says how a win is recorded with `auto()`, and what to tell a person who has never used a terminal.
 - The relief of a model's pictures no longer drops out in whole triangles when one looks at it from very near.
+- `.Limestone` and `.Leaves` look like real stone and real leaves instead of a worked-out pattern. You see it in every game that uses them, also on a model or a figure whose material has such a name (`limestone`, `sandstone`, `leaves`, `hedge` and so on) and no pictures of its own. Nothing has to be changed. For the old look: `p.pictured = false` in `draw`, which brings the patterns back for the whole picture.
 
 ## 0.1.0 (2026-12-27)
 

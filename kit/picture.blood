@@ -63,6 +63,9 @@ pub struct Thing {
     pub metal: f32 = 0.0
     /// What it is made of. A model says that by the names of its materials.
     pub stuff: Stuff = Stuff.Plain
+    /// Equal things have the same spots in the same place. Another number for each, such as its place in the game's own list,
+    /// and each shows another part of the picture. Keep it as long as the thing is there.
+    pub seed: u32 = 0
     /// Whether it throws a shadow. Not for flames, or for rocks far out in space.
     pub casts: bool = true
 }
@@ -128,6 +131,9 @@ pub struct Picture {
     /// So far one sees before everything has faded into the horizon, metres. Half as far, half the colour is left.
     /// 0: for ever.
     pub haze: f32 = 0.0
+    /// The engine's own pictures of limestone and leaves lie on what is made of these. false: they are worked out from numbers, as
+    /// all other stuffs are, for a game that looks better so.
+    pub pictured: bool = true
     pub things: Vec<Thing>
     /// Figures, what they hold, and the light that they carry.
     pub actors: Vec<Actor>

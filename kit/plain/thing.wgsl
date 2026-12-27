@@ -1,4 +1,4 @@
-// The things. Behind frame.wgsl, the sun's functions (packages/sun) and stuff.wgsl. After a change: node kit/plain/make-shader.mjs
+// The things. Behind frame.wgsl, the sun's functions (packages/sun), stuff.wgsl and laid.wgsl. After a change: node kit/plain/make-shader.mjs
 
 @group(2) @binding(0) var color_picture: texture_2d<f32>;
 @group(2) @binding(1) var normal_picture: texture_2d<f32>;
@@ -31,7 +31,8 @@ struct Point {
   // metres from its middle, along its own sides; half its size; which kind it is, and what it is made of
   @location(6) within: vec3f,
   @location(7) @interpolate(flat) half_size: vec3f,
-  @location(8) @interpolate(flat) kind: vec2u,
+  // and the number that a game gave it to look unlike others
+  @location(8) @interpolate(flat) kind: vec3u,
   // its own sides, one metre long
   @location(9) @interpolate(flat) side_x: vec3f,
   @location(10) @interpolate(flat) side_y: vec3f,
@@ -65,7 +66,7 @@ struct Point {
   out.within = corner * long;
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
-  out.kind = vec2u(u32(surface.z), max(u32(surface.w), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)));
+  out.kind = vec3u(u32(surface.z) & 3u, max(u32(surface.w), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), u32(surface.z) >> 2u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -149,7 +150,8 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
 @fragment fn fs(p: Point) -> @location(0) vec4f {
   let across = dpdx(p.place); let down = dpdy(p.place);
   // what is finer than a pixel would only flicker
-  let size_of_pixel = fwidth(p.within);
+  let within_right = dpdx(p.within); let within_down = dpdy(p.within);
+  let size_of_pixel = abs(within_right) + abs(within_down);
   let uv_across = dpdx(p.uv); let uv_down = dpdy(p.uv);
   let paint = textureSample(color_picture, pictures, p.uv);
   let bump = textureSample(normal_picture, pictures, p.uv).xyz * 2.0 - 1.0;
@@ -182,7 +184,22 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
   var made = Made(vec3f(1.0), vec4f(0.0), 0.0, 1.0, 0.0, 1.0);
-  if (!painted_on) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x != 0u), near, fine, frame.right.w > 0.0); }
+  // a picture of its stuff, if there is one, or else a pattern
+  let picture_of = frame.laid[min(kind, 15u)];
+  let is_laid = !painted_on && picture_of.x > 0.0;
+  var lean = vec3f(0.0);
+  if (is_laid) {
+    let here = p.within + select(vec3f(0.0), three(vec3i(i32(p.kind.z), 11, 5)) * 8.0, p.kind.z > 0u);
+    let on = laid_on(i32(picture_of.x) - 1, picture_of.y, here, within_right, within_down, side, frame.right.w > 0.0);
+    // large soft spots, so that one doesn't see the picture come again
+    made.tint = on.tint * picture_of.z * (0.86 + 0.28 * cloudy(here * 0.6 + 19.0));
+    made.open = on.open;
+    // the game's own roughness still counts: 0.6, what a thing has if nobody says anything, is the picture as it was made.
+    // Pits, and the dark between leaves, don't shine
+    made.rough = on.rough - 0.6 + 0.4 * (1.0 - on.open);
+    made.metal = select(1.0, on.metal, kind == METAL || kind == RUST);
+    lean = on.lean;
+  } else if (!painted_on) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x != 0u), near, fine, frame.right.w > 0.0); }
   // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
   let most = pixel * 0.7;
   // smooth paint and glass have no grain to see
@@ -191,7 +208,8 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
   let by_y = clamp(dpdy(made.high), -most, most) * much;
   // every blade of grass would throw its own dark edge in the low light of a lantern
   let even = vec4f(n, select(0.3, 1.4, kind == GRASS));
-  if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
+  if (is_laid) { n = normalize(n + p.side_x * lean.x + p.side_y * lean.y + p.side_z * lean.z); }
+  else if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
   var s: Surface;
   s.albedo = p.color * paint.rgb;
@@ -200,7 +218,9 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
   s.normal = n;
   let seen = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
   s.occlusion = more.r * seen;
-  s.albedo = mix(s.albedo * made.tint, made.over.rgb, made.over.a);
+  // nothing throws back more light than comes, however bright a spot of a surface's picture is
+  let limit = select(1e9, max(0.92, max(s.albedo.r, max(s.albedo.g, s.albedo.b))), is_laid);
+  s.albedo = min(mix(s.albedo * made.tint, made.over.rgb, made.over.a), vec3f(limit));
   s.roughness = clamp(s.roughness + made.rough * smoothstep(0.0, 0.3, s.roughness), 0.045, 1.0);
   s.metallic = select(s.metallic * made.metal, s.metallic, s.metallic < 0.0);
   s.occlusion *= made.open;

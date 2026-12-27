@@ -75,7 +75,7 @@ priv const MIRROR: u32 = 11
 priv const GLASS: u32 = 12
 priv const SEA: u32 = 13
 
-priv const FRAME_BYTES: u64 = 784
+priv const FRAME_BYTES: u64 = 1040
 /// Lamps in the frame.
 priv const LAMPS: u64 = 16
 priv const THING_BYTES: u32 = 80
@@ -123,6 +123,12 @@ struct Painter {
     light: sun.Sun
     /// What the corners and folds see of the sky. Not on the low level.
     seen: Option<lens.Occlusion> = .None
+    /// Pictures for things without any (surfaces.blood).
+    laid: Laid = Laid {}
+    /// Stuffs of materials without pictures, in models and figures that have come.
+    brought: Vec<kit.Stuff> = []
+    /// Whether the game wants the engine's pictures of surfaces.
+    pictured: bool = true
     /// Why the picture can't be painted. Empty while it can.
     wrong: str = ""
 }
@@ -151,14 +157,15 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.texture(id, 1, 1, 1, 1, .Rgba8, render.SAMPLED)
         p.out.write_texture(id, 0, 0, 1, 1, 4, color)
     }
-    p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture])
+    p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture, .TextureArray, .TextureArray, .Sampler])
+    p.laid_textures(1, 2, 1)
     p.out.texture(AROUND, around_size(level), around_size(level), 1, around_sizes(level), .Rgba16Float, render.SAMPLED | render.TARGET)
     for n in 0..around_sizes(level) {
         p.out.view(AROUND_VIEWS + n, AROUND, n, 0)
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL${lens.SHARPEN_WGSL}$TONE_WGSL$FINISH_WGSL"), (EDGES, EDGES_WGSL.replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
+    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$LAID_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (SEA, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$HEAVENS_WGSL$SEA_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL${lens.SHARPEN_WGSL}$TONE_WGSL$FINISH_WGSL"), (EDGES, EDGES_WGSL.replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
@@ -230,6 +237,8 @@ struct Ease {
     looks: u32
     /// Whether corners get darker.
     corners: bool
+    /// Whether stuffs show their pictures, or only the patterns.
+    laid: bool = true
 }
 priv const LOW: Ease = Ease { scale: 1.0, high: 100000.0, detail: 0.0, lamps: 4, looks: 4, corners: false }
 priv const MEDIUM: Ease = Ease { scale: 1.5, high: 1080.0, detail: 1.0, lamps: 12, looks: 8, corners: true }
@@ -301,21 +310,27 @@ priv fn Painter.resize(mut p: Painter, wide: u32, high: u32, inner: (u32, u32)) 
         p.out.view(GLOW_VIEWS + n, GLOW, n, 0)
         p.out.group(GLOW_GROUPS + n, ONE_LAYOUT, [(.Texture, GLOW_VIEWS + n), (.Sampler, SMOOTH)])
     }
-    let sky: u32 = WHITE
     if p.seen is .Some(o) {
         p.out.texture(NORMALS, wide, high, 1, 1, .Rgba16Float, use)
         let fitted = o
         fitted.fit(DEPTH, NORMALS, wide, high, mut p.out)
-        sky = fitted.picture()
         p.seen = .Some(fitted)
     }
-    p.out.group(OPEN_GROUP, SEEN_LAYOUT, [(.Texture, WHITE), (.Sampler, SMOOTH), (.Texture, AROUND)])
-    p.out.group(SEEN_GROUP, SEEN_LAYOUT, [(.Texture, sky), (.Sampler, SMOOTH), (.Texture, AROUND)])
+    p.seen_groups()
     p.out.group(DEPTH_GROUP, DEPTH_LAYOUT, [(.DepthTexture, DEPTH)])
     p.out.group(LIGHT_GROUP, ONE_LAYOUT, [(.Texture, LIGHT), (.Sampler, SMOOTH)])
     p.out.group(COLORS_GROUP, ONE_LAYOUT, [(.Texture, COLORS), (.Sampler, SMOOTH)])
     p.out.group(FINISH_GROUP, FINISH_LAYOUT, [(.Texture, LIGHT), (.Texture, GLOW_VIEWS), (.Sampler, SMOOTH)])
 }
+
+/// What each point sees of the sky, what a mirror sees, and the pictures of the stuffs.
+fn Painter.seen_groups(mut p: Painter) {
+    let sky = if p.seen is .Some(o) { o.picture() } else { WHITE }
+    for (id, first) in [(OPEN_GROUP, WHITE), (SEEN_GROUP, sky)] {
+        p.out.group(id, SEEN_LAYOUT, [(.Texture, first), (.Sampler, SMOOTH), (.Texture, AROUND), (.TextureArray, p.laid.colors), (.TextureArray, p.laid.reliefs), (.Sampler, REPEAT)])
+    }
+}
+fn Painter.free_seen_groups(mut p: Painter) { for id in [SEEN_GROUP, OPEN_GROUP] { p.out.free(id) } }
 
 /// Which meshes a shape is. Nothing: there is no such shape, or its file hasn't come yet.
 priv fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
@@ -330,6 +345,7 @@ priv fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
 fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
     while p.models.len() <= n { p.models.push([]) ; p.shines.push([]) }
     p.shines[n] = shines_of(m)
+    for i in 0..m.materials.len() { if !has_pictures(m, i) { p.brings(kit.Stuff.from_name(m.materials[i].name)) } }
     // a picture that several materials show in the same way is decoded once: colours, normals, and all the others
     let tickets: Vec<Option<u64>> = Vec.filled(m.images.len() * 3, Option<u64>.None)
     for piece in pieces(m) {
@@ -378,7 +394,10 @@ priv fn is_whole(head: texture.Info, result: [u8]) -> bool {
 /// A picture is decoded. False: it can't be used. One that nobody waits for any more is passed over.
 fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
     let .Some(head) = texture.read_head(result) else { return false }
-    if head.ticket.to_u64() >= p.tickets.len() || !is_whole(head, result) { return false }
+    if head.ticket.to_u64() >= p.tickets.len() { return false }
+    let whole = is_whole(head, result)
+    if p.surface_picture(head, result, whole) { return true }
+    if !whole { return false }
     let waiting = std.mem.replace(mut p.tickets[head.ticket.to_u64()], [])
     if waiting.is_empty() { return true }
     let id = p.next
@@ -446,6 +465,10 @@ fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Pic
         frame.clear()
         let _ = frame_bytes(mut frame, picture, detail, p.glows, lamps, aspect, inner.0.to_f32(), inner.1.to_f32())
     }
+
+    let _ = put(mut frame, p.laid_floats(picture.pictured))
+    p.wants_pictured(picture.pictured)
+    if picture.pictured { for t in picture.things { p.needs(t.stuff) } }
 
     // things of one shape stand together, so each shape is one draw
     let sorted: Vec<Vec<u64>> = []
@@ -780,5 +803,5 @@ fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
     // `max` would hide a size that is none
     if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()) { return false }
     put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0, .Cylinder => 2.0, _ => 0.0 }, t.stuff.code().to_f32()])
+        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0f32, .Cylinder => 2.0, _ => 0.0 } + (t.seed % 1024).to_f32() * 4.0, t.stuff.code().to_f32()])
 }
