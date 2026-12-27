@@ -29,3 +29,7 @@ chips, dust and ore. Bloodshot repeats the last meridian so that the texture wra
 The gas giant has fixed lighting. The planet and rings cast shadows on each other in
 `giant.mjs`, baked for a sun at (0.96, 0.53, -0.16) and an axial tilt of 0.40 radians
 around X followed by 0.29 around Z. Rebuild the maps if the light or tilt changes.
+
+The belt uses six sculpts. Reserve Shale and Breccia for the closest passes,
+Slate and Flint for the middle distance, Basalt and Schist for the far belt
+(480 and 396 triangles). Cinder is a 20-triangle fragment for particle fields.

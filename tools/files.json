@@ -31,5 +31,10 @@
   "starters/arena/assets/sun.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/arena/assets/terrace.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/arena/assets/thigh.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
-  "starters/arena/assets/track.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" }
+  "starters/arena/assets/track.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/basalt.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/breccia.glb": { "from": "made here", "licence": "MIT OR Apache-2.0", "large": "Baked surface maps for a near pass by the largest impact crater." },
+  "starters/space/assets/flint.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/schist.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/slate.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" }
 }

@@ -2,7 +2,7 @@
 import { part, plate, turn, sweep, rock, slab, tau, save } from './parts.mjs';
 
 import {giant} from './giant.mjs';
-import {shale} from './shale.mjs';
+import {belt} from './shale.mjs';
 import {fairing,clamps} from './panels.mjs';
 const enamel=fairing(), casing=clamps();
 
@@ -151,9 +151,9 @@ for (let i=0;i<4;i++) {
 }
 save('space','signal');
 
-shale();
+belt();
 {
-  const name='cinder', n=1;
+  const name='cinder', n=0;
   part([0xb4a6a6,.88],rock(n,n*3.2),[0,0,0],[.5,.4,.2],[1,.73,.92]);
   save('space',name, (x,y,z) => {
     const c = .3 + .3*Math.sin(6*x+4*y+z)**2 + .4*Math.cos(2*x+3*z)**4;
