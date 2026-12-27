@@ -234,8 +234,8 @@ struct Ease {
 priv const LOW: Ease = Ease { scale: 1.0, high: 100000.0, detail: 0.0, lamps: 4, looks: 4, corners: false }
 priv const MEDIUM: Ease = Ease { scale: 1.5, high: 1080.0, detail: 1.0, lamps: 12, looks: 8, corners: true }
 priv const HIGH: Ease = Ease { scale: 1.5, high: 100000.0, detail: 2.0, lamps: 16, looks: 12, corners: true }
-/// The steps of the pace, and what each costs the card beside the others. Measured on an Apple M4 in Slipstream: the light
-/// takes about 3 ms for each million pixels, and what is done for each pixel changes little. The painter begins on the third.
+/// The steps of the pace. On an Apple M4 in Slipstream the light takes about 3 ms for each million pixels, and what is done
+/// for each pixel changes little. The painter begins on the third.
 priv const STEPS: [Ease; 8] = [
     Ease { scale: 1.0, high: 432.0, detail: 0.0, lamps: 3, looks: 3, corners: false },
     Ease { scale: 1.0, high: 540.0, detail: 0.0, lamps: 4, looks: 4, corners: false },
@@ -247,7 +247,6 @@ priv const STEPS: [Ease; 8] = [
     // as sharp as a large sharp screen is
     Ease { scale: 1.5, high: 1760.0, detail: 2.0, lamps: 16, looks: 10, corners: true },
 ]
-priv const COSTS: [f32; 8] = [1.0, 1.5, 2.8, 3.9, 5.4, 7.1, 10.4, 18.5]
 priv const FIRST_STEP: u32 = 2
 
 /// How long pictures take on this computer. Only on the medium level, and only the page calls it, so written plays and
@@ -255,7 +254,7 @@ priv const FIRST_STEP: u32 = 2
 fn Painter.took(mut p: Painter, between: f32, work: f32) {
     if p.level != 1 { return }
     if p.pace.is_none() {
-        p.pace = .Some(kit.pace(FIRST_STEP, COSTS))
+        p.pace = .Some(kit.pace(FIRST_STEP, STEPS.len().to_u32()))
         p.ease = STEPS[FIRST_STEP.to_u64()]
     }
     if p.pace is .Some(now) {
@@ -267,6 +266,8 @@ fn Painter.took(mut p: Painter, between: f32, work: f32) {
 /// The size of the light for a screen of this size.
 fn Ease.size(e: Ease, wide: u32, high: u32) -> (u32, u32) {
     let part = (e.high / high.to_f32()).min(e.scale)
+    // a little larger than the screen costs time and shows nothing
+    if part > 1.0 && part < 1.15 { part = 1.0 }
     (std.num.clamp((wide.to_f32() * part).to_u32(), 1, 8192), std.num.clamp((high.to_f32() * part).to_u32(), 1, 8192))
 }
 

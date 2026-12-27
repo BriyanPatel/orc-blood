@@ -1,79 +1,112 @@
 namespace kit
 
 const COSTS: [f32; 7] = [1.0, 1.5, 2.2, 3.2, 4.6, 6.6, 9.0]
-/// A computer whose card needs so many milliseconds for a cost of 1, with a screen of 60 pictures a second. How often the
-/// step changed in so many pictures, and in the last half of them.
-fn watch(ms: f32, pictures: u64, uneven: f32, screen: f32) -> (Pace, u32, u32) {
-    let p = pace(2, COSTS)
+/// What the page measures on a chip that saves power: as long as there is little to do it runs up to three times slower, so
+/// that the time looks nearly the same whatever it has to do.
+fn sleepy(real: f32) -> f32 { real / (real / 9.4).clamp(0.33, 1.0) }
+/// A computer whose card needs so many milliseconds for a cost of 1. How often the step changed in the last half, and how
+/// many pictures came late there.
+fn watch(ms: f32, pictures: u64, uneven: f32, screen: f32, saves: bool) -> (Pace, u32, u32) {
+    let p = pace(2, 7)
     let r = dice(1, "computer")
-    let (all, lately) = (0u32, 0u32)
+    let (changes, late) = (0u32, 0u32)
     for i in 0..pictures {
-        let work = ms * COSTS[p.step.to_u64()] * (1.0 + uneven * r.range_f32(-1.0, 1.0))
-        let between = screen * (work / screen).ceil().max(1.0)
-        if p.took(between, work) { all += 1 ; if i > pictures / 2 { lately += 1 } }
+        let real = ms * COSTS[p.step.to_u64()] * (1.0 + uneven * r.range_f32(-1.0, 1.0))
+        let work = if saves { sleepy(real) } else { real }
+        let between = screen * (real / screen).ceil().max(1.0)
+        if i > pictures / 2 && between > 18.5 { late += 1 }
+        if p.took(between, work) && i > pictures / 2 { changes += 1 }
     }
-    (p, all, lately)
+    (p, changes, late)
 }
 test "a fast computer gets the richest picture, a slow one the cheapest, and both stay there" {
-    let (fast, _, a) = watch(0.4, 6000, 0.1, 16.667)
-    let (slow, _, b) = watch(14.0, 6000, 0.1, 16.667)
+    let (fast, a, _) = watch(0.4, 6000, 0.1, 16.667, false)
+    let (slow, b, _) = watch(14.0, 6000, 0.1, 16.667, false)
     assert fast.step == 6 && a == 0 && slow.step == 0 && b == 0
 }
-test "a far too slow one is helped within half a second" {
-    let p = pace(2, COSTS)
+test "a chip that saves power isn't taken for a slow one" {
+    // as an M4 in Slipstream: it reads 9.4 ms on the third step, and needs a third of it
+    let (p, changes, _) = watch(1.4, 6000, 0.1, 16.667, true)
+    assert p.step == 6 && changes == 0
+    // and it is there within fifteen seconds
+    let (early, _, _) = watch(1.4, 900, 0.1, 16.667, true)
+    assert early.step == 6
+}
+test "a step that is too much is seen for half a second and then left alone" {
+    let p = pace(2, 7)
+    // the fourth step is the last one that fits
+    let (bad, tries) = (0u32, 0u32)
+    for _ in 0..18000u64 {
+        let too_much = p.step > 3
+        let was = p.step
+        let _ = p.took(if too_much { 33.3 } else { 16.667 }, if too_much { 22.0 } else { 10.0 })
+        if too_much { bad += 1 }
+        if p.step > 3 && was == 3 { tries += 1 }
+    }
+    // five minutes: three tries, thirty pictures each at most
+    assert p.step == 3 && tries <= 3 && bad <= tries * 31
+}
+test "a far too slow one is helped within two seconds" {
+    let p = pace(2, 7)
     let took: f32 = 0.0
     while p.step == 2 { let _ = p.took(66.7, 60.0) ; took += 66.7 }
-    assert p.step == 0 && took < 2600.0
+    assert p.step == 0 && took < 2000.0
 }
 test "one that shows two pictures a second gets help within six seconds" {
-    let p = pace(2, COSTS)
+    let p = pace(2, 7)
     let took: f32 = 0.0
     while p.step > 0 { let _ = p.took(500.0, 480.0) ; took += 500.0 }
     assert took < 6100.0
 }
-test "one stutter just after a step up doesn't hold a fast computer down" {
-    let p = pace(2, COSTS)
-    while p.step == 2 { let _ = p.took(16.667, 1.0) }
-    // three seconds in which something else has the card
-    for _ in 0..30u64 { let _ = p.took(100.0, 90.0) }
-    assert p.step == 0
-    let pictures = 0u32
-    while p.step < 5 && pictures < 100000 { let _ = p.took(16.667, 0.5 * COSTS[p.step.to_u64()]) ; pictures += 1 }
-    // the step it had just taken is left alone for half a minute, the ones below it are not
-    assert pictures < 3600
-}
-test "no steps at all, or a single one, is no reason to stop" {
-    for costs in [Vec.new<f32>(), [1.0f32]] {
-        let p = pace(0, costs)
-        for _ in 0..200u64 { assert !p.took(16.667, 1.0) }
-        for _ in 0..200u64 { assert !p.took(66.0, 60.0) }
-        assert p.step == 0
-    }
-}
-test "single long pictures, as at the start, change nothing" {
-    let p = pace(2, COSTS)
-    for i in 0..3000u64 { if i % 25 == 3 { let _ = p.took(900.0, 850.0) } else { let _ = p.took(16.667, 7.0) } ; assert p.step >= 2 }
-}
-test "whatever the computer, it settles and pictures come in time" {
-    for k in 1..60u64 {
-        let ms = k.to_f32() * 0.12
-        let (p, _, lately) = watch(ms, 20000, 0.25, 16.667)
-        assert lately == 0
-        assert ms * COSTS[p.step.to_u64()] * 1.25 < 18.5 || p.step == 0
-    }
+test "whatever the computer, it settles and nearly all pictures come in time" {
+    for saves in [false, true] { for k in 1..50u64 {
+        let ms = k.to_f32() * 0.15
+        let (p, changes, late) = watch(ms, 40000, 0.2, 16.667, saves)
+        assert changes <= 2 && p.step.to_u64() < 7
+        assert late < 200 || p.step == 0
+    } }
 }
 test "a fast screen doesn't make it greedy or afraid" {
-    let (p, _, lately) = watch(1.5, 20000, 0.1, 8.333)
-    assert lately == 0 && p.step >= 3
+    let (p, changes, _) = watch(1.5, 20000, 0.1, 8.333, false)
+    assert changes <= 2 && p.step >= 4
+}
+test "a scene that is heavy in every round doesn't send it up and down" {
+    let p = pace(2, 7)
+    let changes = 0u32
+    // sixteen seconds a round, two of them with three times as much in it; ten minutes
+    for i in 0..36000u64 {
+        let ms = if i % 960 > 840 { 3.3f32 } else { 1.1f32 }
+        let work = ms * COSTS[p.step.to_u64()]
+        if p.took(16.667 * (work / 16.667).ceil().max(1.0), work) { changes += 1 }
+    }
+    assert changes < 24
 }
 test "pictures that are late for another reason change nothing" {
-    let p = pace(3, COSTS)
+    let p = pace(3, 7)
     // the game itself is slow, and the card has little to do
     for _ in 0..3000u64 { let _ = p.took(33.3, 3.0) }
     assert p.step == 3
 }
-test "a computer that gets hot goes down once and doesn't jump back and forth" {
-    let p = pace(2, COSTS)
+test "a browser that shows only thirty a second still gets a good picture" {
+    let p = pace(2, 7)
+    for _ in 0..6000u64 { let _ = p.took(33.333, sleepy(1.2 * COSTS[p.step.to_u64()]) * 1.4) }
+    assert p.step >= 2
+}
+test "one stutter just after a step up doesn't hold a fast computer down" {
+    let p = pace(2, 7)
+    while p.step == 2 { let _ = p.took(16.667, 1.0) }
+    // three seconds in which something else has the card
+    for _ in 0..30u64 { let _ = p.took(100.0, 90.0) }
+    let pictures = 0u32
+    while p.step < 5 && pictures < 100000 { let _ = p.took(16.667, 0.5 * COSTS[p.step.to_u64()]) ; pictures += 1 }
+    assert pictures < 4500
+}
+test "single long pictures, as at the start, change nothing" {
+    let p = pace(2, 7)
+    for i in 0..3000u64 { if i % 25 == 3 { let _ = p.took(900.0, 850.0) } else { let _ = p.took(16.667, 7.0) } ; assert p.step >= 2 }
+}
+test "a computer that gets hot goes down and doesn't jump back and forth" {
+    let p = pace(2, 7)
     let changes = 0u32
     for i in 0..60000u64 {
         // after a while the card is a third slower whenever it has much to do
@@ -81,12 +114,20 @@ test "a computer that gets hot goes down once and doesn't jump back and forth" {
         let work = ms * COSTS[p.step.to_u64()]
         if p.took(16.667 * (work / 16.667).ceil().max(1.0), work) { changes += 1 }
     }
-    assert changes < 12
+    assert changes < 20
 }
-test "pauses, no answers and odd numbers are passed over" {
-    let p = pace(2, COSTS)
+test "no steps at all, or a single one, is no reason to stop" {
+    for steps in [0u32, 1] {
+        let p = pace(3, steps)
+        for _ in 0..200u64 { assert !p.took(16.667, 1.0) }
+        for _ in 0..200u64 { assert !p.took(66.0, 60.0) }
+        assert p.step == 0
+    }
+}
+test "no answers and odd numbers are passed over" {
+    let p = pace(2, 7)
     for _ in 0..500u64 {
         for (a, b) in [(3000.0f32, 5.0f32), (16.0, 0.0), (std.f32.NAN, 5.0), (16.0, std.f32.INFINITY), (-1.0, 3.0)] { assert !p.took(a, b) }
     }
-    assert p.step == 2 && pace(9, []).step == 0
+    assert p.step == 2
 }
