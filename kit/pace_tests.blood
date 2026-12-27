@@ -211,3 +211,33 @@ test "any numbers, more steps than there can be, and an hour of calm" {
     for _ in 0..200000u64 { let _ = p.took(16.667, 2.0) }
     assert p.step == 7
 }
+
+/// The same, and how often the step changed among the last ones, and the lowest it was on there.
+fn changes(mut p: Pace, takes: [f32], pictures: u64, last: u64) -> (u32, u32) {
+    let (n, lowest) = (0u32, 1000u32)
+    for i in 0..pictures {
+        let work = takes[p.step.to_u64()]
+        let changed = p.took(16.667 * (work / 16.667).ceil().max(1.0), work)
+        if i + last >= pictures { if changed { n += 1 } ; lowest = std.num.min(lowest, p.step) }
+    }
+    (n, lowest)
+}
+test "a step on trial that is far too much costs one step and not the one that held" {
+    let p = pace(2, 8)
+    // the second step holds; the third takes three pictures' time. Ten minutes, and the last five of them
+    let (n, lowest) = changes(mut p, [8.0f32, 13.0, 35.0, 45.0, 55.0, 65.0, 75.0, 85.0], 36000, 18000)
+    assert p.step == 1 && lowest == 1 && n <= 4
+}
+test "a scene that is far too heavy again and again is no stutter" {
+    let p = pace(5, 8)
+    let downs = 0u32
+    // two seconds out of twenty-five, for twenty minutes, and the last ten of them: that is 24 such scenes
+    for i in 0..72000u64 {
+        let heavy = i % 1500 >= 1380 && p.step >= 5
+        let was = p.step
+        let _ = p.took(if heavy { 50.0 } else { 16.667 }, if heavy { 45.0 } else { 9.0 })
+        if i >= 36000 && p.step < was { downs += 1 }
+    }
+    // it goes back to such a step at most twice, and twice down each time
+    assert downs <= 4
+}

@@ -96,14 +96,17 @@ pub fn Pace.took(mut p: Pace, between: f32, work: f32) -> bool {
     // far too slow: nobody should have to wait for a whole window. It may be a stutter that has nothing to do with the
     // picture, so the way back is short as well
     if half_late && gone > 500.0 && below(p.late, 0.5) > 40.0 {
-        if p.step == 0 { p.late.clear() ; p.works.clear() ; return false }
-        p.go(p.step - std.num.min(p.step, 2), false)
-        p.ceiling = p.step
-        p.rest = SOON
+        // a step on trial is simply too much, and the one before it was not
+        if p.trial { p.down(1, 4) ; return true }
+        if p.step == 0 { p.good = 0 ; p.late.clear() ; p.works.clear() ; return false }
+        // a second time on the same step is no stutter any more
+        let first = p.patience[p.step.to_u64()] == REST
+        p.down(2, 2)
+        if first { p.rest = SOON }
         return true
     }
     if half_late && n >= SHORT && !p.trial {
-        if p.step == 0 { p.late.clear() ; p.works.clear() ; return false }
+        if p.step == 0 { p.good = 0 ; p.late.clear() ; p.works.clear() ; return false }
         p.down(if below(p.works, 0.5) > FAR_MS { 2 } else { 1 }, 2)
         return true
     }
@@ -119,7 +122,7 @@ pub fn Pace.took(mut p: Pace, between: f32, work: f32) -> bool {
         return too_much
     }
     if late > LATE_MS && work > CARD_MS {
-        if p.step == 0 { return false }
+        if p.step == 0 { p.good = 0 ; return false }
         p.down(1, 2)
         return true
     }
