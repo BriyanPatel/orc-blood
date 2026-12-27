@@ -30,9 +30,10 @@ async function open() {
   const adapter = await navigator.gpu.requestAdapter(tool ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
   if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
   const device = await adapter.requestDevice();
-  const answer = await fetch('game.wasm');
-  if (!answer.ok) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
-  const module = await WebAssembly.compile(await answer.arrayBuffer());
+  const answer = await fetch('game.wasm'), code = answer.ok ? await pieces('game.wasm', answer) : null;
+  coming.done.add('game.wasm');
+  if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
+  const module = await WebAssembly.compile(code);
   const level = LEVELS[params.get('level')] ?? 1, seed = /^\d+$/.test(params.get('seed') ?? '') ? BigInt(params.get('seed')) : 1n;
   const game = new Game(module, { seed, level });
   document.title = game.about.name;
@@ -40,19 +41,35 @@ async function open() {
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
   return { game, host, module, words: new Words(document.querySelector('#words')) };
 }
-/** `heard` is called with each piece that arrives, and with how much of the file is there, 0 to 1. */
-async function file(path, heard = null) {
-  const answer = await fetch(`assets/${path.split('/').map(encodeURIComponent).join('/')}`).catch(() => null);
-  if (answer?.ok && !(heard && answer.body)) return new Uint8Array(await answer.arrayBuffer());
-  if (answer?.ok) {
-    // A host that packs a file says its packed size, and here it comes unpacked: so it is never quite there before it is.
-    const parts = [], from = answer.body.getReader(), size = Number(answer.headers.get('content-length')) || Infinity;
-    let got = 0;
-    try {
-      for (let r; !(r = await from.read()).done;) { parts.push(r.value); got += r.value.length; heard(Math.min(got / size, 0.95)); }
-      return new Uint8Array(await new Blob(parts).arrayBuffer());
-    } catch { /* it broke off on the way: then it didn't come */ }
-  }
+/** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
+ *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
+const coming = {
+  sizes: JSON.parse(document.querySelector('#orc-files')?.textContent || 'null'),
+  got: new Map(), done: new Set(), wanted: null, news: performance.now(), most: 0,
+  heard(name, bytes = 0) { this.news = performance.now(); this.got.set(name, (this.got.get(name) ?? 0) + bytes); },
+  /** 0 to 1, and never back. Before the game says what it wants, everything in the folder counts. */
+  part() {
+    const all = this.wanted ? ['game.wasm', ...this.wanted] : this.sizes ? Object.keys(this.sizes) : ['game.wasm'], known = (n) => this.sizes?.[n] > 0;
+    let there = 0, whole = 0;
+    // One that isn't in the folder, or is empty, weighs next to nothing and takes nothing from the others.
+    for (const n of all) { const size = known(n) ? this.sizes[n] : 1; whole += size; there += this.done.has(n) ? size : known(n) ? Math.min(this.got.get(n) ?? 0, size * 0.99) : 0; }
+    return (this.most = Math.max(this.most, (this.wanted || this.sizes ? 1 : 0.1) * there / whole));
+  },
+};
+/** The bytes of an answer, told piece by piece as they arrive. Null when it breaks off. */
+async function pieces(name, answer) {
+  try {
+    if (!answer.body) return new Uint8Array(await answer.arrayBuffer());
+    const parts = [], from = answer.body.getReader();
+    for (let r; !(r = await from.read()).done;) { parts.push(r.value); coming.heard(name, r.value.length); }
+    return new Uint8Array(await new Blob(parts).arrayBuffer());
+  } catch { return null; }
+}
+async function file(path) {
+  const name = `assets/${path}`, answer = await fetch(`assets/${path.split('/').map(encodeURIComponent).join('/')}`).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
+  coming.done.add(name);
+  coming.heard(name);
+  if (bytes) return bytes;
   note({ kind: 'file', text: `assets/${path} didn't come` });
   return null;
 }
@@ -80,12 +97,12 @@ function curtain(name) {
   track.style.cssText = 'width:min(240px,60vw);height:2px;background:#ffffff1c';
   line.style.cssText = 'height:100%;width:0;background:#c9ced8';
   stopped.before(page);      // whatever stops the game has to be seen over it
-  return { show: (part) => { line.style.width = `${Math.round(part * 100)}%`; }, end: () => page.remove() };
+  return { name: (text) => { title.textContent = text; }, show: (part) => { line.style.width = `${Math.round(part * 100)}%`; }, end: () => page.remove() };
 }
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, words }) {
+function live({ game, host, module, words }, cover) {
   const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const look = [0, 0], point = [0, 0];
@@ -117,15 +134,15 @@ function live({ game, host, module, words }) {
     const w = new Worker('worker.js', { type: 'module' });
     w.postMessage({ module });
     w.busy = 0;
-    w.onmessage = ({ data }) => { w.busy -= 1; heard(); if (data.error) wrong(Error(data.error)); else if (running) game.jobDone(data.result); };
+    w.onmessage = ({ data }) => { w.busy -= 1; coming.news = performance.now(); if (data.error) wrong(Error(data.error)); else if (running) game.jobDone(data.result); };
     w.onerror = (e) => wrong(Error(e.message || 'a background worker failed'));
     return w;
   });
-  let asked = 0, answered = 0, news = performance.now();
-  const there = new Map(), heard = (i, part) => { news = performance.now(); if (part !== undefined) there.set(i, part); };
+  let asked = 0, answered = 0;
+  coming.wanted = [];
   const background = () => {
     // One that doesn't come is an answer, too.
-    for (const { i, path } of game.wants()) { asked += 1; file(path, (part) => heard(i, part)).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; heard(i, 1); }); }
+    for (const { i, path } of game.wants()) { asked += 1; coming.wanted.push(`assets/${path}`); file(path).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
     for (;;) {
       const free = workers.filter((w) => w.busy < 2).sort((a, b) => a.busy - b.busy)[0], job = free && game.job();
       if (!job) return;
@@ -185,15 +202,13 @@ function live({ game, host, module, words }) {
   // Nothing is stepped or drawn before the files are there that the game wants at once, and what is made of them.
   // Otherwise the scene comes piece by piece, and somebody walks before there is a floor. What it wants later holds
   // nothing up. No picture is asked for here, so it goes on in a hidden page as well.
-  const cover = curtain(game.about.name);
   (async () => {
     // Somebody on a slow line waits as long as something comes.
-    for (heard(); running && performance.now() - news < PATIENCE; await new Promise((done) => { setTimeout(done, 30); })) {
+    for (coming.news = performance.now(); running && performance.now() - coming.news < PATIENCE; await new Promise((done) => { setTimeout(done, 30); })) {
       background();
       const why = game.problem();
       if (why) throw Error(why);
       if (answered === asked && workers.every((w) => !w.busy)) break;
-      cover.show(asked ? [...there.values()].reduce((a, b) => a + b, 0) / asked : 0);
     }
     if (!running) return;
     // The first picture takes long, because all shaders are made for it. It is made behind the curtain, and neither the
@@ -242,4 +257,10 @@ if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
   window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
-} else open().then(async (o) => { await keyboard(o.game.about); if (running) live(o); }).catch((e) => { note(plain(e)); stop('This game can’t start here', e.message); });
+} else {
+  // The name stands in the page's title before the game itself is there.
+  const cover = curtain(coming.sizes ? document.title : ''), moves = setInterval(() => { if (running) cover.show(coming.part()); else clearInterval(moves); }, 50);
+  open().then(async (o) => { cover.name(o.game.about.name); await keyboard(o.game.about); if (running) live(o, cover); }).catch((e) => { note(plain(e)); stop('This game can’t start here', e.message); });
+  const done = cover.end;
+  cover.end = () => { clearInterval(moves); done(); };
+}

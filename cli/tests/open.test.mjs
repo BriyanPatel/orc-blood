@@ -238,9 +238,15 @@ test('the game begins when its files are there and what is made of them, and wha
     assert.ok(await late.evaluate(() => window.longest) < 900, 'the long first picture is told to nobody');
     await late.close();
 
-    // A slow line: a byte now and then, 45 seconds in all. As long as something comes, the game waits for it.
+    // A slow line whose host doesn't say how long a file is, as those that pack on the way: 45 seconds in all. As long as something comes, the game waits for it.
     let line = null;
-    const slow = http.createServer((ask, answer) => { http.request(o.url + ask.url.slice(1), { headers: { host: new URL(o.url).host } }, (r) => { answer.writeHead(r.statusCode, r.headers); if (ask.url.startsWith('/assets/')) { answer.flushHeaders(); line = answer; r.resume(); } else r.pipe(answer); }).end(); });
+    // Beside it an empty file, and one that isn't there: neither may stop the line.
+    fs.writeFileSync(g.file('assets/colours.txt'), 'x'.repeat(60000));
+    fs.writeFileSync(g.file('assets/empty.txt'), '');
+    fs.writeFileSync(g.file('game/game.blood'), g.read('game/game.blood').toString().replace('"colours.txt"', '"colours.txt", "gone.txt", "empty.txt"'));
+    assert.ok(await until(async () => (await ask(`${o.url}game.wasm`)).text.includes('gone.txt') && (await ask(o.url)).text.includes('"assets/empty.txt":0')), o.said());
+    const code = Number((await ask(`${o.url}game.wasm`)).text.length > 0 && fs.statSync(g.file('.orc/game.wasm')).size);
+    const slow = http.createServer((ask, answer) => { http.request(o.url + ask.url.slice(1), { headers: { host: new URL(o.url).host } }, (r) => { const { 'content-length': _, ...head } = r.headers; answer.writeHead(r.statusCode, head); if (ask.url === '/assets/colours.txt') { answer.flushHeaders(); line = answer; r.resume(); } else r.pipe(answer); }).end(); });
     await new Promise((done) => { slow.listen(0, '127.0.0.1', done); });
     try {
       const p = await browser.newPage({ viewport: { width: 640, height: 360 } });
@@ -249,20 +255,27 @@ test('the game begins when its files are there and what is made of them, and wha
       await p.goto(`http://127.0.0.1:${slow.address().port}/`);
       assert.ok(await until(async () => line && await p.locator('#loading').isVisible()));
       const widths = [];
-      for (const piece of ['r', 'e', 'd']) {
+      for (const piece of ['x', 'y', 'z'].map((c) => c.repeat(20000))) {
         await new Promise((done) => { line.write(piece, done); });
         await new Promise((done) => { setTimeout(done, 150); });
         await p.clock.runFor(15000);
-        assert.equal(await p.evaluate(() => window.first ?? null), null, `still waiting after "${piece}"`);
+        assert.equal(await p.evaluate(() => window.first ?? null), null, `still waiting after ${widths.length + 1} pieces`);
         widths.push(await p.evaluate(() => parseFloat(document.querySelector('#loading div div').style.width)));
       }
-      line.end('\n');
-      assert.deepEqual(widths, [25, 50, 75], 'the line moves with what has arrived of a file');
+      line.end();
+      for (const [i, w] of widths.entries()) assert.ok(Math.abs(w - 100 * (code + Math.min((i + 1) * 20000, 59400)) / (code + 60000)) <= 1.5, `the line follows the bytes: ${widths}`);
       await new Promise((done) => { setTimeout(done, 150); });
       await p.clock.runFor(1000);
       assert.match(await first(p) ?? '', /files 1 jobs 2 steps 0/);
       await p.close();
     } finally { slow.close(); slow.closeAllConnections(); }
+
+    // The name is there before the game itself.
+    const early = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    await early.route('**/game.wasm', () => {});
+    await early.goto(o.url);
+    assert.ok(await until(async () => (await early.locator('#loading').innerText().catch(() => '')).trim() === 'Test square', 5000));
+    await early.close();
 
     // A file that fails is an answer; one that never comes, not a byte of it, holds the game up for 20 seconds and no longer.
     for (const [how, wait] of [[(r) => r.abort(), 0], [() => {}, 21000]]) {

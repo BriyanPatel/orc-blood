@@ -24,6 +24,8 @@ test('a game without a fault: the folder, its licences, and what others put ther
     assert.deepEqual(files(g), [...web, 'game.wasm', 'licences.html', 'assets/colours.txt', 'assets/extra.txt'].sort());
     const page = g.read('publish/index.html').toString(), licences = g.read('publish/licences.html').toString();
     assert.match(page, /<title>Test &lt;square&gt; &amp; more<\/title>/);
+    const sizes = JSON.parse(/id="orc-files">(.*?)<\/script>/.exec(page)[1]);
+    assert.deepEqual(sizes, Object.fromEntries(['game.wasm', 'assets/colours.txt', 'assets/extra.txt'].map((f) => [f, g.read(`publish/${f}`).length])));
     assert.match(page, /rel="license" href="licences\.html"/);
     for (const what of [/Made by &lt;nobody&gt; &amp; friends/, /The engine, ORC BLOOD/, /Apache License/, /Blood 0\.0\.23/, /Unicode/]) assert.match(licences, what);
     // The guard's list and the texts name the same addresses: no more, and none is missing.

@@ -8,7 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { Game } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { inLine } from './line.mjs';
-import { asProblem, build, filesIn, findGame, isGameError } from './project.mjs';
+import { asProblem, build, filesIn, findGame, isGameError, pageOf, sizesOf } from './project.mjs';
 import { options, print, stopped, tell } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
 
@@ -84,7 +84,7 @@ function serve(game, now, port) {
     if (!file) return send(404, 'text/plain', 'there is no such file');
     let body;
     try { body = fs.readFileSync(file); } catch { return send(404, 'text/plain', 'the file is just gone'); }
-    if (name === 'index.html') body = body.toString().replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
+    if (name === 'index.html') body = pageOf(body.toString(), now.name, sizesOf(game, now.wasm)).replace('</html>', '<script type="module" src="orc-reload.js"></script>\n</html>');
     return send(200, TYPES[path.extname(name)] ?? 'application/octet-stream', body);
   });
   const say = (event, data = '') => { for (const l of listeners) l.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
@@ -123,7 +123,7 @@ export async function open(argv, { json = false } = {}) {
   let seen = state(game, everything), built = state(game, code);
   const first = await make();
   if (!first.module) return { verdict: 'fail', problems: first.problems, lines: ['The game doesn\'t build or doesn\'t begin, so there is nothing to play yet.'] };
-  const now = { wasm: first.bytes }, { about } = first, made = await serve(game, now, port);
+  const { about } = first, now = { wasm: first.bytes, name: about.name }, made = await serve(game, now, port);
   ({ server } = made);
   const url = `http://127.0.0.1:${server.address().port}/`, way = opener({ json, asked: named['no-browser'], tty: !!process.stdout.isTTY, env: process.env, platform: process.platform });
   const keys = about.actions.filter((a) => a.keys.length).map((a) => `${a.name}: ${a.keys.join(' or ')}`);
@@ -156,6 +156,7 @@ export async function open(argv, { json = false } = {}) {
         continue;
       }
       now.wasm = r.bytes;
+      now.name = r.about.name;
     }
     tell('the page begins anew');
     made.say('built');

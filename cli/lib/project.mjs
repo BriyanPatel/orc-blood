@@ -97,6 +97,15 @@ export async function build(game) {
   return wrong.length ? { problems: wrong, bytes } : { module, bytes, problems: [] };
 }
 
+/** The page of a game with its name and the size of each file that it will load: { 'game.wasm': bytes, 'assets/..': bytes }. */
+export function pageOf(page, name, sizes, more = '') {
+  const html = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const out = page.replace(/<title>[^<]*<\/title>/, () => `<title>${html(name)}</title>\n${more}<script type="application/json" id="orc-files">${JSON.stringify(sizes).replaceAll('<', '\\u003c')}</script>`);
+  if (out === page) throw stopped('the page has no title to write the game\'s name into', 'This is a fault of orc. Please report it.');
+  return out;
+}
+export const sizesOf = (game, wasm) => ({ 'game.wasm': wasm.length, ...Object.fromEntries(filesIn(path.join(game, 'assets')).map((f) => [`assets/${f}`, fs.statSync(path.join(game, 'assets', f), { throwIfNoEntry: false })?.size ?? 0])) });
+
 /** Reads what the game asks for from assets/. Capitals count here, also on a Mac, because they do on the web. */
 export function reader(game) {
   const names = new Set(filesIn(path.join(game, 'assets')));

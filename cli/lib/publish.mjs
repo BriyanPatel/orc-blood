@@ -9,7 +9,7 @@ import { CLI } from './browser.mjs';
 import { judge } from './check.mjs';
 import { inLine } from './line.mjs';
 import { NOBODY } from './new.mjs';
-import { filesIn, findGame, short } from './project.mjs';
+import { filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
 import { options, stopped } from './say.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
@@ -43,8 +43,7 @@ ${parts.map(([title, text], i) => `<h2 id="part${i}">${html(title)}</h2>\n<pre>$
 
 function writeFolder(game, to, bytes, about) {
   const put = (f, b) => { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.writeFileSync(path.join(to, f), b); }, web = path.join(CLI, 'web'), hints = [];
-  const page = fs.readFileSync(path.join(web, 'index.html'), 'utf8'), named = page.replace(/<title>[^<]*<\/title>/, `<title>${html(about.name)}</title>\n<link rel="license" href="licences.html">\n<link rel="icon" href="data:,">`);
-  if (named === page) throw stopped('the page has no title to write the game\'s name into', 'This is a fault of orc. Please report it.');
+  const named = pageOf(fs.readFileSync(path.join(web, 'index.html'), 'utf8'), about.name, sizesOf(game, bytes), '<link rel="license" href="licences.html">\n<link rel="icon" href="data:,">\n');
   for (const f of filesIn(web)) if (f !== 'index.html') put(f, fs.readFileSync(path.join(web, f)));
   put('index.html', named);
   put('game.wasm', bytes);
