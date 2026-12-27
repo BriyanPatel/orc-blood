@@ -1,9 +1,8 @@
 // orc new: a small game that runs, copied from a starter, with a copy of the engine's packages it needs beside it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { me, quoted } from './open.mjs';
 import { filesIn, sum } from './project.mjs';
-import { options, stopped } from './say.mjs';
+import { me, options, quoted, stopped } from './say.mjs';
 import { BLOOD } from './tools.mjs';
 import { REPO, engine as thisEngine } from './version.mjs';
 
@@ -130,7 +129,7 @@ export async function create(argv) {
   if (!all.length) throw stopped('there are no starters here', `They lie in ${path.join(REPO, 'starters')}. Bring the engine's repository up to date.`);
   if (named.from === undefined || !all.includes(named.from)) throw stopped(named.from === undefined ? 'it does not say which starter' : `there is no starter ${named.from}`, `There are: ${all.join(', ')}. For example: orc new ${plain[0] ?? 'my-game'} --from ${all[0]}`);
   if (plain.length !== 1) throw stopped('it needs one name for the new folder', `For example: orc new my-game --from ${named.from}`);
-  const to = path.resolve(plain[0]), name = path.basename(to), from = path.join(REPO, 'starters', named.from), taken = (there = []) => stopped(`${to === process.cwd() ? 'this folder' : plain[0]} is there already and not empty${there.length ? `: it holds ${there.slice(0, 3).join(', ')}${there.length > 3 ? ` and ${there.length - 3} more` : ''}` : ''}`, 'Take an empty folder, or name one that is not there yet.');
+  const to = path.resolve(plain[0]), name = path.basename(to), from = path.join(REPO, 'starters', named.from), here = to === process.cwd(), taken = (there = []) => stopped(`${here ? 'this folder' : plain[0]} is there already and not empty${there.length ? `: it holds ${there.slice(0, 3).join(', ')}${there.length > 3 ? ` and ${there.length - 3} more` : ''}` : ''}`, 'Take an empty folder, or name one that is not there yet.');
   if (!GOOD.test(name) || /\s$/.test(plain[0])) throw stopped(`"${name}" is no good name for a folder`, FORBIDDEN);
   const there = fs.lstatSync(to, { throwIfNoEntry: false });
   if (there?.isSymbolicLink()) throw stopped(`${plain[0]} is a link to somewhere else`, 'Name the folder itself.');
@@ -150,7 +149,7 @@ export async function create(argv) {
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
   return {
     verdict: 'pass', folder: plain[0], starter: named.from, engine: names, version, commit,
-    lines: [`Made ${plain[0]} from the starter ${named.from}, with ORC BLOOD ${version}: ${names.join(', ') || 'nothing'}.`, 'Next:', `  cd ${quoted(plain[0])}`, '  read AGENTS.md there: the rules, and how to make this starter your own', `  ${me()} check        # is all well?`, `  ${me()} see          # what does it look like?`, 'To play it, a person runs this and stops it with Ctrl+C:', `  ${me()} open ${quoted(to)}`], play: `${me()} open ${quoted(to)}`,
+    lines: [`Made ${here ? 'the game in this folder' : plain[0]} from the starter ${named.from}, with ORC BLOOD ${version}: ${names.join(', ') || 'nothing'}.`, 'Next:', ...(here ? [] : [`  cd ${quoted(plain[0])}`]), '  read AGENTS.md there: the rules, and how to make this starter your own', `  ${me()} check        # is all well?`, `  ${me()} see          # what does it look like?`, 'To play it, a person runs this and stops it with Ctrl+C:', `  ${me()} open ${quoted(to)}`], play: `${me()} open ${quoted(to)}`,
     unchecked: ['whether it builds on this computer: orc check does that'],
   };
 }

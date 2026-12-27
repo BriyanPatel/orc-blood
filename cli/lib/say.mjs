@@ -6,6 +6,9 @@
 //   problems   [{ what, where?, fix }]: what is wrong, where it is, what to do
 //   hints      the same for what may be meant so; they change no verdict
 //   unchecked  sentences: what nobody looked at. Only pass or fail need them
+import fs from 'node:fs';
+import path from 'node:path';
+
 export const CODES = { pass: 0, fail: 1, void: 2 };
 
 /** Ends a command without a verdict: something it needs isn't there, or it was called wrongly. */
@@ -14,13 +17,23 @@ export class Stopped extends Error {
 }
 export const stopped = (what, fix, where) => new Stopped(what, fix, where);
 
+export const quoted = (f) => (/^[\w./-]+$/.test(f) ? f : `'${f.replaceAll('\'', '\'\\\'\'')}'`);
+/** How this very command is called on this computer, for a line that somebody copies. */
+export function me(env = process.env) {
+  const own = fs.realpathSync(path.join(import.meta.dirname, '../orc.mjs'));
+  const found = (env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, 'orc')).find((f) => fs.existsSync(f));
+  return found && fs.realpathSync(found) === own ? 'orc' : `node ${quoted(own)}`;
+}
+/** Whoever copies "Run: orc doctor" gets nowhere when no `orc` is installed. In --json it stays the short name. */
+const callable = (fix) => fix?.replace(/: orc (?=[a-z])/g, () => `: ${me()} `);
+
 export function print(command, answer, json) {
   const { verdict, lines = [], problems = [], hints = [], unchecked = [], ...more } = answer;
   if (json) process.stdout.write(`${JSON.stringify({ command, verdict, exit: CODES[verdict], problems, ...(hints.length && { hints }), ...(unchecked.length && { unchecked }), ...more }, null, 1)}\n`);
   else {
     const out = [...lines];
-    for (const p of problems) out.push(`WRONG  ${p.where ? `${p.where}: ` : ''}${p.what}`, `       Do: ${p.fix}`);
-    for (const p of hints) out.push(`LOOK   ${p.where ? `${p.where}: ` : ''}${p.what}`, `       If it isn't meant so: ${p.fix}`);
+    for (const p of problems) out.push(`WRONG  ${p.where ? `${p.where}: ` : ''}${p.what}`, `       Do: ${callable(p.fix)}`);
+    for (const p of hints) out.push(`LOOK   ${p.where ? `${p.where}: ` : ''}${p.what}`, `       If it isn't meant so: ${callable(p.fix)}`);
     if (unchecked.length) out.push('Not checked:', ...unchecked.map((u) => `  - ${u}`));
     out.push({ pass: 'PASS', fail: `FAIL, ${problems.length === 1 ? '1 problem' : `${problems.length} problems`}`, void: 'DOESN\'T COUNT, nothing was judged' }[verdict]);
     process.stdout.write(`${out.join('\n')}\n`);

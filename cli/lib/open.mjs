@@ -10,6 +10,7 @@ import { CLI } from './browser.mjs';
 import { inLine } from './line.mjs';
 import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, sizesOf } from './project.mjs';
 import { options, print, stopped, tell } from './say.mjs';
+export { me, quoted } from './say.mjs';
 import { ONLY_HERE, TYPES } from './stage.mjs';
 
 export const help = `orc open [FOLDER] [--no-browser] [--port N] [--json]
@@ -34,14 +35,6 @@ export function opener({ asked, json, tty, env, platform }) {
   if (env.DISPLAY || env.WAYLAND_DISPLAY) return { program: 'xdg-open' };
   return { why: 'there is no screen here' };
 }
-
-/** How this very command is called on this computer, for a line that somebody copies. */
-export function me(env = process.env) {
-  const own = fs.realpathSync(path.join(CLI, 'orc.mjs'));
-  const found = (env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, 'orc')).find((f) => fs.existsSync(f));
-  return found && fs.realpathSync(found) === own ? 'orc' : `node ${quoted(own)}`;
-}
-export const quoted = (f) => (/^[\w./-]+$/.test(f) ? f : `'${f.replaceAll('\'', '\'\\\'\'')}'`);
 
 // Only here and never in the game itself: orc publish doesn't take it along.
 const RELOAD = `// orc open: begins anew when the game was built again, and says it when a change doesn't build.

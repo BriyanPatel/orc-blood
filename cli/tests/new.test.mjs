@@ -99,6 +99,10 @@ test('a path is taken as it is said, an odd name and a link are not, and nothing
   assert.deepEqual(fs.readdirSync(path.join(at, 'real')), []);
   const text = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'my space', '--from', 'tiny'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_REPO: repo } }).stdout;
   assert.match(text, /cd 'my space'/);
+  fs.mkdirSync(path.join(at, 'inside'));
+  const here = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', '.', '--from', 'tiny'], { cwd: path.join(at, 'inside'), encoding: 'utf8', env: { ...process.env, ORC_REPO: repo } }).stdout;
+  assert.match(here, /^Made the game in this folder from the starter tiny/);
+  assert.ok(!/ cd /.test(here));
 });
 
 test('hidden things of an agent or a Mac are not in the way and stay; what a new game would bring itself is, and it is named', () => {
