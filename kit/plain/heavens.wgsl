@@ -136,13 +136,16 @@ fn stars_on(way: vec3f, many: f32, part: f32, bright: f32, which: i32) -> vec3f 
   let cell = vec3i(vec2i(floor(grid)), i32(p.z) + which * 8);
   if (chance(cell, 0u) >= part) { return vec3f(0.0); }
   let off = length(fract(grid) - 0.5 - (vec2f(chance(cell, 3u), chance(cell, 4u)) - 0.5) * 0.6);
-  // a little more than one pixel, however large the picture is: a star has no size
-  let pixel = length(frame.up.xyz) * 2.0 * frame.size.w * many * 0.5;
+  // as wide as a little more than one pixel of 1080 lines, whatever the light's size is, or the whole sky would blink when
+  // the pace changes it. Never less than one pixel, or stars would glitter; a wider one is fainter instead. By its area it
+  // would be the power of 2, but the tone curve cuts off the bright ones: with 1.2 the sky looks alike at every step
+  let size = length(frame.up.xyz) * many * max(frame.size.w, 1.0 / 1080.0);
+  let share = pow(min(frame.size.y / 1080.0, 1.0), 1.2);
   let warm = chance(cell, 6u);
   let tint = mix(vec3f(0.65, 0.8, 1.35), vec3f(1.35, 0.95, 0.6), warm * warm * warm);
   let shine = pow(chance(cell, 1u), 3.0);
-  let core = smoothstep(pixel * (1.0 + shine * 0.8), pixel * 0.25, off);
-  return tint * core * bright * (0.25 + shine);
+  let core = smoothstep(size * (1.0 + shine * 0.8), size * 0.25, off);
+  return tint * core * bright * (0.25 + shine) * share;
 }
 
 // What one sees that way when nothing is before it. Stars are finer than a mirror shows.
