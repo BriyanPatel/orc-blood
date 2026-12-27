@@ -1,0 +1,258 @@
+namespace figure
+
+priv fn v3(x: f32, y: f32, z: f32) -> model.Vec3 { model.Vec3 { x, y, z } }
+priv fn close(a: model.Vec3, b: model.Vec3) -> bool { a.minus(b).length() < 0.001 }
+priv fn spot(a: model.Affine) -> model.Vec3 { v3(a.m[3], a.m[7], a.m[11]) }
+/// A direction of the thing that is held.
+priv fn way(a: model.Affine, d: model.Vec3) -> model.Vec3 { a.point(d).minus(spot(a)) }
+
+/// A made-up creature with crooked joints: a foot, a mast on it, a boom that goes ahead, a claw at its end, and a lamp on the mast.
+/// `turns` says how its joints' own axes lie; where they are and what they show is the same whatever it is.
+priv fn heron(turns: [model.Quat; 5]) -> model.Model {
+    let names = ["foot", "mast", "boom", "claw", "lamp"]
+    let ups: [Option<u64>; 5] = [.None, .Some(0), .Some(1), .Some(2), .Some(1)]
+    let at = [v3(0.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 2.0, 0.0), v3(0.0, 2.0, 1.0), v3(0.0, 2.5, 0.0)]
+    let nodes: Vec<model.Node> = []
+    let (inverse_bind, reach): (Vec<model.Affine>, Vec<model.Box3>) = ([], [])
+    for i in 0..5u64 {
+        let (turn, move_by) = if ups[i] is .Some(p) { (turns[p].inverse().times(turns[i]), turns[p].inverse().turned(at[i].minus(at[p]))) } else { (turns[i], at[i]) }
+        nodes.push(model.Node { name: names[i].clone(), parent: ups[i], rest: model.Trs { move_by, turn }, mesh: .None, skin: .None, first_morph: 0, extras: "" })
+        inverse_bind.push(model.Trs { move_by: turns[i].inverse().turned(at[i]).negated(), turn: turns[i].inverse() }.to_affine())
+        reach.push(model.Box3 {})
+    }
+    nodes.push(model.Node { name: "hull", parent: .None, rest: model.Trs {}, mesh: .Some(0), skin: .Some(0), first_morph: 0, extras: "" })
+    let (verts, skin): (Vec<f32>, Vec<u8>) = ([], [])
+    for p in [at[0], at[3], at[4]] { for x in [p.x, p.y, p.z, 0.0f32, 1.0, 0.0, 0.0, 0.0] { verts.push(x) } }
+    for j in [0u8, 3, 4] { for b in [j, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0] { skin.push(b) } }
+    let hull = model.Mesh { name: "hull", verts, skin, indices: [0, 1, 2], tangents: [], uv1: [], colors: [], morphs: [], primitives: [model.Primitive { first_index: 0, index_count: 3, first_vertex: 0, vertex_count: 3, material: .None, bounds: model.Box3 {} }] }
+    let clips: Vec<model.Clip> = [
+        made("sway", 1.0, [(1, about_x(0.5))], turns, ups), made("bow", 2.0, [(1, about_x(-0.5)), (2, about_x(0.4))], turns, ups)
+        made("lift", 1.0, [(2, about_x(-1.0)), (4, about_x(1.0))], turns, ups)
+    ]
+    model.Model { nodes, meshes: [hull], skins: [model.Skin { joints: [0, 1, 2, 3, 4], inverse_bind, reach }], clips, materials: [], textures: [], images: [], morph_count: 0 }
+}
+/// Half an angle's sine and cosine, near enough for a test: `t` is the tangent of a quarter of the turn.
+priv fn about_x(t: f32) -> model.Quat { model.Quat { x: 2.0 * t / (1.0 + t * t), y: 0.0, z: 0.0, w: (1.0 - t * t) / (1.0 + t * t) } }
+priv fn about_y(t: f32) -> model.Quat { model.Quat { x: 0.0, y: 2.0 * t / (1.0 + t * t), z: 0.0, w: (1.0 - t * t) / (1.0 + t * t) } }
+
+/// A clip whose joints go from rest to a turn, given in the axes of the model, and stay there from the middle on.
+priv fn made(name: str, length: f64, parts: [(u64, model.Quat)], turns: [model.Quat; 5], ups: [Option<u64>; 5]) -> model.Clip {
+    let (times, values, tracks): (Vec<f32>, Vec<f32>, Vec<model.Track>) = ([0.0, (length * 0.5).to_f32(), length.to_f32()], [], [])
+    for (node, by) in parts {
+        let above = if ups[node] is .Some(p) { turns[p] } else { model.Quat {} }
+        let rest = above.inverse().times(turns[node])
+        let there = above.inverse().times(by.times(turns[node]))
+        let first_value = values.len()
+        for q in [rest, there, there] { for x in [q.x, q.y, q.z, q.w] { values.push(x) } }
+        tracks.push(model.Track { node, path: .Turn, step: false, first_key: 0, keys: 3, first_value })
+    }
+    model.Clip { name: name.clone(), length, loops: false, times, values, tracks, bounds: model.Box3 {} }
+}
+priv const STRAIGHT: [model.Quat; 5] = [model.Quat {}, model.Quat {}, model.Quat {}, model.Quat {}, model.Quat {}]
+priv fn crooked() -> [model.Quat; 5] { [about_x(0.3), about_y(0.7).times(about_x(0.2)), about_x(-0.9), about_y(-0.4), about_x(0.6).times(about_y(1.3))] }
+priv const DT: f64 = 1.0 / 60.0
+
+test "a figure at rest stands as it was made, and a thing in its claw is upright" {
+    for turns in [STRAIGHT, crooked()] {
+        let b = of(heron(turns))?
+        let f = Figure.new(b)
+        f.step(b, DT)
+        f.at = v3(10.0, 0.0, -5.0)
+        f.turn = facing(v3(1.0, 0.0, 0.0))
+        f.size = 2.0
+        let claw = b.joint("claw") ?? 99
+        assert claw == 3 && close(spot(f.place(claw)), v3(12.0, 4.0, -5.0))
+        let h = f.holds(b, claw)
+        assert close(spot(h), v3(12.0, 4.0, -5.0)) && close(way(h, v3(0.0, 0.0, 1.0)), v3(2.0, 0.0, 0.0)) && close(way(h, v3(0.0, 1.0, 0.0)), v3(0.0, 2.0, 0.0))
+        // no such joint is the figure itself, and never a trap
+        assert close(spot(f.place(99)), f.at) && close(spot(f.holds(b, 99)), f.at) && b.joint("tail").is_none() && b.joints().len() == 6
+    }
+}
+
+test "clips are known by name and fade into each other, whatever way the joints lie" {
+    let seen: Vec<model.Vec3> = []
+    for turns in [STRAIGHT, crooked()] {
+        let b = of(heron(turns))?
+        let f = Figure.new(b)
+        assert b.clips() == ["sway", "bow", "lift"] && !f.play(b, "fly", 0.2) && f.is_over(b) && f.plays(b).is_none()
+        assert f.play(b, "sway", 0.2) && b.once(["sway"]).is_empty()
+        for _ in 0..40 { f.step(b, DT) }
+        let swayed = spot(f.place(3))
+        // over by more than a quarter turn, claw down
+        assert swayed.y < 0.0 && (swayed.z - 0.68).abs() < 0.01
+        assert f.play(b, "bow", 0.5) && f.plays(b).is_some()
+        // the first moment of a fade shows no leap
+        let last = spot(f.place(3))
+        for _ in 0..70 { f.step(b, DT) ; let now = spot(f.place(3)) ; assert now.minus(last).length() < 0.12 ; last = now }
+        assert last.z < 0.2 && f.base.voices.len() == 1
+        seen.push(last)
+        // the same clip goes on, and `play_again` begins it anew
+        let (_, at) = f.plays(b) ?? ("", 0.0)
+        assert f.play(b, "bow", 0.5) && (f.plays(b) ?? ("", 9.0)).1 == at && f.play_again(b, "bow", 0.0) && (f.plays(b) ?? ("", 9.0)).1 == 0.0
+    }
+    assert close(seen[0], seen[1])
+}
+
+test "whoever changes their mind all the time gets no leaps and no heap of clips" {
+    let b = of(heron(crooked()))?
+    // these clips end elsewhere than they begin, and would leap by themselves if they repeated
+    assert b.once(b.clips()).is_empty()
+    let f = Figure.new(b)
+    let last = spot(f.place(3))
+    for i in 0..600u64 {
+        if i % 3 == 0 { let _ = f.play(b, ["sway", "bow", "lift"][(i / 3) % 3], 0.4) }
+        f.step(b, DT)
+        let (now, sum) = (spot(f.place(3)), 0.0f32)
+        for v in f.base.voices { sum += v.share }
+        assert (sum - 1.0).abs() < 0.0001 && f.base.voices.len() <= MOST_VOICES && now.minus(last).length() < 0.35
+        last = now
+    }
+}
+
+test "a clip that plays once holds its end, and over a joint it goes by itself" {
+    let b = of(heron(crooked()))?
+    assert b.once(["lift", "fly"]) == ["fly"]
+    let f = Figure.new(b)
+    let _ = f.play(b, "lift", 0.0)
+    for _ in 0..200 { f.step(b, DT) }
+    assert f.is_over(b) && (f.plays(b) ?? ("", 0.0)).1 == 1.0
+    let _ = f.play(b, "sway", 0.0)
+    for _ in 0..45 { f.step(b, DT) }
+    let plain = f.clone()
+    // the lamp hangs on the mast and not on the boom: it does what the body does
+    assert f.play_over(b, "lift", "boom", 0.1) && !f.play_over(b, "lift", "tail", 0.1) && !f.play_over(b, "fly", "boom", 0.1)
+    for _ in 0..42 { f.step(b, DT) ; plain.step(b, DT) }
+    assert spot(f.place(3)).y > spot(plain.place(3)).y + 0.4 && close(spot(f.place(4)), spot(plain.place(4))) && f.over.len() == 1
+    for _ in 0..30 { f.step(b, DT) ; plain.step(b, DT) }
+    assert f.over.is_empty() && close(spot(f.place(3)), spot(plain.place(3)))
+    // one that repeats stays until it is stopped
+    let _ = f.play_over(b, "bow", "boom", 0.1)
+    for _ in 0..500 { f.step(b, DT) }
+    assert f.over.len() == 1
+    f.stop_over(b, "boom", 0.1)
+    for _ in 0..8 { f.step(b, DT) }
+    assert f.over.is_empty()
+}
+
+test "a joint looks at a place in the world, for any skeleton and wherever the figure stands" {
+    for turns in [STRAIGHT, crooked()] {
+        let b = of(heron(turns))?
+        let f = Figure.new(b)
+        let _ = f.play(b, "sway", 0.0)
+        f.at = v3(3.0, 1.0, 2.0)
+        f.turn = facing(v3(-1.0, 0.0, 0.3))
+        f.size = 0.5
+        f.follow = 0.0
+        let ball = v3(-4.0, 3.5, 6.0)
+        f.look(4, ball, 3.1)
+        for _ in 0..30 { f.step(b, DT) }
+        let h = f.holds(b, 4)
+        let (front, want) = (way(h, v3(0.0, 0.0, 1.0)).normalized(), ball.minus(spot(h)).normalized())
+        assert close(front, want)
+        // the boom points with the claw at its end
+        f.point(b, 2, 3, ball, 3.1)
+        f.step(b, DT)
+        let boom = spot(f.place(2))
+        assert close(spot(f.place(3)).minus(boom).normalized(), ball.minus(boom).normalized())
+        // it lets go again
+        f.look_away(4)
+        f.look_away(2)
+        f.step(b, DT)
+        let free = Figure.new(b)
+        let _ = free.play(b, "sway", 0.0)
+        free.at = f.at
+        free.turn = f.turn
+        free.size = f.size
+        for _ in 0..32 { free.step(b, DT) }
+        assert close(spot(free.place(3)), spot(f.place(3))) && f.aims.is_empty()
+    }
+}
+
+test "a look keeps to its limit, comes softly, and the turn by hand is in the figure's axes" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    f.look(4, v3(0.0, 2.5, -9.0), 0.5)
+    let last = v3(0.0, 0.0, 1.0)
+    for _ in 0..120 {
+        f.step(b, DT)
+        let now = way(f.holds(b, 4), v3(0.0, 0.0, 1.0))
+        assert now.minus(last).length() < 0.09
+        last = now
+    }
+    // the cosine of half a radian
+    assert (last.z - 0.87758).abs() < 0.002
+    let g = Figure.new(b)
+    g.bend(2, about_y(0.41421356))
+    g.step(b, DT)
+    // a quarter round to its left: what went ahead goes to +x
+    assert close(spot(g.place(3)), v3(1.0, 2.0, 0.0)) && close(spot(g.place(4)), v3(0.0, 2.5, 0.0))
+    g.bend(2, model.Quat {})
+    g.step(b, DT)
+    assert close(spot(g.place(3)), v3(0.0, 2.0, 1.0)) && g.bends.is_empty()
+}
+
+test "numbers that are none move nothing and trap nowhere" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let no = std.f32.NAN
+    let _ = f.play(b, "sway", std.f64.NAN)
+    let _ = f.play_over(b, "bow", "boom", -1.0)
+    f.set_speed(std.f64.INFINITY)
+    f.look(4, v3(no, 0.0, 0.0), 1.0)
+    f.look(4, v3(0.0, 2.5, 0.0), 1.0)       // the joint's own place
+    f.look(77, v3(0.0, 0.0, 0.0), 1.0)
+    f.point(b, 2, 2, v3(1.0, 1.0, 1.0), no)
+    f.point(b, 2, 77, v3(1.0, 1.0, 1.0), 1.0)
+    f.bend(1, model.Quat { x: no, y: 0.0, z: 0.0, w: 1.0 })
+    f.bend(77, about_x(1.0))
+    f.look_away(77)
+    for dt in [std.f64.NAN, -1.0, std.f64.INFINITY, 0.0, 1.0e9, DT] { f.step(b, dt) }
+    for i in 0..6u64 { for x in f.place(i).m { assert x.is_finite() } ; for x in f.holds(b, i).m { assert x.is_finite() } }
+    f.size = 0.0
+    f.step(b, DT)
+    // another kind's body is refused, not used
+    let other = heron(STRAIGHT)
+    other.nodes.push(model.Node { name: "more", parent: .None, rest: model.Trs {}, mesh: .None, skin: .None, first_morph: 0, extras: "" })
+    let was = f.places.len()
+    f.step(of(move other)?, DT)
+    assert f.places.len() == was
+    for d in [v3(0.0, 1.0, 0.0), v3(no, 0.0, 0.0), v3(0.0, 0.0, 0.0)] { assert facing(d) == model.Quat {} }
+    let behind = facing(v3(0.0, 0.0, -1.0))
+    assert close(behind.turned(v3(0.0, 0.0, 1.0)), v3(0.0, 0.0, -1.0)) && close(behind.turned(v3(0.0, 1.0, 0.0)), v3(0.0, 1.0, 0.0))
+}
+
+test "a model without a skeleton, or with one that nothing wears, says what to do" {
+    let bare = heron(STRAIGHT)
+    bare.nodes[5].skin = .None
+    bare.meshes[0].skin = []
+    let hung = bare.clone()
+    let none = bare.clone()
+    none.skins = []
+    let broken = heron(STRAIGHT)
+    broken.nodes[2].parent = .Some(4)
+    for (m, says) in [(move none, "no skeleton"), (move hung, "no mesh is bound"), (move broken, "hold together")] {
+        match try of(m.clone()) { .Ok(_) => { assert says == "" }, .Err(t) => { assert t.what.contains(says) && t.fix.len() > 10 && t.fix.ends_with(".") } }
+    }
+    for (bytes, helps) in [("glT", "Copy or fetch it again"), ("this is a letter and no model at all", "ends in .glb")] {
+        match try load(std.bytes.of_str(bytes)) { .Ok(_) => { assert false }, .Err(t) => { assert t.what.starts_with("The file can't be used: ") && t.fix.contains(helps) } }
+    }
+}
+
+test "the same steps give the same bits" {
+    let b = of(heron(crooked()))?
+    let sums: Vec<u64> = []
+    for _ in 0..2 {
+        let f = Figure.new(b)
+        for i in 0..240u64 {
+            if i % 50 == 0 { let _ = f.play(b, ["sway", "bow"][(i / 50) % 2], 0.3) }
+            f.look(4, v3(i.to_f32() * 0.1 - 10.0, 2.0, 5.0), 1.0)
+            f.step(b, DT)
+        }
+        let sum: u64 = 0
+        for a in f.places { for x in a.m { sum = (sum ^ x.to_bits().to_u64()) * 16777619 % 4294967296 } }
+        sums.push(sum)
+    }
+    // the same on Apple's chips, on x86-64 and in WebAssembly, or a replay goes another way elsewhere
+    assert sums[0] == sums[1] && sums[0] == BITS
+}
+priv const BITS: u64 = 2081235785
