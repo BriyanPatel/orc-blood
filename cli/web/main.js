@@ -111,14 +111,14 @@ function live({ game, host, module, words }) {
   let work = 0, waiting = false, paused = false, pauses = 0;
   document.addEventListener('visibilitychange', () => { paused = true; pauses += 1; work = 0; });
   const measure = (between) => {
+    // A pause says nothing about this computer: a hidden page, or one that stood still because the computer slept or the
+    // window was dragged.
+    if (between >= PAUSE) { pauses += 1; work = 0; }
     if (!waiting) {
       const from = performance.now(), before = pauses, done = () => { waiting = false; };
       waiting = true;
       host.device.queue.onSubmittedWorkDone().then(() => { if (before === pauses) work = performance.now() - from; }, () => {}).then(done);
     }
-    // A pause says nothing about this computer: a hidden page, or one that stood still because the computer slept or the
-    // window was dragged.
-    if (between >= PAUSE) { pauses += 1; work = 0; }
     if (between > 0 && between < PAUSE && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
     if (!document.hidden) paused = false;
   };
