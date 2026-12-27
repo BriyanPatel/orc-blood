@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { wholeGame } from './aside.mjs';
 import { tell } from './say.mjs';
 
 const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
@@ -50,6 +51,7 @@ export async function inLine(folder, name, work) {
       if (who !== null && !alive(who)) { clear(works); continue; }
       if (!told && (who || next !== mine)) { tell(`waiting: ${who?.split(' ').slice(2).join(' ') || 'another orc command'} works in this folder`); told = true; }
     }
+    if (name !== 'orc upgrade') wholeGame(folder, true);      // whoever worked here before may have been killed
     return await work((f) => { first = f; });
   } finally {
     leave();

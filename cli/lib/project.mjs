@@ -3,16 +3,21 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Game, lacks } from '../web/game.js';
+import { wholeGame } from './aside.mjs';
 import { inLine } from './line.mjs';
 import { stopped, tell } from './say.mjs';
 import { HOME, folderOf, runBlood } from './tools.mjs';
 
-/** The game that the current folder belongs to, or the one in `from`. */
-export function findGame(from = '.') {
+/** The game that the current folder belongs to, or the one in `from`. Not one whose upgrade was killed halfway, unless
+ *  `halfway` says that this is what one came for. */
+export function findGame(from = '.', { halfway = false } = {}) {
   const start = path.resolve(from);
   if (!fs.existsSync(start)) throw stopped(`there is no folder ${from}`, 'Name a game\'s folder, or run orc inside one.');
   for (let at = start; ; at = path.dirname(at)) {
-    if (fs.existsSync(path.join(at, 'game/package.blood')) && fs.existsSync(path.join(at, 'workspace.blood'))) return at;
+    if (fs.existsSync(path.join(at, 'game/package.blood')) && fs.existsSync(path.join(at, 'workspace.blood'))) {
+      if (!halfway) wholeGame(at);
+      return at;
+    }
     if (at === path.dirname(at)) throw stopped('here is no game: no folder with workspace.blood and game/package.blood', 'Go into the game\'s folder, or begin one with: orc new NAME');
   }
 }

@@ -3,8 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { STEPS } from '../web/game.js';
+import { asideState, setAside, unjudged } from './aside.mjs';
 import { uncredited } from './credits.mjs';
 import { inLine } from './line.mjs';
+import { engineFor } from './new.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
 import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
 import { strangers } from './names.mjs';
@@ -14,6 +16,7 @@ import { emptiness } from './see.mjs';
 import { heardOf } from './sound.mjs';
 import { Stage } from './stage.mjs';
 import { BLOOD, runBlood, systemClang } from './tools.mjs';
+import { VERSION, changesSince, engine as thisEngine, named as versionOf, newer, stands } from './version.mjs';
 
 export const help = `orc check [--quick] [--json]
   Looks at everything a program can judge, and says for each mistake what it is, where it is and what to do:
@@ -21,29 +24,57 @@ export const help = `orc check [--quick] [--json]
   In a game with figures also a LOOK for a clip or joint that none of them has, where its name stands plainly in a call.
   --quick   only types, rules and those names, in a second or two. The rest is then named as not checked.`;
 
+/** What in engine/ isn't as it came, by its record. */
+export function faults(game, { files = {} }) {
+  const here = new Set(filesIn(path.join(game, 'engine'))), again = 'Bring it back from Git. What your game needs differently belongs into game/.', out = [];
+  for (const [f, s] of Object.entries(files)) {
+    if (!here.delete(f)) out.push({ where: `engine/${f}`, what: 'this file of the engine is gone', fix: again });
+    else if (sum(fs.readFileSync(path.join(game, 'engine', f))) !== s) out.push({ where: `engine/${f}`, what: 'the engine\'s copy was changed by hand', fix: again });
+  }
+  here.delete('sums.json');
+  for (const f of here) out.push({ where: `engine/${f}`, what: 'this file is not the engine\'s', fix: 'Move it into game/.' });
+  return out;
+}
+/** How the engine in a game stands to this orc: { how, changed, added, gone, engine }. `how` is 'same', 'older', 'newer' or
+ *  'unknown'; the lists name the files that this orc would bring, bring anew or take away; `engine` is what it would bring. */
+export function fits(game, had) {
+  const engine = engineFor(game), now = new Map([...engine.files].map(([f, bytes]) => [f, sum(bytes)]).sort(([a], [b]) => (a < b ? -1 : 1))), was = had.files ?? {};
+  const changed = [...now].filter(([f, s]) => Object.hasOwn(was, f) && was[f] !== s).map(([f]) => f), added = [...now.keys()].filter((f) => !Object.hasOwn(was, f)), gone = Object.keys(was).filter((f) => !now.has(f));
+  const how = stands(had);      // a newer one with the same files still has newer rules, and may ask for another Blood
+  return { how: how !== 'newer' && !(changed.length + added.length + gone.length) ? 'same' : how, changed, added, gone, engine };
+}
+/** The version of the game's engine in words, and a LOOK when it and this orc may not go together. */
+function versions(game, had, byHand) {
+  const its = `ORC BLOOD ${versionOf(had)}${byHand ? ', changed by hand since' : ''}`, mine = `this orc is ${versionOf(thisEngine())}`, SEE = 'Run: orc upgrade. It only shows what would change, and what the game has to change.';
+  let fit;
+  try { fit = fits(game, had); } catch (e) { if (e.name !== 'Stopped') throw e; return { how: 'unknown', what: its, hint: { where: 'engine', what: `${its}; ${mine}, and it doesn't go with this game any more: ${e.message}`, fix: SEE } }; }
+  const { how } = fit, many = fit.changed.length + fit.added.length + fit.gone.length, breaks = changesSince(had.version).filter((c) => c.breaks);
+  if (how === 'same') return { how, what: byHand ? its : `${its}, the same files as in this orc` };
+  if (how === 'newer') return { how, what: its, hint: { where: 'engine', what: `the game has ${its}, and ${mine}, which is older`, fix: newer() } };
+  if (how === 'unknown') return { how, what: its, hint: { where: 'engine', what: `the game has ${its}, and ${mine}: ${many} files differ, and nobody can say which is newer`, fix: newer() } };
+  const what = `${its}. ${mine[0].toUpperCase()}${mine.slice(1)} and would change ${many} of its files: orc upgrade shows them`;
+  return { how, what, ...(breaks.length && { hint: { where: 'engine', what: `${mine}, newer than the game's engine, and what it brings breaks something in games`, fix: SEE } }) };
+}
+
 /** The rules that need no compiler. */
-export function rules(game) {
+export function rules(game, quick = false) {
   const problems = [], notes = [], read = (f) => { try { return fs.readFileSync(path.join(game, f), 'utf8'); } catch { return null; } };
   const wrong = (where, what, fix) => problems.push({ where, what, fix });
   const pin = /toolchain:\s*"([^"]*)"/.exec((read('workspace.blood') ?? '').replace(/\/\/.*$/gm, ''))?.[1];
-  if (pin !== BLOOD) wrong('workspace.blood', pin ? `it asks for Blood ${pin}, and this engine is made for ${BLOOD}` : 'it does not say which Blood', `Write: toolchain: "${BLOOD}"`);
+  let sums = null, fit = null;
+  try { sums = JSON.parse(read('engine/sums.json') ?? 'null'); } catch { wrong('engine/sums.json', 'it can\'t be read', 'Bring it back from Git, or copy engine/ from a game that `orc new` just made.'); }
+  const hand = sums ? faults(game, sums) : [];
+  if (sums) fit = versions(game, sums, hand.length > 0);
+  if (pin && pin !== BLOOD && fit && fit.how !== 'unknown') wrong('workspace.blood', `it asks for Blood ${pin}, and this orc works with ${BLOOD}`, fit.how === 'newer' ? newer() : 'Both change together with the engine: orc upgrade shows how.');
+  else if (pin !== BLOOD) wrong('workspace.blood', pin ? `it asks for Blood ${pin}, and this engine is made for ${BLOOD}` : 'it does not say which Blood', `Write: toolchain: "${BLOOD}"`);
   const manifest = (read('game/package.blood') ?? '').replace(/\/\/.*$/gm, '');
   if (!/caps:\s*\[\s*\]/.test(manifest)) wrong('game/package.blood', 'the game may reach for files, a clock or the network, and in the browser there is nobody to answer', 'Write: caps: []');
   if (!/name:\s*"game"/.test(manifest)) wrong('game/package.blood', 'the package has another name', 'Write: name: "game". orc builds the package of that name.');
 
-  let sums = null;
-  try { sums = JSON.parse(read('engine/sums.json') ?? 'null'); } catch { wrong('engine/sums.json', 'it can\'t be read', 'Bring it back from Git, or copy engine/ from a game that `orc new` just made.'); }
-  if (sums) {
-    const here = new Set(filesIn(path.join(game, 'engine')));
-    const again = 'Bring it back from Git. What your game needs differently belongs into game/.';
-    for (const [f, s] of Object.entries(sums.files ?? {})) {
-      if (!here.delete(f)) wrong(`engine/${f}`, 'this file of the engine is gone', again);
-      else if (sum(fs.readFileSync(path.join(game, 'engine', f))) !== s) wrong(`engine/${f}`, 'the engine\'s copy was changed by hand', again);
-    }
-    here.delete('sums.json');
-    for (const f of here) wrong(`engine/${f}`, 'this file is not the engine\'s', 'Move it into game/.');
-  } else if (!problems.some((p) => p.where === 'engine/sums.json') && fs.existsSync(path.join(game, 'engine'))) notes.push('whether engine/ was changed by hand: it has no sums.json');
-  return { problems, notes };
+  if (sums) problems.push(...hand);
+  else if (!problems.some((p) => p.where === 'engine/sums.json') && fs.existsSync(path.join(game, 'engine'))) notes.push('whether engine/ was changed by hand: it has no sums.json');
+  if (quick && unjudged(game)) notes.push('what the last upgrade was to check: it was ended before that was done. orc check without --quick does the same. The engine from before comes back with: orc upgrade --back');
+  return { problems, notes, fit };
 }
 
 /** Reads the plays: those that passed once and are still there, and what is wrong with any of them. */
@@ -103,11 +134,13 @@ async function unitTests(game) {
 
 /** Everything orc check does, for whoever is in line for the game: { answer, made }. */
 export async function judge(game, quick) {
-  const { problems, notes } = rules(game), p = plays(game), checks = [], lines = [];
+  const { problems, notes, fit } = rules(game, quick), p = plays(game), checks = [], lines = [];
   problems.push(...p.problems);
   const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
   add('rules', [...problems], 'the folder, the engine\'s copy, the plays can be read');
+  if (fit) add('engine', [], fit.what);
   const names = strangers(game), { hints } = names, odd = hints.length;
+  if (fit?.hint) hints.unshift(fit.hint);
   if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips and joints, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
   let made = null;
   const answer = (unchecked) => ({ made, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(hints.length && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], lines } });
@@ -162,5 +195,10 @@ export async function check(argv) {
   const { named, plain } = options(argv, { quick: false });
   if (plain.length) throw stopped(`check takes no "${plain[0]}"`, 'Run it inside the game\'s folder: orc check');
   const game = findGame();
-  return inLine(game, 'orc check', async () => (await judge(game, named.quick)).answer);
+  return inLine(game, 'orc check', async () => {
+    const { answer } = await judge(game, named.quick);
+    // What an upgrade was ended before is done now.
+    if (!named.quick && unjudged(game)) setAside(game, { ...asideState(game), state: answer.verdict === 'pass' ? 'done' : 'kept' });
+    return answer;
+  });
 }

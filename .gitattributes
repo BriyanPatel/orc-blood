@@ -1,0 +1,2 @@
+# Many write below "Unreleased" at the same time: Git keeps the lines of both.
+CHANGELOG.md merge=union

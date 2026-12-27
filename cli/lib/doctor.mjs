@@ -6,6 +6,7 @@ import path from 'node:path';
 import { launch } from './browser.mjs';
 import { inLine } from './line.mjs';
 import { options, stopped, tell } from './say.mjs';
+import { engine, inWords } from './version.mjs';
 import { BLOOD, HOME, PARTS, bringAll, installs, llvmTogether, pins, runBlood, systemClang, systemName, wrong } from './tools.mjs';
 
 export const help = `orc doctor [--install [--again]] [--json]
@@ -79,6 +80,7 @@ export async function doctor(argv) {
     if (!ok && needed) problems.push({ where, what, fix });
   };
   const answer = () => ({ verdict: problems.length ? 'fail' : 'pass', checks, tools: HOME, problems, lines: [...checks.filter((c) => c.ok || !c.needed).map((c) => `${c.ok ? 'ok     ' : 'without'}  ${c.name}: ${c.what}`), `Everything lies in ${HOME}`] });
+  add('orc', true, inWords(engine()));
   add('system', !!pins, pins ? systemName : `orc has no pinned tools for ${systemName}`, 'Use Linux on x86-64 or a Mac with Apple silicon.');
   const node = Number(process.versions.node.split('.')[0]);
   add('node', node >= 22, `Node ${process.versions.node}${node >= 22 ? '' : ', and orc needs 22 or newer'}`, 'Install a newer Node: https://nodejs.org');

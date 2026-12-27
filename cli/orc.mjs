@@ -25,9 +25,12 @@ const list = Object.entries(COMMANDS).map(([n, [what]]) => ({ command: n, what }
 if (!name || isHelp(name)) {
   if (args.length && !Object.hasOwn(COMMANDS, args[0])) end('help', nothing(`there is no command "${args[0]}"`, `It is one of: ${Object.keys(COMMANDS).join(', ')}.`, 'orc help'));
   else {
-    const text = args.length ? (await COMMANDS[args[0]][1]()).help : `orc COMMAND [--json]\n${list.map((c) => `  ${c.command.padEnd(8)} ${c.what}`).join('\n')}\norc help COMMAND says more. Exit code: 0 pass, 1 fail, 2 nothing was judged.`;
+    const text = args.length ? (await COMMANDS[args[0]][1]()).help : `orc COMMAND [--json]\n${list.map((c) => `  ${c.command.padEnd(8)} ${c.what}`).join('\n')}\norc help COMMAND says more, orc --version which engine this is. Exit code: 0 pass, 1 fail, 2 nothing was judged.`;
     console.log(json ? JSON.stringify({ command: 'help', commands: list, text }, null, 1) : text);
   }
+} else if (name === '--version') {
+  const { engine, inWords } = await import('./lib/version.mjs'), about = engine();
+  if (json) end('version', { verdict: 'pass', ...about }); else console.log(inWords(about));
 } else if (!Object.hasOwn(COMMANDS, name)) end(name, nothing(`there is no command "${name}"`, `It is one of: ${Object.keys(COMMANDS).join(', ')}.`, 'orc'));
 else {
   const command = await COMMANDS[name][1]();
