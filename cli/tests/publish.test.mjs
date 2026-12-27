@@ -25,8 +25,10 @@ test('a game without a fault: the folder, its licences, and what others put ther
     assert.match(page, /<title>Test &lt;square&gt; &amp; more<\/title>/);
     assert.match(page, /rel="license" href="licences\.html"/);
     for (const what of [/Made by &lt;nobody&gt; &amp; friends/, /The engine, ORC BLOOD/, /Apache License/, /Blood 0\.0\.23/, /Unicode/]) assert.match(licences, what);
-    assert.deepEqual(licences.match(/[\w.+-]+@[\w.-]+/g), ['me@example.com.'], 'only what the maker wrote stands there openly');
-    const shown = licences.replaceAll('&#64;', '@').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&');
+    // The guard's list and the texts name the same addresses: no more, and none is missing.
+    const mails = (t) => [...new Set(t.match(/[\p{L}\p{N}._%+-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}/gu))].filter((m) => !/@(users\.noreply\.github|example)\.com$/.test(m)).sort();
+    assert.deepEqual(mails(licences), JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../tools/files.json'), 'utf8'))['publish/licences.html'].addresses);
+    const shown = licences.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&');
     assert.ok(shown.includes(fs.readFileSync(path.join(folderOf('blood'), 'THIRD-PARTY-NOTICES.md'), 'utf8').trim()), 'the notices are word for word');
     assert.ok(json.unchecked.some((u) => /your web host/.test(u)));
     assert.ok(json.firstVisit.files.includes('game.wasm') && !json.firstVisit.files.includes('licences.html'));

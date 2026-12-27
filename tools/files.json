@@ -3,6 +3,10 @@
     "mentions": "the notices themselves, word for word",
     "addresses": ["ian@cygnus.com"]
   },
+  "publish/licences.html": {
+    "mentions": "the page that orc publish writes into a game, not a file here: these stand in the licence texts of the engine and of Blood 0.0.23",
+    "addresses": ["ian@cygnus.com", "kpdecker@gmail.com"]
+  },
   "cli/web/letters.ttf": { "from": "The Barlow Project Authors, github.com/jpt/barlow (Barlow Semi Condensed SemiBold)", "licence": "OFL-1.1" },
   "starters/space/assets/cinder.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/space/assets/giant.glb": { "from": "made here", "licence": "MIT OR Apache-2.0", "large": "Planetary weather, atmospheric limb and shadowed ice ring maps at flight scale." },

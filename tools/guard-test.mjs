@@ -129,6 +129,18 @@ try {
   both('a text that only talks about one', { 'a.md': 'No G' + 'PL-3.0 here.', ...listed('a.md', { mentions: 'says what we don\'t take' }) }, 0);
   both('an address that a licence wants kept', { 'a.md': `by ${at('old', 'company-x.com')}`, ...listed('a.md', { addresses: [at('old', 'company-x.com')] }) }, 0);
   both('a folder and a key called addresses', { 'a.md': `${folder} ${key}`, ...listed('a.md', { addresses: [folder, folder.slice(0, -2), key] }) }, 1, 'an access key');
+  // The page of licences in a published game, with the list as it is in this repo.
+  {
+    const [known, ...rest] = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'files.json'), 'utf8'))['publish/licences.html'].addresses, other = at('new', 'company-x.com');
+    const as = (sign) => other.replace('@', sign);
+    built('the addresses of the licence texts on licences.html', { 'licences.html': `<pre>by &lt;${known}&gt; ${rest.join(' ')}</pre>` }, 0);
+    built('an unknown one beside them', { 'licences.html': `<pre>by ${known}\nand ${other}</pre>` }, 1, 'licences.html:2: a mail address');
+    for (const sign of ['&#64;', '&#064;', '&#x40;', '&#X40;', '&commat;', '&#64']) built(`an unknown one written with ${sign}`, { 'licences.html': `by ${known} and ${as(sign)}` }, 1, 'a mail address');
+    built('a known one in another file', { 'main.js': `// ${known}` }, 1, 'main.js:1: a mail address');
+    built('a known one with something before it', { 'licences.html': `x${known}` }, 1, 'a mail address');
+    built('a private word written with numbers', { 'index.html': 'z&#111;rgblatt' }, 1, 'line 2 of the list');
+    both('an address written with &#64;, in the repo', { 'a.html': as('&#64;') }, 1, 'a mail address');
+  }
   both('another one beside it', { 'a.md': `by ${at('old', 'company-x.com')} and ${at('new', 'company-x.com')}`, ...listed('a.md', { addresses: [at('old', 'company-x.com')] }) }, 1, 'a mail address');
   { const q = repo({ ...pic, ...listed('a.png') }); fs.writeFileSync(path.join(q.dir, 'tools/files.json'), '{}'); q.git('add', '-A'); want('a picture that loses its line', q.run('--staged'), 1, 'a.png: not a kind'); }
 

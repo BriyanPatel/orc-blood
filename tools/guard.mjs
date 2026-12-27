@@ -85,10 +85,22 @@ function covered(s) {
 let hits = 0;
 const say = (where, what, todo) => { hits += 1; found.add(`${covered(where)}: ${what}. ${todo}`); };
 
+// As a browser reads it: `&#64;`, `&#x40;` and `&commat;` are an @ on the page, whatever stands in the file.
+const NAMED = { commat: '@', period: '.', sol: '/', bsol: '\\', lowbar: '_', hyphen: '-', dash: '-', plus: '+', percnt: '%', colon: ':', nbsp: ' ', amp: '&' };
+const asShown = (s) => s.replace(/&(?:#(\d{1,7});?|#x([0-9a-f]{1,6});?|([a-z]{2,12});)/gi, (all, ten, sixteen, name) => {
+  const n = ten ? Number(ten) : sixteen ? parseInt(sixteen, 16) : 0;
+  return name ? NAMED[name.toLowerCase()] ?? all : n > 0 && n < 0x110000 ? String.fromCodePoint(n) : all;
+});
 function look(where, given, isText = true, allowed = []) {
+  const shown = same(asShown(given));
+  lookOnce(where, given, isText, allowed);
+  // What stands there openly was told already.
+  if (shown !== same(given)) lookOnce(where, shown, isText, allowed, same(given));
+}
+function lookOnce(where, given, isText, allowed, told = null) {
   const text = same(given), place = (i) => (isText ? `${where}:${text.slice(0, i).split('\n').length}` : where);
-  for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !(what === MAIL && allowed.includes(m[0]))) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
-  for (const [n, re] of words) for (const m of text.matchAll(re)) { say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
+  for (const [what, re, fine] of PATTERNS) for (const m of text.matchAll(re)) if (!fine?.(m[0]) && !told?.includes(m[0]) && !(what === MAIL && allowed.includes(m[0]))) say(place(m.index), what, 'Take it out, or write a made-up one (example.com)');
+  for (const [n, re] of words) for (const m of text.matchAll(re)) { if (told?.includes(m[0])) continue; say(place(m.index), `private word, line ${n} of the list`, 'Say it another way'); break; }
 }
 // Readable pieces only: between them random bytes would look like short words.
 const pieces = (s) => (s.match(/[\p{L}\p{M}\p{N}\p{P}\p{S} ]{4,}/gu) ?? []).join('\n');
@@ -167,12 +179,15 @@ if (has('--message')) {
   const folder = path.resolve(after('--built'));
   const all = fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory());
   if (!all.length) stop('that folder is empty');
+  // On the page of licences that `orc publish` writes, the addresses stay that the licence texts of the engine and of Blood
+  // have in them: each one by itself in the list, and in no other file.
+  const kept = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, path.basename(LIST)), 'utf8'))['publish/licences.html']?.addresses ?? [];
   for (const e of all) {
     const f = path.join(e.parentPath, e.name), name = path.relative(folder, f);
     look(`name of ${name}`, name, false);
     if (!e.isFile()) { say(name, 'a link, or no file at all', 'Put the file itself here'); continue; }
     const bytes = fs.readFileSync(f);
-    lookIn(name, bytes, isText(name, bytes));
+    lookIn(name, bytes, isText(name, bytes), 0, name === 'licences.html' ? kept : []);
   }
   what = `${all.length} built files`;
 } else if (has('--staged')) {
