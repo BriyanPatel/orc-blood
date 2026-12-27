@@ -97,13 +97,13 @@ fn runner(mut p: kit.Picture, g: Play) {
         let beat = -s * swing
         let shoulder = between(between(0.04 + 0.02 * breath, 0.95 * beat - 0.12, q.run), between(-0.25, 0.75, q.rise * 0.5 + 0.5), q.air)
         let elbow = between(between(0.24, 1.42 + 0.25 * beat, q.run), 0.85, q.air)
-        // at rest one paw holds the strap of the pack; after the win both go up beside the head
+        // at rest one arm is bent a little; after the win both go up beside the head
         let rest = (1.0 - q.run) * (1.0 - q.air) * (1.0 - cheer) * if s > 0.0 { 1.0f32 } else { 0.0 }
         let out = between(between(0.17, 0.13, q.run) + q.air * (0.62 - 0.25 * q.rise), 2.62 + 0.14 * (t * 12.8 + s).sin(), cheer) + rest * 0.10
-        let raised = between(shoulder, 0.12, cheer) + rest * 0.30
+        let raised = between(shoulder, 0.12, cheer) + rest * 0.06
         let arm = body.next(kit.vec3(s * 0.212, 0.372, 0.0), about_x(raised + if hit { 1.1 } else { 0.0 }).then(about_z(s * out)))
         arm.wear(mut p, 27)
-        arm.next(kit.vec3(0.0, -0.232, 0.0), about_x(between(elbow, 0.10, cheer) + rest * 1.60).then(about_z(-s * rest * 0.95))).wear(mut p, 28)
+        arm.next(kit.vec3(0.0, -0.232, 0.0), about_x(between(elbow, 0.10, cheer) + rest * 0.50).then(about_z(-s * rest * 0.22))).wear(mut p, 28)
     }
 
     // dust under the feet
