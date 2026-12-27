@@ -1,0 +1,225 @@
+namespace kit
+
+priv const HOME: Vec3 = Vec3 { x: 2.0, y: 0.0, z: 5.0 }
+priv fn shares(s: Seen) -> f32 { let sum: f32 = 0.0 ; for c in s.clips { sum += c.share } ; sum }
+
+test "a clip that is asked for in every step goes on, and another fades in" {
+    let a = actor("fox.glb", 0.7, HOME)
+    for _ in 0..60 { a.play("Walk") ; a.step(HOME, AHEAD) }
+    let s = a.seen(1.0)
+    assert s.clips.len() == 1 && s.clips[0].clip == "Walk" && (s.clips[0].at - 1.0).abs() < 0.0001 && s.clips[0].share == 1.0 && !s.clips[0].once
+    for k in 0..12u32 {
+        a.play("Run")
+        a.step(HOME, AHEAD)
+        let n = a.seen(1.0)
+        assert n.clips.len() == 2 && (shares(n) - 1.0).abs() < 0.0001 && (n.clips[1].share - (k + 1).to_f32() / 12.0).abs() < 0.001
+        assert (shares(a.seen(0.5)) - 1.0).abs() < 0.0001
+    }
+    a.play("Run")
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).clips.len() == 1
+    // back in the middle of a fade: the same walk goes on
+    a.play("Walk") ; a.step(HOME, AHEAD) ; a.play("Run") ; a.step(HOME, AHEAD)
+    assert a.seen(1.0).clips.len() == 2 && a.seen(1.0).clips[1].at > 0.2
+}
+
+test "one time means: held to the end while it is asked for, and anew after a pause" {
+    let a = actor("fox.glb", 0.7, HOME)
+    for _ in 0..30 { a.play_once("Jump") ; a.step(HOME, AHEAD) }
+    assert (a.seen(1.0).clips[0].at - 0.5).abs() < 0.0001 && a.seen(1.0).clips[0].once
+    for _ in 0..3 { a.play("Walk") ; a.step(HOME, AHEAD) }
+    a.play_once("Jump")
+    a.step(HOME, AHEAD)
+    let s = a.seen(1.0)
+    assert s.clips[s.clips.len() - 1].clip == "Jump" && s.clips[s.clips.len() - 1].at < 0.02
+    for _ in 0..5 { a.play_once("Jump") ; a.step(HOME, AHEAD) }
+    a.again("Jump")
+    a.step(HOME, AHEAD)
+    let n = a.seen(1.0)
+    assert n.clips[n.clips.len() - 1].at < 0.02 && (shares(n) - 1.0).abs() < 0.0001
+    // a wave now, and another one much later, each with a single call
+    for _ in 0..2 {
+        a.play_on_once("arm", "Wave")
+        for _ in 0..200 { a.play("Walk") ; a.step(HOME, AHEAD) }
+        let w = a.seen(1.0).limbs[0]
+        assert w.clips.len() == 1 && (w.clips[0].at - 200.0 / 60.0).abs() < 0.001
+    }
+}
+
+test "what plays on a limb comes, stays and goes, and pace is for the feet alone" {
+    let a = actor("fox.glb", 0.7, HOME)
+    a.pace = 0.0
+    a.play_on("arm", "Carry")
+    for k in 0..12u32 { a.play("Walk") ; a.step(HOME, AHEAD) ; assert (a.seen(1.0).limbs[0].clips[0].share - (k + 1).to_f32() / 12.0).abs() < 0.001 }
+    assert a.seen(1.0).clips[0].at == 0.0 && a.seen(1.0).limbs[0].clips[0].at > 0.19
+    a.stop_on("arm")
+    for _ in 0..14 { a.play("Walk") ; a.step(HOME, AHEAD) }
+    assert a.seen(1.0).limbs.is_empty()
+}
+
+test "it turns to its way, stays so when there is none, and the picture lies between two steps" {
+    let a = actor("fox.glb", 0.7, HOME)
+    // the first way is taken at once
+    a.step(HOME, RIGHT)
+    assert (a.seen(0.0).yaw - yaw_of(RIGHT)).abs() < 0.0001
+    a.step(HOME.plus(RIGHT), Vec3 {})
+    let s = a.seen(0.25)
+    assert (s.at.x - 2.25).abs() < 0.0001 && (s.yaw - yaw_of(RIGHT)).abs() < 0.0001
+    // half a turn and back, many times: always the short way, and softly
+    for k in 0..300u32 {
+        let was = a.seen(1.0).yaw
+        a.step(HOME, if k / 40 % 2 == 0 { vec3(-1.0, 0.3, 0.1) } else { vec3(1.0, -4.0, 0.1) })
+        assert turn_between(was, a.seen(1.0).yaw).abs() < 0.2001
+    }
+    a.jump_to(vec3(90.0, 0.0, 0.0))
+    a.step(vec3(90.0, 0.0, 0.1), AHEAD)
+    assert a.seen(0.0).at == vec3(90.0, 0.0, 0.1) && a.seen(0.0).yaw.abs() < 0.0001
+}
+
+test "a look comes softly, goes from one place to another round the head, and lets go behind the back" {
+    let a = actor("fox.glb", 1.0, Vec3 {})
+    let head = vec3(0.0, 0.85, 0.0)
+    a.look("neck", vec3(-3.0, 1.0, -2.0))
+    let much: f32 = 0.0
+    for _ in 0..15 {
+        a.step(Vec3 {}, AHEAD)
+        let l = a.seen(1.0).looks[0]
+        assert l.much - much < 0.07 && l.to.far_from(vec3(-3.0, 1.0, -2.0)) < 0.001
+        much = l.much
+    }
+    assert much > 0.99
+    a.look("neck", vec3(3.0, 1.0, -2.0))
+    let was = a.seen(1.0).looks[0].to
+    for _ in 0..90 {
+        a.step(Vec3 {}, AHEAD)
+        let to = a.seen(1.0).looks[0].to
+        assert to.far_from(head) > 3.0 && to.minus(head).unit().far_from(was.minus(head).unit()) < 0.4
+        was = to
+    }
+    assert was.far_from(vec3(3.0, 1.0, -2.0)) < 0.001
+    a.look("neck", vec3(0.0, 1.0, 5.0))
+    for _ in 0..20 { a.step(Vec3 {}, AHEAD) }
+    assert a.seen(1.0).looks[0].much == 0.0
+    a.look("neck", vec3(0.0, 1.0, -5.0))
+    for _ in 0..20 { a.step(Vec3 {}, AHEAD) }
+    assert a.seen(1.0).looks[0].much == 1.0
+    a.look_away("neck")
+    for _ in 0..20 { a.step(Vec3 {}, AHEAD) }
+    assert a.seen(1.0).looks.is_empty()
+}
+
+test "whoever asks for something else in every step gets no heap, and odd numbers do no harm" {
+    let a = actor("fox.glb", std.f32.NAN, HOME)
+    for k in 0..500u64 {
+        a.play(["a", "b", "c", "d", "e", "f", "g", "h"][k % 8])
+        a.step(HOME, AHEAD)
+        let s = a.seen(1.0)
+        assert s.clips.len() <= MOST_VOICES && (shares(s) - 1.0).abs() < 0.001
+    }
+    let no = std.f32.NAN
+    a.pace = no
+    a.fade = -1.0
+    a.nimble = no
+    a.look("neck", vec3(no, 0.0, 0.0))
+    a.look("neck", HOME.plus(UP))
+    a.play("a")
+    for _ in 0..3 { a.step(HOME, vec3(no, 0.0, 0.0)) }
+    let s = a.seen(no)
+    assert s.tall == 0.0 && s.at == HOME && s.yaw.is_finite() && s.clips.len() == 1 && s.looks[0].to.is_finite() && a.odd() == ""
+    a.step(vec3(no, 0.0, 0.0), AHEAD)
+    assert !a.odd().is_empty()
+    // and it finds back
+    a.step(HOME, AHEAD) ; a.step(HOME, AHEAD)
+    for _ in 0..60 { a.look("neck", HOME.plus(AHEAD.times(4.0))) ; a.step(HOME, AHEAD) }
+    assert a.odd() == "" && a.seen(1.0).looks[0].to.is_finite()
+}
+
+test "of several wishes in one step the last one counts, so a default comes first" {
+    let a = actor("fox.glb", 0.7, HOME)
+    a.play("Stand")
+    a.play("Walk")
+    assert a.seen(1.0).clips.len() == 1 && a.seen(1.0).clips[0].clip == "Walk"
+    a.step(HOME, AHEAD)
+    assert a.seen(1.0).clips.len() == 1 && a.seen(1.0).clips[0].share == 1.0
+    for k in 0..40u32 {
+        a.play("Walk")
+        a.play_once("Jump")
+        a.play_on("arm", "Carry")
+        a.play_on_once("arm", "Wave")
+        a.step(HOME, AHEAD)
+        let s = a.seen(1.0)
+        let j = s.clips[s.clips.len() - 1]
+        assert j.clip == "Jump" && (j.at - (k + 1).to_f64() / 60.0).abs() < 0.0001 && s.clips.len() <= 2
+        assert s.limbs[0].clips.len() == 1 && (s.limbs[0].clips[0].at - j.at).abs() < 0.0001
+    }
+    // again, and the usual call after it
+    a.again("Jump")
+    a.play_once("Jump")
+    a.step(HOME, AHEAD)
+    let s = a.seen(1.0)
+    assert s.clips[s.clips.len() - 1].at < 0.02
+}
+
+test "a look that goes behind the back stays where it was and fades, and straight up is not behind" {
+    let a = actor("fox.glb", 1.0, Vec3 {})
+    let head = vec3(0.0, 0.85, 0.0)
+    // 120 degrees to the left, then 170 to the right
+    a.look("neck", head.plus(way_of(degrees(120.0), 0.0).times(4.0)))
+    for _ in 0..40 { a.step(Vec3 {}, AHEAD) }
+    let was = a.seen(1.0).looks[0].to
+    a.look("neck", head.plus(way_of(degrees(-170.0), 0.0).times(4.0)))
+    for _ in 0..14 {
+        a.step(Vec3 {}, AHEAD)
+        assert a.seen(1.0).looks[0].to.far_from(was) < 0.001
+    }
+    for _ in 0..3 { a.step(Vec3 {}, AHEAD) }
+    assert a.seen(1.0).looks[0].much == 0.0
+    let b = actor("fox.glb", 1.0, Vec3 {})
+    b.look("neck", vec3(0.0, 9.0, 0.0))
+    for _ in 0..30 { b.step(Vec3 {}, vec3(0.0, 0.0, 1.0)) }
+    assert b.seen(1.0).looks[0].much == 1.0
+}
+
+test "after a jump the look is there too, and round and round it grows no larger" {
+    let a = actor("fox.glb", 1.0, Vec3 {})
+    for k in 0..6000u32 {
+        let way = way_of(k.to_f32() * 0.05, 0.0)
+        a.look("neck", way.times(3.0))
+        a.step(Vec3 {}, way)
+    }
+    assert a.looks[0].yaw.abs() <= 3.1416 && a.yaw.abs() <= 6.2832 && a.seen(1.0).looks[0].much == 1.0
+    let far = vec3(500.0, 0.0, 0.0)
+    a.jump_to(far)
+    a.look("neck", far.plus(vec3(0.0, 1.0, -3.0)))
+    a.step(far, AHEAD)
+    assert a.seen(0.0).looks[0].to.far_from(far.plus(vec3(0.0, 1.0, -3.0))) < 0.001 && a.seen(0.0).at == far
+    a.glow = std.f32.NAN
+    assert a.odd().contains("glow")
+}
+
+test "a limb shows nothing before its first step, and stop has the last word too" {
+    let a = actor("fox.glb", 0.7, HOME)
+    a.play_on("arm", "Carry")
+    assert a.seen(1.0).limbs[0].clips[0].share == 0.0
+    a.stop_on("arm")
+    for _ in 0..15 { a.step(HOME, AHEAD) }
+    assert a.seen(1.0).limbs.is_empty()
+    a.stop_on("arm")
+    a.play_on("arm", "Carry")
+    for _ in 0..15 { a.step(HOME, AHEAD) }
+    assert a.seen(1.0).limbs[0].shows == 1.0 && a.seen(1.0).limbs[0].clips[0].share == 1.0
+}
+
+test "it remembers every name, also one that was asked for in a single step and overridden" {
+    let a = actor("fox.glb", 0.7, HOME)
+    for k in 0..200u32 {
+        if k == 7 { a.play_once("Jmp") }
+        a.play("Walk")
+        a.look("neck", HOME.plus(AHEAD))
+        if k == 9 { a.play_on_once("arm", "Wave") ; a.look_away("nek") }
+        a.step(HOME, AHEAD)
+    }
+    assert a.clip_names() == ["Walk", "Jmp", "Wave"] && a.joint_names() == ["neck", "arm", "nek"]
+    for k in 0..500u32 { a.play("clip $k") }
+    assert a.clip_names().len() == 64
+}
