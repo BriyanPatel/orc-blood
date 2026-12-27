@@ -8,6 +8,8 @@ struct Stage<G> {
     level: u32
     /// The files of its models, in their order.
     files: Vec<str>
+    /// Its figures: one, or none for a game that names none.
+    cast: Vec<Cast>
 }
 
 fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
@@ -15,12 +17,25 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
     let painter = Painter.new(l)
     painter.prepare(G.meshes(l))
     let about = G.about()
-    Stage { run: kit.run<G>(seed, l), painter, level: l, files: about.models() }
+    let cast: Vec<Cast> = []
+    if !G.figures().is_empty() { cast.push(cast_of(G.figures(), mut painter)) }
+    Stage { run: kit.run<G>(seed, l), painter, level: l, files: about.models(), cast }
 }
 fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f32) {
     let p = s.run.picture(between)
-    s.painter.paint(p, width, height)
+    if G.figures().is_empty() { s.painter.paint(p, width, height) } else {
+        s.cast[0].pose(mut p, mut s.painter)
+        s.painter.paint_with(mut s.cast[0], p, width, height)
+    }
 }
+/// Models first, then figures. Nothing after the last.
+priv fn Stage.file_name<G: kit.Game>(s: Stage<G>, i: u64) -> str {
+    if i < s.files.len() { return s.files[i].clone() }
+    let more = G.figures()
+    if i - s.files.len() < more.len() { more[i - s.files.len()].clone() } else { "" }
+}
+/// A name that a figure's file doesn't have, in a picture that nobody paints.
+priv fn Stage.names<G: kit.Game>(mut s: Stage<G>, p: kit.Picture) { if !G.figures().is_empty() { s.cast[0].names(p, mut s.painter) } }
 /// eye, ahead, up, lens, near.
 fn eleven(c: kit.Camera) -> [f32; 11] { [c.at.x, c.at.y, c.at.z, c.ahead.x, c.ahead.y, c.ahead.z, c.up.x, c.up.y, c.up.z, c.lens, c.near] }
 
@@ -37,7 +52,7 @@ fn give_floats(mut out: [f32], floats: [f32]) -> u32 {
 /// The path of the `i`-th file, and nothing after the last.
 pub fn want<G: kit.Game + std.Storable>(h: u64, i: u32, mut out: [u8]) -> u32 {
     let s = std.hot.box_take<Stage<G>>(h)
-    let text = if i.to_u64() < s.files.len() { s.files[i.to_u64()].clone() } else { "" }
+    let text = s.file_name(i.to_u64())
     std.hot.box_put(h, move s)
     give(mut out, std.bytes.of_str(text))
 }
@@ -64,13 +79,16 @@ pub fn run_job(job: [u8], mut out: [u8]) -> u32 { give(mut out, texture.run_job(
 pub fn job_done<G: kit.Game + std.Storable>(h: u64, result: [u8]) {
     let s = std.hot.box_take<Stage<G>>(h)
     if !s.painter.picture(result) {
-        let whose = if texture.read_head(result) is .Some(head) && head.ticket.to_u64() < s.painter.asked.len() { "the model assets/${s.files[s.painter.asked[head.ticket.to_u64()]]}" } else { "one of the models" }
+        let whose = if texture.read_head(result) is .Some(head) && head.ticket.to_u64() < s.painter.asked.len() { "the model assets/${s.file_name(s.painter.asked[head.ticket.to_u64()])}" } else { "one of the models" }
         s.painter.says("A picture inside $whose can't be used. It has to be a PNG or a JPEG of at most 8192 by 8192.")
     }
     std.hot.box_put(h, move s)
 }
 priv fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {
-    if i >= s.files.len() { return }
+    if i >= s.files.len() {
+        if !G.figures().is_empty() { s.cast[0].comes(i - s.files.len(), ok, bytes, i, mut s.painter) }
+        return
+    }
     let name = s.files[i].clone()
     if !ok { s.painter.says("The model assets/$name didn't come. Put the file there, or take it out of `about`.") ; return }
     match try model.load(bytes, model.LoadOptions {}) {
@@ -130,6 +148,8 @@ pub fn camera<G: kit.Game + std.Storable>(h: u64, mut out: [f32]) -> u32 {
 pub fn words<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
     let s = std.hot.box_take<Stage<G>>(h)
     let p = s.run.picture(1.0)
+    // a name that a figure's file doesn't have is found here too, for a step that nobody draws
+    s.names(p)
     std.hot.box_put(h, move s)
     give(mut out, std.bytes.of_str(p.words.lines()))
 }

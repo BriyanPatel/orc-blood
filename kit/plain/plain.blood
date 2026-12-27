@@ -328,7 +328,6 @@ priv fn Painter.meshes_of(p: Painter, s: kit.Shape) -> Vec<u32> {
 
 /// The model with this number has come. Its pictures become jobs; until they are done it shows its plain colours.
 fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
-    let level = p.level
     while p.models.len() <= n { p.models.push([]) ; p.shines.push([]) }
     p.shines[n] = shines_of(m)
     // a picture that several materials show in the same way is decoded once: colours, normals, and all the others
@@ -338,27 +337,32 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         p.models[n].push(mesh)
         p.glassy[mesh.to_u64()] = piece.glass
         let .Some(material) = piece.material else { continue }
-        let id = p.next
-        p.next += 1
-        p.sets.push(PictureSet { pictures: [WHITE, STRAIGHT, WHITE, WHITE], group: id })
-        p.surface_group(id, [WHITE, STRAIGHT, WHITE, WHITE])
-        let set = p.sets.len() - 1
-        p.sets_of[mesh.to_u64()] = .Some(set)
-        let wanted = pictures_of(m, material)
-        for place in 0..4u64 {
-            let .Some(i) = wanted[place] else { continue }
-            let way = if place == 1 { 1u64 } else if place == 2 { 2 } else { 0 }
-            if tickets[i * 3 + way] is .None {
-                let ticket = p.tickets.len()
-                p.tickets.push([])
-                p.asked.push(n)
-                tickets[i * 3 + way] = .Some(ticket)
-                let use_as: texture.Use = if place == 1 { .Normal } else if place == 2 { .Data } else { .Color }
-                p.jobs.push(texture.job(ticket.to_u32(), m.images[i].bytes, use_as, if level == 0 { 512 } else if level == 1 { 1024 } else { 2048 }))
-            }
-            if tickets[i * 3 + way] is .Some(t) { p.tickets[t].push((set, place)) }
-        }
+        p.sets_of[mesh.to_u64()] = .Some(p.set_for(m, material, n, mut tickets))
     }
+}
+/// The set for a material with pictures, which become jobs. `asker`: whose they are. `tickets` has three places for each picture of the model.
+fn Painter.set_for(mut p: Painter, m: model.Model, material: u64, asker: u64, mut tickets: Vec<Option<u64>>) -> u64 {
+    let level = p.level
+    let id = p.next
+    p.next += 1
+    p.sets.push(PictureSet { pictures: [WHITE, STRAIGHT, WHITE, WHITE], group: id })
+    p.surface_group(id, [WHITE, STRAIGHT, WHITE, WHITE])
+    let set = p.sets.len() - 1
+    let wanted = pictures_of(m, material)
+    for place in 0..4u64 {
+        let .Some(i) = wanted[place] else { continue }
+        let way = if place == 1 { 1u64 } else if place == 2 { 2 } else { 0 }
+        if tickets[i * 3 + way] is .None {
+            let ticket = p.tickets.len()
+            p.tickets.push([])
+            p.asked.push(asker)
+            tickets[i * 3 + way] = .Some(ticket)
+            let use_as: texture.Use = if place == 1 { .Normal } else if place == 2 { .Data } else { .Color }
+            p.jobs.push(texture.job(ticket.to_u32(), m.images[i].bytes, use_as, if level == 0 { 512 } else if level == 1 { 1024 } else { 2048 }))
+        }
+        if tickets[i * 3 + way] is .Some(t) { p.tickets[t].push((set, place)) }
+    }
+    set
 }
 /// Whether a result is what it says: every size of the picture is there, and none is empty.
 priv fn is_whole(head: texture.Info, result: [u8]) -> bool {
@@ -393,8 +397,32 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
     true
 }
 
+/// What else goes through the passes beside things. A game without figures has `Nobody`.
+trait Others {
+    /// Lights of their own, and how far away they stand and how large they are, for the shadows.
+    fn lights(o: Self) -> Vec<Light>
+    fn stand(o: Self) -> Vec<(kit.Vec3, f32)>
+    /// Brings them to the card, before the first pass.
+    fn send(mut o: Self, mut p: Painter)
+    /// Each in a pass that has begun, with the groups of the things behind number 1 and up.
+    fn shade(o: Self, mut p: Painter)
+    fn form(o: Self, mut p: Painter)
+    fn light(o: Self, mut p: Painter)
+}
+struct Nobody {}
+impl Others for Nobody {
+    fn lights(o: Self) -> Vec<Light> { [] }
+    fn stand(o: Self) -> Vec<(kit.Vec3, f32)> { [] }
+    fn send(mut o: Self, mut p: Painter) {}
+    fn shade(o: Self, mut p: Painter) {}
+    fn form(o: Self, mut p: Painter) {}
+    fn light(o: Self, mut p: Painter) {}
+}
+
 /// Commands for one picture. It adds to what wasn't cleared yet.
-fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) {
+fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) { let nobody = Nobody {} ; p.paint_with(mut nobody, picture, width, height) }
+/// The same with others beside the things.
+fn Painter.paint_with<O: Others>(mut p: Painter, mut others: O, picture: kit.Picture, width: u32, height: u32) {
     let level = p.level
     if width == 0 || height == 0 { return }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
@@ -402,7 +430,7 @@ fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) 
         let l = picture.lamps[i]
         if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite()) { p.says("Lamp number $i of the picture has a place, reach or brightness that is infinite or none at all (NaN). Something was divided by 0.") }
     }
-    let lamps = nearest_lamps(picture, p.shines, p.ease.lamps)
+    let lamps = lamps_of(picture, p.shines, others.lights(), p.ease.lamps)
     let inner = p.ease.size(width, height)
     if p.pace.is_none() {
         // a level that somebody chose is never less than the screen
@@ -456,9 +484,10 @@ fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) 
     p.out.write_buffer(FRAME, 0, frame.view_of())
 
     let (smoke, sparks) = p.sprites(picture)
+    others.send(mut p)
 
     // where the sun doesn't come
-    p.light.reach_to(reaches(p.level, reach(picture)))
+    p.light.reach_to(reaches(p.level, reach_of(picture, others.stand())))
     p.light.samples = p.ease.looks
     let throws = p.light.step(day(picture), r3(picture.camera.at), r3(picture.camera.ahead), picture.time, 0, 0, mut p.out)
     for t in throws {
@@ -467,6 +496,7 @@ fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) 
         p.out.use_pipeline(PIPELINES + SHADE)
         if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
         for d in draws { if d.casting > 0 { p.mesh_draw(d.mesh, d.casting, d.first) } }
+        others.shade(mut p)
         p.out.end_pass()
     }
 
@@ -477,6 +507,7 @@ fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) 
         p.out.use_pipeline(PIPELINES + FORM)
         if !draws.is_empty() { p.out.vertices(1, THINGS, 0) }
         for d in draws { p.mesh_draw(d.mesh, d.count, d.first) }
+        others.form(mut p)
         p.out.end_pass()
         let c = picture.camera
         let edge = (c.lens * 0.5).tan()
@@ -501,6 +532,7 @@ fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) 
         p.out.vertices(1, THINGS, 0)
     }
     for d in draws { p.surface_draw(d) }
+    others.light(mut p)
     // only where nothing else is
     p.out.use_pipeline(PIPELINES + SKY)
     p.out.draw(3, 1, 0, 0)
@@ -625,7 +657,9 @@ fn reaches(level: u32, near: f32) -> [f32; 4] {
 }
 /// How far the first shadow map has to reach to hold what stands nearest in the picture, in big steps. It asks nothing but
 /// the picture: the same moment looks the same, whatever was before it.
-fn reach(p: kit.Picture) -> f32 {
+fn reach(p: kit.Picture) -> f32 { reach_of(p, []) }
+/// `more`: others that throw a shadow, where they are and how large.
+fn reach_of(p: kit.Picture, more: [(kit.Vec3, f32)]) -> f32 {
     let far: Vec<f32> = []
     for t in p.things {
         if !t.casts { continue }
@@ -633,6 +667,11 @@ fn reach(p: kit.Picture) -> f32 {
         let d = way.length()
         // what is in the picture, and not the big ground under everything
         if way.dot(p.camera.ahead) > d * 0.75 && t.size.length() < d { far.push(d) }
+    }
+    for (at, size) in more {
+        let way = at.minus(p.camera.at)
+        let d = way.length()
+        if way.dot(p.camera.ahead) > d * 0.75 && size < d { far.push(d) }
     }
     if far.is_empty() { return 16.0 }
     far.sort_by { (a: f32, b: f32) -> std.Ordering => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
@@ -675,13 +714,16 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, detail: f32, glows: u32, 
     ]) && put(mut b, lamps) && put(mut b, Vec.filled(LAMPS * 8 - lamps.len(), 0.0f32))
 }
 /// A light as the shader takes it: how far it reaches, what a white wall one metre away gets, and how big it is.
-priv struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32 }
+struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32 }
 /// The lamps that count most for what the camera sees, eight numbers each: place and reach, light and size. What glows is a
 /// lamp too, whether the game says so or not.
-fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> {
+fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> { lamps_of(p, shines, [], most) }
+/// `more`: the lights of others.
+fn lamps_of(p: kit.Picture, shines: [Vec<Shine>], more: [Light], most: u64) -> Vec<f32> {
     let all: Vec<Light> = []
     for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0 }) } }
     for t in p.things { glowing(t, shines, mut all) }
+    for l in more { all.push(Light { at: l.at, reach: l.reach, light: l.light, size: l.size }) }
     let weighed: Vec<(f32, u64)> = []
     for i in 0..all.len() {
         let l = all[i]

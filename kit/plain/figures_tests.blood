@@ -1,0 +1,174 @@
+/// Figures in the painter, with a small body made here: a post of 200 units with its feet 10 below its origin, and a hand at its side.
+namespace plain
+
+fn v3(x: f32, y: f32, z: f32) -> model.Vec3 { model.Vec3 { x, y, z } }
+fn a_node(name: str, parent: Option<u64>, at: model.Vec3) -> model.Node { model.Node { name: name.clone(), parent, rest: model.Trs { move_by: at }, mesh: .None, skin: .None, first_morph: 0, extras: "" } }
+/// Its front is +z, so its right hand is at -x. A clip "Raise" turns the hand's arm up; the hat is a stiff mesh with a light in it.
+fn a_guest() -> model.Model {
+    let nodes: Vec<model.Node> = [a_node("root", .None, v3(0.0, 0.0, 0.0)), a_node("arm", .Some(0), v3(0.0, 100.0, 0.0)), a_node("hand", .Some(1), v3(-50.0, 0.0, 0.0)), a_node("hat", .Some(0), v3(0.0, 190.0, 0.0)), a_node("skin", .None, v3(0.0, 0.0, 0.0))]
+    nodes[3].mesh = .Some(1)
+    nodes[4].mesh = .Some(0)
+    nodes[4].skin = .Some(0)
+    let (verts, skin): (Vec<f32>, Vec<u8>) = ([], [])
+    for (x, y, joint) in [(-10.0f32, -10.0f32, 0u8), (10.0, -10.0, 0), (0.0, 190.0, 0), (0.0, 100.0, 1), (-50.0, 105.0, 2), (-50.0, 95.0, 2)] {
+        for v in [x, y, 0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0] { verts.push(v) }
+        for b in [joint, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0] { skin.push(b) }
+    }
+    let body = model.Mesh { name: "body", verts, skin, indices: [0, 1, 2, 3, 4, 5], tangents: [], uv1: [], colors: [], morphs: [], primitives: [part(0, 0), part(3, 0)] }
+    let hat_verts: Vec<f32> = []
+    for (x, z) in [(-10.0f32, -10.0f32), (10.0, -10.0), (0.0, 10.0)] { for v in [x, 0.0f32, z, 0.0, 1.0, 0.0, 0.0, 0.0] { hat_verts.push(v) } }
+    let hat = model.Mesh { name: "hat", verts: hat_verts, skin: [], indices: [0, 1, 2], tangents: [], uv1: [], colors: [], morphs: [], primitives: [part(0, 1)] }
+    let bind: fn(model.Vec3) -> model.Affine = { at => model.Trs { move_by: at }.to_affine() }
+    let half = 0.70710677f32
+    let raise = model.Clip { name: "Raise", length: 1.0, loops: false, times: [0.0, 1.0], values: [0.0, 0.0, -half, half, 0.0, 0.0, -half, half], tracks: [model.Track { node: 1, path: .Turn, step: false, first_key: 0, keys: 2, first_value: 0 }], bounds: model.Box3 {} }
+    model.Model {
+        nodes, meshes: [body, hat], skins: [model.Skin { joints: [0, 1, 2], inverse_bind: [bind(v3(0.0, 0.0, 0.0)), bind(v3(0.0, -100.0, 0.0)), bind(v3(50.0, -100.0, 0.0))], reach: [model.Box3 {}, model.Box3 {}, model.Box3 {}] }]
+        clips: [raise], materials: [paint([1.0, 0.0, 0.0], 0.5, 0.0, [0.0, 0.0, 0.0]), paint([0.0, 1.0, 0.0], 0.5, 0.0, [1.0, 1.0, 0.0])], textures: [], images: [], morph_count: 0
+    }
+}
+struct Set2 { p: Painter, cast: Cast }
+fn a_stage(level: u32) -> Set2 {
+    let p = Painter.new(level)
+    p.prepare([])
+    let cast = cast_of(["post.glb", "late.glb"], mut p)
+    match try figure.of(a_guest()) { .Ok(b) => cast.enters(0, move b, 0, mut p), .Err(t) => p.says("${t.what} ${t.fix}") }
+    Set2 { p, cast }
+}
+fn Set2.shows(mut s: Set2, move picture: kit.Picture) -> Vec<Command> {
+    s.p.out.clear()
+    s.cast.pose(mut picture, mut s.p)
+    s.p.paint_with(mut s.cast, picture, 640, 360)
+    read(s.p.out.bytes())
+}
+/// Where a point on a joint is in the world.
+fn Set2.spot(s: Set2, role: u64, joint: str, at: model.Vec3) -> kit.Vec3 { let g = s.cast.roles[role].guest[0] ; let p = g.figure.place(g.body.joint(joint)).point(at) ; kit.vec3(p.x, p.y, p.z) }
+fn Set2.held(mut s: Set2, who: kit.Actor, thing: kit.Thing) -> kit.Thing { let q = kit.Picture.new() ; q.held(who, "hand", thing) ; s.cast.pose(mut q, mut s.p) ; q.things[0] }
+fn close_to(a: kit.Vec3, b: kit.Vec3) -> bool { a.minus(b).length() < 0.0005 }
+fn post(tall: f32, at: kit.Vec3) -> kit.Actor { kit.actor("post.glb", tall, at) }
+
+test "a figure is made, drawn and given back in order, however many come and go" {
+    for level in 0..3u32 {
+        let s = a_stage(level)
+        let made = Set.new<u32>()
+        for many in [0u64, 1, 40, 3, 300, 0, 2] {
+            let q = kit.Picture.new()
+            q.box(kit.Vec3 {}, kit.vec3(1.0, 1.0, 1.0), kit.rgb(0xFFFFFF))
+            for i in 0..many { q.actor(post(1.8, kit.vec3(i.to_f32(), 0.0, 0.0))) }
+            // the first round has all that was made at the opening, too
+            s.cast.pose(mut q, mut s.p)
+            s.p.paint_with(mut s.cast, q, 640, 360)
+            for c in read(s.p.out.bytes()) {
+                if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
+                if c.code == OP_FREE { assert made.remove(c.words[0]) }
+                if one_of(c.code, [3u32, 13, 16]) { assert made.contains(c.words[0]) }
+                if one_of(c.code, [14u32, 15]) { assert made.contains(c.words[1]) }
+                if c.code == 10 { for k in 0..(c.words.len() - 2) / 2 { assert made.contains(c.words[3 + k * 2]) } }
+            }
+            s.p.out.clear()
+        }
+        assert s.p.wrong.is_empty()
+    }
+}
+test "only those that throw a shadow are in it, and all are in the light" {
+    let s = a_stage(1)
+    let q = kit.Picture.new()
+    for i in 0..5u64 { let a = post(1.8, kit.vec3(i.to_f32(), 0.0, 0.0)) ; a.casts = i % 2 == 0 ; q.actor(a) }
+    let (pipeline, seen): (u32, Vec<(u32, u32)>) = (0, [])
+    for c in s.shows(move q) {
+        if c.code == 13 { pipeline = c.words[0] }
+        if c.code == OP_DRAW_INDEXED && pipeline >= FIGURE_PIPELINES { seen.push((pipeline - FIGURE_PIPELINES, c.words[1])) }
+    }
+    // three parts in each pass: post, arm, hat. Light and form have all five, each shadow map three
+    assert [x for x in seen if x.0 == 0] == [(0, 5), (0, 5), (0, 5)] && [x for x in seen if x.0 == 1] == [(1, 5), (1, 5), (1, 5)]
+    let shadows = [x for x in seen if x.0 == 2]
+    assert !shadows.is_empty() && shadows.len() % 3 == 0
+    for x in shadows { assert x.1 == 3 }
+}
+test "it stands with its feet on its place, as tall as it was asked for, and looks where it goes" {
+    let s = a_stage(0)
+    let a = post(2.0, kit.vec3(5.0, 1.0, -3.0))
+    // to the right: its front, +z in the file, points along +x, and so its right hand is at +z
+    a.step(kit.vec3(5.0, 1.0, -3.0), kit.RIGHT)
+    let .Some(r) = s.cast.stand_up(a, 1.0) else { assert false ; return }
+    // 200 units are 2 metres, and its feet are 10 units below its origin
+    assert close_to(s.spot(r, "root", v3(0.0, -10.0, 0.0)), kit.vec3(5.0, 1.0, -3.0))
+    assert close_to(s.spot(r, "root", v3(0.0, 190.0, 0.0)), kit.vec3(5.0, 3.0, -3.0))
+    assert close_to(s.spot(r, "hand", v3(0.0, 0.0, 0.0)), kit.vec3(5.0, 2.1, -2.5))
+    // a file that was made looking the other way
+    a.front = kit.vec3(0.0, 0.0, -1.0)
+    let _ = s.cast.stand_up(a, 1.0)
+    assert close_to(s.spot(r, "hand", v3(0.0, 0.0, 0.0)), kit.vec3(5.0, 2.1, -3.5))
+}
+test "what a hand holds goes with it, in metres, and its front is the figure's" {
+    let s = a_stage(0)
+    let place = kit.vec3(0.0, 0.0, 0.0)
+    let a = post(2.0, place)
+    a.step(place, kit.AHEAD)
+    // a hand's breadth ahead of the hand
+    let thing = kit.Thing { shape: .Box, at: kit.vec3(0.0, 0.0, -0.1), size: kit.vec3(0.1, 0.1, 0.4) }
+    let t = s.held(a, thing)
+    // it looks along -z, so its right hand is at +x
+    assert close_to(t.at, kit.vec3(0.5, 1.1, -0.1)) && t.size == thing.size && close_to(t.turn.apply(kit.AHEAD), kit.AHEAD) && close_to(t.turn.apply(kit.UP), kit.UP)
+    a.jump_to(place)
+    a.step(place, kit.RIGHT)
+    let u = s.held(a, thing)
+    assert close_to(u.at, kit.vec3(0.1, 1.1, 0.5)) && close_to(u.turn.apply(kit.AHEAD), kit.RIGHT)
+    // its arm goes up, and what it holds turns with it
+    a.play_once("Raise")
+    a.step(place, kit.RIGHT)
+    let v = s.held(a, thing)
+    assert close_to(v.at, kit.vec3(0.1, 1.6, 0.0)) && close_to(v.turn.apply(kit.AHEAD), kit.RIGHT) && v.turn.apply(kit.UP).y.abs() < 0.001
+    assert s.p.wrong.is_empty()
+}
+test "a turn comes out of a place as it went in" {
+    for axis in [kit.UP, kit.RIGHT, kit.AHEAD, kit.vec3(1.0, 2.0, -3.0).unit()] {
+        for k in 0..13u64 {
+            let t = kit.turn_about(axis, k.to_f32() * 0.5)
+            let (x, y, z) = (t.apply(kit.vec3(3.0, 0.0, 0.0)), t.apply(kit.vec3(0.0, 3.0, 0.0)), t.apply(kit.vec3(0.0, 0.0, 3.0)))
+            let back = turn_of([x.x, y.x, z.x, 7.0, x.y, y.y, z.y, 8.0, x.z, y.z, z.z, 9.0])
+            for v in [kit.UP, kit.RIGHT, kit.AHEAD] { assert close_to(back.apply(v), t.apply(v)) }
+        }
+    }
+}
+test "a name that the file doesn't have is told with those that are there, also by what is held" {
+    let told: fn(fn(mut kit.Picture)) -> str = { f => let s = a_stage(0) ; let q = kit.Picture.new() ; f(mut q) ; s.cast.names(q, mut s.p) ; s.p.wrong.clone() }
+    let clip = told({ q => let a = post(1.0, kit.Vec3 {}) ; a.play("Rase") ; q.actor(a) })
+    assert clip.contains("post.glb") && clip.contains("\"Rase\"") && clip.contains("Raise")
+    let joint = told({ q => let a = post(1.0, kit.Vec3 {}) ; a.look("nose", kit.UP) ; q.actor(a) })
+    assert joint.contains("\"nose\"") && joint.contains("hand")
+    assert told({ q => q.held(post(1.0, kit.Vec3 {}), "hnad", kit.Thing { shape: .Box, at: kit.Vec3 {} }) }).contains("\"hnad\"")
+    assert told({ q => q.actor(kit.actor("other.glb", 1.0, kit.Vec3 {})) }).contains("`figures`")
+    // the clip is there and the joint too, and still nothing would move
+    assert told({ q => let a = post(1.0, kit.Vec3 {}) ; a.play_on("hat", "Raise") ; q.actor(a) }).contains("moves neither \"hat\"")
+    assert told({ q => let a = post(1.0, kit.Vec3 {}) ; a.play_on("arm", "Raise") ; q.actor(a) }).is_empty()
+    // one that is still on its way is no mistake
+    assert told({ q => let a = kit.actor("late.glb", 1.0, kit.Vec3 {}) ; a.play("Anything") ; q.actor(a) ; q.held(a, "anywhere", kit.Thing { shape: .Box, at: kit.Vec3 {} }) }).is_empty()
+}
+test "one whose file isn't there yet isn't seen, nor what it holds" {
+    let s = a_stage(1)
+    let q = kit.Picture.new()
+    q.actor(kit.actor("late.glb", 1.0, kit.Vec3 {}))
+    q.held(kit.actor("late.glb", 1.0, kit.Vec3 {}), "hand", kit.Thing { shape: .Box, at: kit.Vec3 {} })
+    assert of(s.shows(move q), OP_DRAW_INDEXED).is_empty() && s.p.wrong.is_empty()
+    s.cast.comes(1, false, [], 1, mut s.p)
+    assert s.p.wrong.contains("late.glb") && s.p.wrong.contains("`figures`")
+}
+test "the corners lie in the crew's order with their materials, and what glows is a lamp" {
+    let b = corners_of(a_guest())
+    // the hat's node comes before the body's: three corners, then six
+    assert b.len() == 9 * CORNER_BYTES.to_u64()
+    let bytes = b.view_of()
+    assert float(bytes, 9) == 1.0 && float(bytes, 12) == 1.0 && float(bytes, 3 * 16 + 8) == 1.0 && float(bytes, 3 * 16 + 1) == -10.0
+    let s = a_stage(0)
+    let q = kit.Picture.new()
+    q.actor(post(20.0, kit.Vec3 {}))
+    s.cast.pose(mut q, mut s.p)
+    let lights = s.cast.lights()
+    assert lights.len() == 1 && lights[0].at.minus(kit.vec3(0.0, 20.0, 0.0)).length() < 0.5 && lights[0].light.z == 0.0
+    let dark = post(20.0, kit.Vec3 {})
+    dark.glow = -1.0
+    let w = kit.Picture.new()
+    w.actor(dark)
+    s.cast.pose(mut w, mut s.p)
+    assert s.cast.lights().is_empty()
+}
