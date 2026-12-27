@@ -109,8 +109,8 @@ const NOTHING = new Set('unknown unknow unkown known unclear unsure uncertain un
 /** Those of these files of which CREDITS.md doesn't say whose they are: a line with the path, or with that of a folder below assets/, and words behind
  *  it. One that still has the words of the form to fill in says nothing, and neither does "unknown": see NOTHING. */
 export function nameless(credits, files) {
-  // what stands under a heading belongs to it
-  const lines = (credits ?? '').split('\n').filter((l) => l.trim()).map((l, i, all) => (/^#+ .*assets\//.test(l) && !/^#/.test(all[i + 1] ?? '#') ? `${l} ${all[i + 1]}` : l)).filter((l) => !/WHO MADE IT|WHERE FROM|(^|[,:]\s*)LICENCE[\s.`]*$/.test(l));
+  // the line under a heading belongs to it, unless it names a file or a folder itself
+  const lines = (credits ?? '').split('\n').filter((l) => l.trim()).map((l, i, all) => (/^#+ .*assets\//.test(l) && !/^#|assets\/|\.(wav|mp3)(?![\w-])/i.test(all[i + 1] ?? '#') ? `${l} ${all[i + 1]}` : l)).filter((l) => !/WHO MADE IT|WHERE FROM|(^|[,:]\s*)LICENCE[\s.`]*$/.test(l));
   const says = (line, name, end) => {
     for (let at = -1; (at = line.indexOf(name, at + 1)) >= 0;) {
       const rest = line.slice(at + name.length);
@@ -139,7 +139,7 @@ export function uncredited(game) {
   return out;
 }
 /** Whether a file is inside what its ending says: this browser also reads others under a wrong name, and another one may not. */
-export const isWavOrMp3 = (b) => { const word = (at, n) => String.fromCharCode(...b.subarray(at, at + n)); return (word(0, 4) === 'RIFF' && word(8, 4) === 'WAVE') || word(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0); };
+export const isWavOrMp3 = (b) => { const word = (at, n) => String.fromCharCode(...b.subarray(at, at + n)); return (word(0, 4) === 'RIFF' && word(8, 4) === 'WAVE') || word(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0); };      // without a layer it is AAC
 /** Sound files as the page would play them, from { key: { bytes, once } }: { key: { channels: [samples] } or { wrong } }. */
 async function unpack(files) {
   const out = {}, browser = await launch();
@@ -183,9 +183,9 @@ export async function heardOf(game, module, only = [], each = () => {}) {
   let files = {};
   for (const s of asked) if (s.file) { const bytes = from.read(s.file); if (bytes) there[key(s)] = { bytes, once: !s.loops }; }
   problems.push(...from.problems());
-  for (const f of new Set(asked.filter((s) => there[key(s)] && !isWavOrMp3(there[key(s)].bytes)).map((s) => s.file))) hints.push({ where: `assets/${f}`, what: 'inside it is neither a .wav nor an .mp3, whatever its name says, and not every browser may read it', fix: 'Save it again as one of the two. Another ending doesn\'t make another file of it.' });
   // Without the browser everything else can still be told.
   if (Object.keys(there).length) try { files = await unpack(there); } catch (e) { if (e.name !== 'Stopped') throw e; unchecked.push(`the sound files ${[...new Set(asked.filter((s) => there[key(s)]).map((s) => `assets/${s.file}`))].join(', ')}: ${e.message}. ${e.fix}`); }
+  for (const f of new Set(asked.filter((s) => there[key(s)] && !files[key(s)]?.wrong && !isWavOrMp3(there[key(s)].bytes)).map((s) => s.file))) hints.push({ where: `assets/${f}`, what: 'inside it is neither a .wav nor an .mp3, whatever its name says, and not every browser may read it', fix: 'Save it again as one of the two. Another ending doesn\'t make another file of it.' });
   const wrong = new Set();
   for (const s of asked) {
     const one = s.file && files[key(s)];

@@ -36,7 +36,7 @@ test('sound files are read as the page reads them, and what is wrong with one is
     assert.deepEqual([r.verdict, r.problems, r.sounds.map((s) => [s.name, s.seconds, s.peak, s.channels])], ['pass', [], [['gate', 0.5, 0.5, 1], ['rain', 1, 0.5, 1]]]);
     put('gate.wav', Buffer.from('no sound')); put('sky/rain.wav', wav(tone(1.0008, 0.5, 0)));
     r = await ask();
-    assert.ok(says(r, /assets\/gate\.wav/, /can't be read/)); assert.ok(r.hints.some((h) => h.where === 'rain' && /doesn't fit/.test(h.what)), JSON.stringify(r.hints)); assert.equal(r.problems.length, 1, JSON.stringify(r.problems));
+    assert.ok(says(r, /assets\/gate\.wav/, /can't be read/)); assert.ok(!r.hints.some((h) => /neither a \.wav/.test(h.what)), 'once is enough'); assert.ok(r.hints.some((h) => h.where === 'rain' && /doesn't fit/.test(h.what)), JSON.stringify(r.hints)); assert.equal(r.problems.length, 1, JSON.stringify(r.problems));
     r = (await g.orc('check', '--json')).json;
     assert.ok(says(r, /assets\/gate\.wav/, /can't be read/)); assert.equal(r.checks.find((c) => c.name === 'sounds').ok, false);
     // cut off in the middle of a wave, it comes softly; and what nobody names goes online, too
@@ -58,6 +58,12 @@ test('a file has to have a line of its own in CREDITS.md, with something in it',
   for (const no of ['unknown', 'Unknown.', 'not known', 'unclear', 'TODO', 'TBD', 'n/a', 'none', '?', 'source unknown', 'licence unknown', 'author: unknown, source: unknown, licence: unknown', '**unknown**', "I don't know whose it is", 'assets/b.wav', 'assets/b c.mp3, assets/d.wav']) for (const line of [`- assets/a.wav: ${no}`, `| \`assets/a.wav\` | ${no} |`]) assert.deepEqual(nameless(line, ['a.wav', 'b c.mp3']), ['a.wav', 'b c.mp3'], line);
   for (const yes of ['author unknown, CC0', 'by numbers', 'made by myself', 'von mir selbst', 'Jo', '\u592a\u90ce, CC0', 'from freesound.org/s/123', 'assets/b.wav and this one: Jo Doe']) assert.deepEqual(nameless(`- assets/a.wav: ${yes}`, f), [], yes);
   assert.deepEqual(nameless('- assets/steps/: unknown', ['steps/1.wav']), ['steps/1.wav']);
+  // a heading takes the line below it, but not one about a file
+  const two = ['steps/1.wav', 'steps/2.wav'];
+  assert.deepEqual(nameless('## assets/steps/\n- 1.wav: Jo Doe, CC0\n- 2.wav: unknown', two), two); assert.deepEqual(nameless('### assets/a.wav\n- assets/b.wav: Jo Doe, CC0', ['a.wav', 'b.wav']), f);
+  assert.deepEqual(nameless('### assets/a.wav\n- B.WAV: Jo Doe, CC0', f), f);
+  assert.deepEqual(nameless('## assets/steps/\n- assets/steps/1.wav: Jo Doe, CC0\n- assets/steps/2.wav: unknown', two), ['steps/2.wav']); assert.deepEqual(nameless('## assets/steps/\n- assets/steps/wet/: Jo Doe, CC0', two), two);
+  assert.deepEqual(nameless('## assets/steps/\nall by Jo Doe, CC0', two), []); assert.deepEqual(nameless('### assets/a.wav\n- Author: Jo Doe', f), []);
   assert.deepEqual(nameless('- assets/steps/: Jo Doe, CC0', ['steps/1.wav', 'steps/wet/2.wav', 'steps2/1.wav', '1.wav']), ['steps2/1.wav', '1.wav']);
 });
 test('only files that every browser reads, and only from assets/', () => {
@@ -111,5 +117,5 @@ test('a folder of sounds is one thing to do', () => {
 });
 test('what is inside a file is told by its first bytes', () => {
   assert.ok(isWavOrMp3(wav(tone(0.01)))); for (const b of ['ID3\x04', '\xff\xfb\x90', '\xff\xf3\x40']) assert.ok(isWavOrMp3(Buffer.from(b, 'latin1')));
-  for (const b of ['OggS\0', 'fLaC', '\0\0\0\x20ftypM4A', 'RIFF1234AVI ', '']) assert.ok(!isWavOrMp3(Buffer.from(b, 'latin1')), b);
+  for (const b of ['\xff\xf1\x50', '\xff\xf9\x50', 'OggS\0', 'fLaC', '\0\0\0\x20ftypM4A', 'RIFF1234AVI ', '']) assert.ok(!isWavOrMp3(Buffer.from(b, 'latin1')), b);
 });
