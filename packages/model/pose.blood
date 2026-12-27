@@ -40,9 +40,8 @@ priv fn find_key(times: [f32], t: f64) -> i64 {
     if times[middle.to_u64()].to_f64() > t { middle - 1 } else { middle }
 }
 
-/// The two keys around `t`, and how far it is from the first to the second. In a clip that repeats,
-/// the last key leads on to the first.
-priv fn Clip.spot(c: Clip, track: Track, t: f64) -> (u64, u64, f32) {
+/// The two keys around `t`, and how far it is from the first to the second. If it `loops`, the last key leads on to the first.
+priv fn Clip.spot(c: Clip, track: Track, t: f64, loops: bool) -> (u64, u64, f32) {
     let last = track.keys - 1
     if last == 0 { return (0, 0, 0.0) }
     let times = c.times[track.first_key..track.first_key + track.keys]
@@ -52,7 +51,7 @@ priv fn Clip.spot(c: Clip, track: Track, t: f64) -> (u64, u64, f32) {
         let gap = (times[i + 1].to_f64() - times[i].to_f64()).to_f32()
         return (i, i + 1, if gap.abs() < EPSILON { 0.0 } else { (t - times[i].to_f64()).to_f32() / gap })
     }
-    if !c.loops { return (i, i, 0.0) }
+    if !loops { return (i, i, 0.0) }
     let tail: f32 = std.num.max((c.length - times[last].to_f64()).to_f32(), 0.0)
     let gap: f32 = tail + times[0]
     let from: f32 = if found < 0 { (tail.to_f64() + t).to_f32() } else { (t - times[last].to_f64()).to_f32() }
@@ -60,21 +59,23 @@ priv fn Clip.spot(c: Clip, track: Track, t: f64) -> (u64, u64, f32) {
 }
 
 /// Where the clip is after `t` seconds: a repeating one starts over, others hold their end.
-pub fn Clip.wrap(c: Clip, t: f64) -> f64 {
+pub fn Clip.wrap(c: Clip, t: f64) -> f64 { c.wrap_as(t, c.loops) }
+/// The same for who knows better than the clip whether it repeats.
+pub fn Clip.wrap_as(c: Clip, t: f64, loops: bool) -> f64 {
     if c.length <= 0.0 || !t.is_finite() { return 0.0 }
-    if !c.loops { return std.num.clamp(t, 0.0, c.length) }
+    if !loops { return std.num.clamp(t, 0.0, c.length) }
     let r: f64 = t - (t / c.length).floor() * c.length
     if r >= c.length || r < 0.0 { 0.0 } else { r }
 }
 
-priv fn Clip.vec3(c: Clip, track: Track, t: f64) -> Vec3 {
-    let (i, next, part) = c.spot(track, t)
+priv fn Clip.vec3(c: Clip, track: Track, t: f64, loops: bool) -> Vec3 {
+    let (i, next, part) = c.spot(track, t, loops)
     let a = vec_at(c.values, track.first_value + i * 3)
     if track.step { a } else { a.lerp(vec_at(c.values, track.first_value + next * 3), part) }
 }
 
-priv fn Clip.quat(c: Clip, track: Track, t: f64) -> Quat {
-    let (i, next, part) = c.spot(track, t)
+priv fn Clip.quat(c: Clip, track: Track, t: f64, loops: bool) -> Quat {
+    let (i, next, part) = c.spot(track, t, loops)
     let a = quat_at(c.values, track.first_value + i * 4)
     if track.step { a } else { a.slerp(quat_at(c.values, track.first_value + next * 4), part) }
 }
@@ -82,12 +83,12 @@ priv fn Clip.quat(c: Clip, track: Track, t: f64) -> Quat {
 /// How a clip turns one node at `t`, relative to its parent, or `.None` when it leaves it alone.
 pub fn Model.turn_at(m: Model, clip: u64, node: u64, t: f64) -> Option<Quat> {
     let c = m.clips[clip]
-    for track in c.tracks { if track.node == node && track.path == .Turn { return .Some(c.quat(track, c.wrap(t))) } }
+    for track in c.tracks { if track.node == node && track.path == .Turn { return .Some(c.quat(track, c.wrap(t), c.loops)) } }
     .None
 }
 
-priv fn Clip.number(c: Clip, track: Track, t: f64) -> f32 {
-    let (i, next, part) = c.spot(track, t)
+priv fn Clip.number(c: Clip, track: Track, t: f64, loops: bool) -> f32 {
+    let (i, next, part) = c.spot(track, t, loops)
     let a = c.values[track.first_value + i]
     if track.step { a } else { a + (c.values[track.first_value + next] - a) * part }
 }
@@ -95,7 +96,7 @@ priv fn Clip.number(c: Clip, track: Track, t: f64) -> f32 {
 // --- mixing ---
 
 @derive(Copy)
-priv struct Layer { clip: u64, time: f64 }
+priv struct Layer { clip: u64, time: f64, loops: bool }
 
 /// The clips that make up one pose, each with a weight per node. Fill it anew every frame:
 /// `clear`, `add` the clips, then combine them with `over`, and `apply`.
@@ -128,8 +129,13 @@ pub fn Mixer.clear(mut x: Mixer, m: Model) {
 
 /// Adds a clip at `time` seconds, as `Clip.wrap` takes it, and returns its layer number.
 pub fn Mixer.add(mut x: Mixer, m: Model, clip: u64, time: f64, weight: f32) -> u64 {
+    assert clip < m.clips.len()
+    x.add_as(m, clip, time, weight, m.clips[clip].loops)
+}
+/// The same, whether the clip repeats or holds its two ends being said here.
+pub fn Mixer.add_as(mut x: Mixer, m: Model, clip: u64, time: f64, weight: f32, loops: bool) -> u64 {
     assert clip < m.clips.len() && x.nodes == m.nodes.len()
-    x.layers.push(Layer { clip, time: m.clips[clip].wrap(time) })
+    x.layers.push(Layer { clip, time: m.clips[clip].wrap_as(time, loops), loops })
     for _ in 0..x.nodes { x.weights.push(weight) }
     x.layers.len() - 1
 }
@@ -177,6 +183,7 @@ pub fn Mixer.apply(mut x: Mixer, m: Model, how: Mixing, mut pose: Pose) {
     for l in 0..x.layers.len() {
         let c = m.clips[x.layers[l].clip]
         let t = x.layers[l].time
+        let loops = x.layers[l].loops
         for track in c.tracks {
             let n = track.node
             let w = x.weights[l * x.nodes + n]
@@ -188,12 +195,12 @@ pub fn Mixer.apply(mut x: Mixer, m: Model, how: Mixing, mut pose: Pose) {
             if w.abs() < EPSILON { continue }
             let rest = m.nodes[n].rest
             match track.path {
-                .Move => pose.local[n].move_by = pose.local[n].move_by.plus(c.vec3(track, t).minus(rest.move_by).times(w)),
-                .Turn => pose.local[n].turn = pose.local[n].turn.times(Quat {}.slerp(rest.turn.inverse().times(c.quat(track, t)), w)).normalized(),
-                .Scale => pose.local[n].scale = pose.local[n].scale.plus(c.vec3(track, t).minus(rest.scale).times(w)),
+                .Move => pose.local[n].move_by = pose.local[n].move_by.plus(c.vec3(track, t, loops).minus(rest.move_by).times(w)),
+                .Turn => pose.local[n].turn = pose.local[n].turn.times(Quat {}.slerp(rest.turn.inverse().times(c.quat(track, t, loops)), w)).normalized(),
+                .Scale => pose.local[n].scale = pose.local[n].scale.plus(c.vec3(track, t, loops).minus(rest.scale).times(w)),
                 .Morph(i) => {
                     let .Some(mesh) = m.nodes[n].mesh else { continue }
-                    pose.morphs[m.nodes[n].first_morph + i] += (c.number(track, t) - m.meshes[mesh].morphs[i].weight) * w
+                    pose.morphs[m.nodes[n].first_morph + i] += (c.number(track, t, loops) - m.meshes[mesh].morphs[i].weight) * w
                 },
             }
         }
