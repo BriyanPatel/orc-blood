@@ -53,6 +53,43 @@ fn with_clouds(sky: vec3f, way: vec3f, much: f32) -> vec3f {
   return mix(sky, light, thick * 0.92 * smoothstep(0.015, 0.22, way.y));
 }
 
+// The sky of a day: at the horizon the air's own colour, so that the distance melts into it, deep above, and warm where the
+// sun stands low.
+fn day_sky(way: vec3f) -> vec3f {
+  let up = max(way.y, 0.0);
+  let low = haze_color(way);
+  let high = sun.sky_top.rgb;
+  // it turns blue quickly above the horizon and deeper all the way up
+  let blue = mix(vec3f(dot(high, vec3f(0.3, 0.5, 0.2))), high, 1.22);
+  var c = mix(low, max(blue, vec3f(0.0)) * 1.18, 1.0 - exp(-up * 4.2));
+  c = mix(c, max(blue, vec3f(0.0)) * 0.72, smoothstep(0.35, 1.0, up));
+  let near = max(dot(way, sun.to_sun.xyz), 0.0);
+  let flat_ = normalize(vec2f(way.x, way.z) + vec2f(0.00001, 0.0));
+  let to_sun = normalize(sun.to_sun.xz + vec2f(0.0001, 0.0));
+  let side = pow(max(dot(flat_, to_sun) * 0.5 + 0.5, 0.0), 3.0);
+  let light = sun.sun_light.rgb / PI;
+  // a golden band low down on the sun's side, the more the lower it stands
+  c += light * vec3f(1.0, 0.62, 0.30) * side * exp(-up * 7.0) * smoothstep(0.0, 0.05, way.y) * (0.34 - 0.24 * clamp(sun.to_sun.y, 0.0, 1.0));
+  c += light * (0.10 * pow(near, 6.0) + 0.22 * pow(near, 40.0) + 0.9 * pow(near, 700.0));
+  return c + sun.sun_light.rgb * 8.0 * smoothstep(0.99985, 0.99995, dot(way, sun.to_sun.xyz));
+}
+
+// Ice high above all other clouds, combed into long streaks by the wind.
+fn with_streaks(sky: vec3f, way: vec3f, much: f32) -> vec3f {
+  if (way.y < 0.03) { return sky; }
+  let p = way.xz / (way.y + 0.16) + vec2f(frame.more.w * 0.0015, 0.0);
+  // along the wind and across it, and the wind turns a little from place to place
+  let turn = 0.5 + (cloudy(vec3f(p * 0.5, 71.0)) - 0.5) * 0.9;
+  let q = vec2f(p.x * cos(turn) + p.y * sin(turn), p.y * cos(turn) - p.x * sin(turn));
+  let bent = q.y + (cloudy(vec3f(q * vec2f(0.8, 1.1), 77.0)) - 0.5) * 0.9;
+  let comb = billows(vec3f(q.x * 0.55, bent * 4.6, 80.0), 5);
+  let patch_ = smoothstep(0.42, 0.68, billows(vec3f(q * 0.42, 90.0), 3));
+  let thin = smoothstep(0.40, 0.78, comb) * patch_ * much * 0.62 * smoothstep(0.03, 0.22, way.y);
+  let near = max(dot(way, sun.to_sun.xyz), 0.0);
+  let light = sun.sun_light.rgb / PI * (0.92 + 0.8 * pow(near, 10.0)) + sun.ambient_up.rgb * 0.4;
+  return mix(sky, light, thin);
+}
+
 // Thin bright threads where two billows meet, 0 to 1.
 fn threads(at: vec3f, layers: i32) -> f32 {
   var p = at;
@@ -110,12 +147,14 @@ fn stars_on(way: vec3f, many: f32, part: f32, bright: f32, which: i32) -> vec3f 
 
 // What one sees that way when nothing is before it. Stars are finer than a mirror shows.
 fn heavens(way: vec3f, with_stars: bool) -> vec3f {
-  var light = sky_light(way);
+  var light: vec3f;
+  if (frame.more.x > 0.0) { light = sky_light(way); } else { light = day_sky(way); }
   if (frame.tone.w > 0.0) { light = with_nebula(light, way, frame.tone.w); }
   if (frame.more.x > 0.0 && with_stars) {
     let part = frame.more.x;
     light += stars_on(way, 420.0, part * 0.10, 0.35, 0) + stars_on(way, 170.0, part * 0.07, 1.3, 1) + stars_on(way, 48.0, part * 0.035, 7.0, 2);
   }
+  if (frame.tone.z > 0.0 && frame.more.x <= 0.0) { light = with_streaks(light, way, smoothstep(0.0, 0.22, frame.tone.z)); }
   if (frame.tone.z > 0.0) { light = with_clouds(light, way, frame.tone.z); }
   return light;
 }

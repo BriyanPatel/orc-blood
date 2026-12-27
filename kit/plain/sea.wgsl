@@ -31,11 +31,24 @@ fn slope_at(p: vec2f, finest: f32) -> vec2f {
     let k = 6.2832 / long;
     // by a part of its own length: more would wind the short ones up into rings
     let phase = dot(p + bend * long, way) * k + frame.more.w * sqrt(9.8 * k) * 0.8 + f32(i) * 1.7;
-    sum += way * cos(phase) * steep * (0.25 + 1.5 * gust[i % 3]) * smoothstep(finest * 1.5, finest * 5.0, long);
+    sum += way * cos(phase) * steep * select(1.0, 0.55, i > 3) * (0.25 + 1.5 * gust[i % 3]) * smoothstep(finest * 1.5, finest * 5.0, long);
     // every length has a wind of its own near the first, a few run across
     turn = 0.4 + sin(f32(i) * 2.4 + 1.0) * select(1.15, 2.4, i % 3 == 2);
     long *= 0.67;
     steep *= 0.96;
+  }
+  // between them the water is only uneven: without it many small waves weave a cloth
+  let drift = vec2f(frame.more.w * 0.55, frame.more.w * 0.32);
+  var many = 0.9;
+  for (var i = 0; i < 2; i++) {
+    let seen = smoothstep(finest * 1.2, finest * 4.0, 1.6 / many);
+    if (seen > 0.0) {
+      let q = p * many + drift * (1.0 + f32(i) * 0.6);
+      let t = frame.more.w * 0.45 + f32(i) * 17.0;
+      let here = cloudy(vec3f(q, t));
+      sum += vec2f(cloudy(vec3f(q + vec2f(0.35, 0.0), t)) - here, cloudy(vec3f(q + vec2f(0.0, 0.35), t)) - here) * 0.34 * seen;
+    }
+    many *= 2.7;
   }
   return sum * frame.sea.w * 1.6;
 }
@@ -93,8 +106,14 @@ fn stands(pixel: vec2f, to_water: f32) -> f32 {
   let sharp = mix(900.0, 90.0, saturate(pixel * 1.5));
   var glitter = pow(saturate(dot(n, half_way)), sharp) * (sharp + 8.0) / 25.0 * 0.05 * shade;
   // and near by into single stars on the crests
-  let star = chance(vec3i(vec2i(floor(world * 24.0)), i32(frame.more.w * 7.0)), 7u);
-  glitter += step(0.985, star) * pow(saturate(dot(n, half_way)), 60.0) * 1.6 * shade * (1.0 - saturate(pixel * 18.0));
+  // they stand on a grid of a size that suits the distance, and each lives for a moment
+  let grid = exp2(floor(log2(max(pixel * 2.5, 0.02))));
+  let cell = floor(world / grid);
+  let born = chance(vec3i(vec2i(cell), 5), 7u);
+  let star = chance(vec3i(vec2i(cell), i32(floor(frame.more.w * 5.0 + born * 5.0))), 8u);
+  let toward = saturate(dot(n, half_way));
+  let dot_ = 1.0 - smoothstep(0.15, 0.5, length(fract(world / grid) - 0.5));
+  glitter += step(1.0 - 0.0016 - 0.05 * pow(toward, 26.0) - 0.16 * pow(toward, 160.0), star) * dot_ * 1.3 * shade * saturate(slope.x + slope.y + 0.35);
 
   // foam where it gets thin, and it comes and goes
   // at a steep wall the depth jumps, so the way over the water counts too, as far as a pixel beside it can tell

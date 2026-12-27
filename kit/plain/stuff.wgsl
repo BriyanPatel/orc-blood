@@ -37,6 +37,7 @@ const EARTH = 8u;
 const GRASS = 9u;
 const SNOW = 10u;
 const CLOTH = 11u;
+const LIMESTONE = 12u;
 
 struct Made {
   // times the thing's own colour, and a colour that covers so much of it (w)
@@ -193,6 +194,10 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
         m.rough = mix(m.rough - 0.10, 0.62 + (tiny - 0.5) * 0.2, max(eaten, stain * 0.5));
         // flakes stand off, pits go in
         m.high += eaten * ((tiny - 0.4) * 0.0035 + (small - 0.4) * 0.005) - deep * (0.6 - pit.x) * 0.007;
+        // what is still bare was hammered once
+        let blow = pieces(at * 15.0 + 4.0);
+        m.high += (1.0 - eaten) * blow.x * blow.x * 0.0045;
+        m.rough += (1.0 - eaten) * ((blow.z - 0.5) * 0.16 + (tiny - 0.5) * 0.12);
         m.open = 1.0 - deep * 0.35 * (1.0 - pit.x);
       }
     }
@@ -212,7 +217,9 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       let hangs = 0.05 + 0.10 * middle + 0.07 * mix(0.5, cloudy(vec3f(at.x * 60.0, 3.0, at.z * 60.0)), near);
       let is_grass = kind == GRASS && (side.y > 0.45 || (below < hangs && side.y > -0.2));
       if (is_grass) {
-        let blades = mix(0.5, cloudy(vec3f(at.x * 95.0, at.y * 9.0, at.z * 95.0)), near);
+        // from the edge the blades hang apart and bent, not combed
+        let sway = (cloudy(vec3f(at.x * 17.0, at.y * 14.0, at.z * 17.0)) - 0.5) * 0.05;
+        let blades = mix(0.5, cloudy(vec3f((at.x + sway) * 80.0, at.y * 16.0, (at.z - sway) * 80.0)), near);
         let tufts = pieces(vec3f(at.x * 13.0, at.y * 3.0, at.z * 13.0));
         let dry = smoothstep(0.46, 0.74, big * 0.55 + middle * 0.45);
         let tip = saturate(blades * 1.5 - 0.35) * (1.0 - tufts.x * 0.6);
@@ -224,7 +231,8 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
         // clods, crumbs and a few pebbles
         let clods = pieces(at * vec3f(7.0, 9.0, 7.0) + (small - 0.5) * 0.5);
         let crumbs = pieces(at * 27.0);
-        let pebble = step(0.94, crumbs.z) * (1.0 - smoothstep(0.16, 0.36, crumbs.x));
+        // some of all sizes, and none quite round
+        let pebble = step(0.945, crumbs.z) * (1.0 - smoothstep(0.10, 0.30, crumbs.x + (small - 0.5) * 0.35 + (big - 0.5) * 0.3));
         // layers, where one looks at it from the side
         let layer = smoothstep(0.35, 0.65, cloudy(vec3f(at.x * 0.8, at.y * 9.0, at.z * 0.8) + 70.0)) * (1.0 - a.y);
         m.tint = vec3f(0.62 + 0.42 * clods.z + 0.35 * (crumbs.z - 0.5) + spots * 0.6 - layer * 0.28) * (1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.14, clods.y)));
@@ -236,6 +244,24 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
         m.high = (0.6 - clods.x) * 0.026 + (0.5 - crumbs.x) * 0.007 + pebble * 0.006 + (grit - 0.5) * 0.001;
         m.open = 0.55 + 0.45 * smoothstep(0.0, 0.2, clods.y);
       }
+    }
+    case LIMESTONE: {
+      // laid down in thin layers, full of pores, worn pale where feet and weather come
+      let bed = cloudy(vec3f(at.x * 0.9, at.y * 13.0, at.z * 0.9) + 31.0);
+      let cloud_ = cloudy(at * 3.1 + 11.0);
+      let worn_ = smoothstep(0.50, 0.74, big * 0.5 + cloud_ * 0.3 + small * 0.2);
+      // pores in crowds, never in lines
+      let crowd = smoothstep(0.42, 0.66, middle);
+      let holes = pieces(at * 42.0);
+      let pore = (1.0 - smoothstep(0.10, 0.26, holes.x)) * step(0.55, holes.z) * crowd * near;
+      let pit = (1.0 - smoothstep(0.08, 0.30, pieces(at * 11.0 + 5.0).x)) * step(0.60, big) * 0.6;
+      m.tint = vec3f(0.90 + 0.16 * cloud_ + (bed - 0.5) * 0.14 * (1.0 - a.y * 0.6) + (small - 0.5) * 0.12 + (grit - 0.5) * 0.07);
+      m.tint *= mix(vec3f(0.98, 0.95, 0.90), vec3f(1.10, 1.09, 1.07), worn_) * (1.0 - 0.45 * pore) * (1.0 - 0.18 * pit);
+      // grains of spar that glint
+      let spar = smoothstep(0.988, 0.996, grit) * fine;
+      m.rough = 0.12 - worn_ * 0.20 + pore * 0.2 - spar * 0.5;
+      m.high = (cloud_ - 0.5) * 0.007 + (small - 0.5) * 0.0028 + (bed - 0.5) * 0.002 * (1.0 - a.y) - pore * 0.0026 - pit * 0.004 + (grit - 0.5) * 0.0005;
+      m.open = 1.0 - 0.35 * pore - 0.12 * pit;
     }
     case CLOTH: {
       // over two, under two: a twill, its threads three millimetres wide
@@ -252,9 +278,12 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
     }
     default: {
       // no paint is quite even
-      m.tint = vec3f(1.0 + spots * 0.17);
-      m.rough = spots * 0.2;
-      m.high = (small - 0.5) * 0.0022 + (middle - 0.5) * 0.002;
+      // the brush leaves fine tears and a grain, and here and there it is rubbed smoother
+      let rubbed = smoothstep(0.52, 0.72, big * 0.6 + middle * 0.4);
+      let skin = mix(0.5, cloudy(at * 74.0 + 3.0), fine);
+      m.tint = vec3f(1.0 + spots * 0.17 + (skin - 0.5) * 0.09);
+      m.rough = spots * 0.24 + (skin - 0.5) * 0.16 - rubbed * 0.14;
+      m.high = (small - 0.5) * 0.0024 + (middle - 0.5) * 0.002 + (skin - 0.5) * 0.0011;
     }
   }
   return m;

@@ -28,9 +28,21 @@ fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4))
   let pixel = fwidth(p.uv);
   let apart = pixel * select(0.0, 0.25, pixel.x * frame.size.x > 1.1);
   var c = vec3f(0.0);
-  for (var y = -1.0; y < 2.0; y += 2.0) {
-    for (var x = -1.0; x < 2.0; x += 2.0) {
-      c += tone(clamp((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0), vec3f(60000.0)));
+  if (pixel.x * frame.size.x < 0.95) {
+    // worked out smaller than the screen: what is stretched gets its edges back
+    let one = frame.size.zw;
+    let mid = min(textureSampleLevel(light, smooth_, p.uv, 0.0).rgb, vec3f(60000.0));
+    var beside = vec3f(0.0);
+    for (var i = 0; i < 4; i++) {
+      let o = vec2f(f32(i32(i == 0) - i32(i == 1)), f32(i32(i == 2) - i32(i == 3)));
+      beside += min(textureSampleLevel(light, smooth_, p.uv + one * o, 0.0).rgb, vec3f(60000.0)) * 0.25;
+    }
+    c = 4.0 * tone(clamp((sharpened(mid, beside, 0.35) + around) * gain, vec3f(0.0), vec3f(60000.0)));
+  } else {
+    for (var y = -1.0; y < 2.0; y += 2.0) {
+      for (var x = -1.0; x < 2.0; x += 2.0) {
+        c += tone(clamp((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0), vec3f(60000.0)));
+      }
     }
   }
   let s = on_screen(clamp(c * 0.25, vec3f(0.0), vec3f(1.0)));
