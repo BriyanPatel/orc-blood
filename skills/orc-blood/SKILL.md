@@ -22,7 +22,7 @@ node orc-blood/cli/orc.mjs doctor --install            # once: fetches 470 MB in
 node orc-blood/cli/orc.mjs new my-game --from space    # or: --from arena
 cd my-game
 ```
-- If the clone is refused, you have no access to the repo. Say so and stop; there is no other source, also not on npm.
+- The repo is public and needs no login. If the clone fails, it is the network or Git on this computer: say what Git said. There is no other source, also not on npm.
 - `npm install -g ./orc-blood/cli` makes the command `orc`, as it is called from here on. Without it write `node PATH/orc-blood/cli/orc.mjs`.
 - `space` is a ship that flies through gates. `arena` is a figure that runs over a court and jumps. Take the one that is nearer to the idea, and make it your own; there is no empty one. Both bring the same engine, also for figures with a skeleton.
 - Make the game in a folder of its own, never inside the engine's repo.
