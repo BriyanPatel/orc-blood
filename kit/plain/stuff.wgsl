@@ -78,21 +78,23 @@ fn pieces(p: vec3f) -> vec3f {
 }
 
 // Leaves that lie every which way over each other: how far inside the uppermost one (0 at its edge or between them), how near
-// its middle rib, and a chance for each. None is longer than the cells that are looked at, so none is cut off.
-fn leaves(p: vec3f) -> vec3f {
+// its middle rib, and a chance for each. They lie along the surface, whose normal is `side`, or one would see them cut across
+// and round. None is longer than the cells that are looked at, so none is cut off.
+fn leaves(p: vec3f, side: vec3f) -> vec3f {
   let c = vec3i(floor(p - 0.5));
   var best = vec3f(0.0, 0.0, 0.5);
   var top = -1.0;
   for (var i = 0; i < 8; i++) {
     let o = c + vec3i(i & 1, (i >> 1) & 1, i >> 2);
     let r = three(o);
-    let q = three(o + 57) - 0.5;
+    let any = three(o + 57) - 0.5;
+    let q = any - side * dot(any, side) * 0.85;
     let way = q / max(length(q), 0.01);
     let d = p - (vec3f(o) + 0.15 + 0.7 * r);
     let along = dot(d, way);
     let across = length(d - way * along);
     // pointed at both ends
-    let wide = 0.50 * (1.0 - along * along / 0.4225);
+    let wide = 0.40 * (1.0 - along * along / 0.4225);
     let inside = 1.0 - across / max(wide, 0.001);
     if (wide > 0.0 && inside > 0.0 && r.y > top) { top = r.y; best = vec3f(inside, 1.0 - smoothstep(0.0, 0.05, across), r.z); }
   }
@@ -289,8 +291,8 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
     case LEAVES: {
       // tufts of single leaves, green on every side: treetops, bushes, hedges
       let tuft = pieces(at * 3.6 + (middle - 0.5) * 0.8);
-      let over = leaves(at * 13.0);
-      let under = leaves(at * 14.0 + 31.0);
+      let over = leaves(at * 12.0, side);
+      let under = leaves(at * 13.0 + 31.0, side);
       // where no leaf lies on top one sees those below, in their shade
       let on_top = smoothstep(0.0, 0.12, over.x);
       let leaf = mix(under * vec3f(0.6, 1.0, 1.0), over, on_top);
@@ -302,7 +304,7 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       m.tint *= mix(vec3f(0.82, 0.98, 0.84), vec3f(1.26, 1.10, 0.72), own * 0.6 + tuft.z * 0.4);
       // so many edges scatter the light: no shine of the sky round the rim
       m.rough = 0.34 - own * 0.08 * near;
-      m.high = (0.8 - tuft.x) * 0.055 + (on_top * 0.010 + sqrt(leaf.x) * 0.012 - leaf.y * 0.002) * near;
+      m.high = (0.8 - tuft.x) * 0.055 + (on_top * 0.006 + sqrt(leaf.x) * 0.005 - leaf.y * 0.0015) * near;
       m.open = (1.0 - 0.35 * deep) * mix(1.0, 0.55 + 0.45 * shows, near);
     }
     case CLOTH: {
