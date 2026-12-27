@@ -32,24 +32,15 @@ pub fn Figure.act(mut f: Figure, b: Body, a: Act) {
     for (at, much) in f.shapes { f.pose.morphs[at] = much }
     f.aims.clear()
     let here = f.stood()
-    let shares: Vec<(u64, f32)> = []
     for g in a.gazes {
         let .Some(joint) = b.model.find_node(g.joint) else { continue }
-        if !is_way(g.way) { continue }
+        let much = part(g.much)
+        if much <= 0.0 || !is_way(g.way) { continue }
         // so far away that it is a direction and no place
-        f.aim(Aim { joint, next: .None, to: .Some(here.plus(g.way.normalized().times(FAR * std.f32.max(f.sized(), 0.001)))), most: g.most })
-        shares.push((joint, part(g.much)))
+        f.aim(Aim { joint, next: .None, to: .Some(here.plus(g.way.normalized().times(FAR * std.f32.max(f.sized(), 0.001)))), most: g.most, much })
     }
-    // where each would be at last, and then so much of the way
-    if !f.aims.is_empty() {
-        f.lay_out(b, true)
-        for k in 0..f.aims.len() {
-            let much: f32 = 0.0
-            for (joint, x) in shares { if joint == f.aims[k].joint { much = x } }
-            f.aims[k].now = model.Quat {}.slerp(f.aims[k].wants, much).normalized()
-        }
-    }
-    f.lay_out(b, false)
+    // parents first: a neck starts from where its chest really is, however much of its way that goes
+    f.lay_out(b, true)
     f.aims.clear()
 }
 priv const FAR: f32 = 100000.0
@@ -57,22 +48,24 @@ priv fn part(x: f32) -> f32 { if x > 0.0 { std.f32.min(x, 1.0) } else { 0.0 } }
 
 priv fn Figure.cue(mut f: Figure, b: Body, q: Cue) {
     let .Some(i) = b.model.find_clip(q.clip) else { return }
-    let long = b.model.clips[i].length
-    let at: f64 = if !(q.at > 0.0) || long <= 0.0 { 0.0 } else if !q.at.is_finite() { long } else { q.at }
-    // a hair before the end is its last key, and the end itself is the beginning again
-    let now: f64 = if q.once { std.num.min(at, long * 0.9999999) } else { at - (at / std.num.max(long, 0.000001)).floor() * long }
-    let _ = f.mix.add(b.model, i, now, part(q.share))
+    // for ever is the end of a clip that stays there, and nothing for one that repeats
+    let at: f64 = if q.at > 0.0 { if q.at.is_finite() { q.at } else { b.model.clips[i].length } } else { 0.0 }
+    let _ = f.mix.add_as(b.model, i, at, part(q.share), !q.once)
 }
-priv fn Over.seen(o: Over, b: Body) -> f32 {
+/// How much of it shows now. Its newest cue says when it comes and goes; one that takes over from another doesn't come out of nothing.
+fn Over.seen(o: Over, b: Body) -> f32 {
+    let (many, last) = (0u64, 0u64)
+    for k in 0..o.cues.len() { if b.model.find_clip(o.cues[k].clip).is_some() { many += 1 ; last = k } }
+    if many == 0 { return 0.0 }
     let shows = part(o.shows)
-    if o.cues.is_empty() { return 0.0 }
-    let q = o.cues[o.cues.len() - 1]
-    let .Some(i) = b.model.find_clip(q.clip) else { return shows }
+    let q = o.cues[last]
     if !q.once { return shows }
-    let long = b.model.clips[i].length
+    let long = b.model.clips[b.model.find_clip(q.clip) ?? 0].length
+    if !(q.at >= 0.0 && q.at < long) { return 0.0 }
     let fade: f64 = std.num.min(sound(o.fade), long * 0.4)
-    if fade <= 0.0 { return if q.at < long { shows } else { 0.0 } }
-    shows * part(std.num.min(q.at / fade, (long - q.at) / fade).to_f32())
+    if fade <= 0.0 { return shows }
+    let going = part(((long - q.at) / fade).to_f32())
+    shows * (if many > 1 { going } else { std.f32.min(going, part((q.at / fade).to_f32())) })
 }
 
 /// The first name in it that the file doesn't have, in a sentence for a person, with those that it has.
@@ -109,7 +102,14 @@ pub fn Body.at_rest(b: Body) -> model.Box3 {
             let _ = b.model.add_palette(s, f.places, mut palette)
             mesh.skinned(palette, [m.weight for m in mesh.morphs], mut corners)
             for v in 0..corners.len() / 6 { out.add(model.Vec3 { x: corners[v * 6], y: corners[v * 6 + 1], z: corners[v * 6 + 2] }) }
-        } else { for v in 0..mesh.verts.len() / model.VERT_FLOATS { let k = v * model.VERT_FLOATS ; out.add(f.places[i].point(model.Vec3 { x: mesh.verts[k], y: mesh.verts[k + 1], z: mesh.verts[k + 2] })) } }
+        } else { 
+            for v in 0..mesh.verts.len() / model.VERT_FLOATS {
+                let k = v * model.VERT_FLOATS
+                let p = model.Vec3 { x: mesh.verts[k], y: mesh.verts[k + 1], z: mesh.verts[k + 2] }
+                for m in mesh.morphs { if m.weight != 0.0 { p = p.plus(model.Vec3 { x: m.positions[v * 3], y: m.positions[v * 3 + 1], z: m.positions[v * 3 + 2] }.times(m.weight)) } }
+                out.add(f.places[i].point(p))
+            }
+        }
     }
     out
 }
@@ -121,7 +121,7 @@ pub fn Figure.around(f: Figure, b: Body) -> model.Box3 {
 }
 
 /// Something in a body that shines by itself, by its material's emission: on which joint, where in that joint's own axes, how strong, how large its
-/// surface is (square metres at size 1) and how far it goes from its middle.
+/// surface is and how far it goes from its middle, both in the units of the whole body at rest: times the figure's size, they are metres.
 @derive(Copy)
 pub struct Glow { pub joint: Joint, pub at: model.Vec3, pub light: [f32; 3], pub area: f32, pub reach: f32 }
 
@@ -129,7 +129,9 @@ priv const MOST_GLOWS: u64 = 8
 /// What glows in it, the strongest first, eight at most: one for each joint that glowing triangles hang on.
 pub fn Body.glows(b: Body) -> Vec<Glow> {
     let m = b.model
-    // for each node: light, middle and area, all times area; and the corners for the reach
+    // a joint may have any scale of its own, so sizes are taken where the body stands at rest
+    let rest = Figure.new(b).places
+    // for each node: light and middle (in the joint's axes), both times the area, and the area; and all corners, for the reach
     let sums: Vec<([f32; 3], model.Vec3, f32)> = Vec.filled(m.nodes.len(), ([0.0, 0.0, 0.0], model.Vec3 {}, 0.0))
     let spots: Vec<(u64, model.Vec3)> = []
     for i in 0..m.nodes.len() {
@@ -150,12 +152,13 @@ pub fn Body.glows(b: Body) -> Vec<Glow> {
                     (m.skins[s].joints[j], m.skins[s].inverse_bind[j])
                 } else { (i, model.Affine.identity()) }
                 for q in 0..3u64 { let v = mesh.indices[p.first_index + t * 3 + q].to_u64() * model.VERT_FLOATS ; c[q] = back.point(model.Vec3 { x: mesh.verts[v], y: mesh.verts[v + 1], z: mesh.verts[v + 2] }) }
-                let area: f32 = c[1].minus(c[0]).cross(c[2].minus(c[0])).length() * 0.5
+                let w = [rest[node].point(c[0]), rest[node].point(c[1]), rest[node].point(c[2])]
+                let area: f32 = w[1].minus(w[0]).cross(w[2].minus(w[0])).length() * 0.5
                 if !(area > 0.0 && area < 1.0e20) { continue }
                 let (light, middle, all) = sums[node]
                 for q in 0..3u64 { light[q] += e[q] * area }
                 sums[node] = (light, middle.plus(c[0].plus(c[1]).plus(c[2]).times(area / 3.0)), all + area)
-                spots.push((node, c[0]))
+                for p in w { spots.push((node, p)) }
             }
         }
     }
@@ -164,8 +167,8 @@ pub fn Body.glows(b: Body) -> Vec<Glow> {
         let (light, middle, area) = sums[i]
         if area <= 0.0 { continue }
         let at = middle.over(area)
-        let reach: f32 = 0.0
-        for (node, p) in spots { if node == i { reach = std.f32.max(reach, p.minus(at).length()) } }
+        let (reach, middle_there) = (0.0f32, rest[i].point(at))
+        for (node, p) in spots { if node == i { reach = std.f32.max(reach, p.minus(middle_there).length()) } }
         out.push(Glow { joint: Joint { node: i }, at, light: [light[0] / area, light[1] / area, light[2] / area], area, reach })
     }
     out.sort_by { (p: Glow, q: Glow) -> std.Ordering => if p.strong() > q.strong() { .Less } else if p.strong() < q.strong() { .Greater } else if p.joint.node < q.joint.node { .Less } else if p.joint.node > q.joint.node { .Greater } else { .Equal } }

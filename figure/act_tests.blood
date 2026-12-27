@@ -79,15 +79,77 @@ test "how tall it is comes from its corners, and what glows hangs on its joint" 
     lamp.primitives[0].material = .Some(0)
     m.meshes.push(move lamp)
     m.nodes.push(model.Node { name: "glass", parent: .None, rest: model.Trs {}, mesh: .Some(1), skin: .Some(0), first_morph: 0, extras: "" })
+    // the same triangle made in centimetres, stiff on a node that makes metres of them
+    let small = m.meshes[1].clone()
+    small.skin = []
+    for v in 0..3u64 { for k in 0..3u64 { small.verts[v * 8 + k] = small.verts[v * 8 + k] * 100.0 } }
+    m.meshes.push(move small)
+    m.nodes.push(model.Node { name: "gem", parent: .None, rest: model.Trs { scale: v3(0.01, 0.01, 0.01) }, mesh: .Some(2), skin: .None, first_morph: 0, extras: "" })
     let b = of(move m)?
     let box = b.at_rest()
     assert close(box.lo, v3(-0.1, 0.0, 0.0)) && close(box.hi, v3(0.1, 2.8, 1.0))
     let all = b.glows()
-    assert all.len() == 1 && all[0].joint == j(4) && (all[0].area - 0.03).abs() < 0.0001 && all[0].light == [1.0, 0.5, 0.0] && all[0].reach < 0.25
+    assert all.len() == 2
+    // the farthest corner is the third one of the triangle
+    for g in all { assert (g.area - 0.03).abs() < 0.0001 && (g.reach - 0.2).abs() < 0.0001 && (g.light[0] - 1.0).abs() < 0.0001 && (g.light[1] - 0.5).abs() < 0.0001 }
+    if all[0].joint != j(4) { all.reverse() }
+    assert all[0].joint == j(4) && close(Figure.new(b).glows_at(all[1]), v3(0.0, 2.6, 0.0))
     let f = Figure.new(b)
     assert close(f.glows_at(all[0]), v3(0.0, 2.6, 0.0))
     f.at = v3(5.0, 0.0, 0.0)
     f.bend(j(1), about_y(0.41421356))
     f.act(b, Act { cues: [] })
     assert close(f.glows_at(all[0]), v3(5.0, 2.6, 0.0)) && of(heron(STRAIGHT))?.glows().is_empty() && f.around(b).is_empty()
+}
+
+test "whether a clip repeats is the cue's own say, also where a joint's keys end early or begin late" {
+    let m = heron(crooked())
+    // "lift": its keys lie from 0.5 to 1 s in a clip of 2 s; from rest to lifted
+    for k in 0..3u64 { m.clips[2].times[k] = [0.5f32, 0.75, 1.0][k] }
+    m.clips[2].length = 2.0
+    let b = of(move m)?
+    for said in [false, true] {
+        if said { let _ = b.once(["lift"]) }
+        let f = Figure.new(b)
+        let at: Vec<model.Vec3> = []
+        for (t, once) in [(1.0f64, true), (2.0f64, true), (0.0f64, true), (1.75f64, false), (3.75f64, false)] {
+            f.act(b, Act { cues: [Cue { clip: "lift", at: t, once }] })
+            at.push(spot(f.place(j(3))))
+        }
+        let rest = v3(0.0, 2.0, 1.0)
+        // held to the end, and at rest until it begins; repeated, it is half of the way back a second and a half before the next first key
+        assert close(at[0], at[1]) && !close(at[1], rest) && close(at[2], rest) && close(at[3], at[4]) && !close(at[3], at[0]) && !close(at[3], rest)
+    }
+}
+
+test "a neck finds its mark however little its chest turns with it" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let way = v3(1.0, 0.2, 0.7)
+    for much in [0.0f32, 0.3, 0.7, 1.0] {
+        f.act(b, Act { cues: [], gazes: [Gaze { joint: "mast", way, much, most: 0.8 }, Gaze { joint: "lamp", way, most: 3.0 }] })
+        assert close(front(f, b, 4), way.normalized())
+    }
+    // both only in part: never past it
+    let last: f32 = -1.0
+    for k in 0..21u32 {
+        let much: f32 = k.to_f32() / 20.0
+        f.act(b, Act { cues: [], gazes: [Gaze { joint: "mast", way, much, most: 0.8 }, Gaze { joint: "lamp", way, much, most: 3.0 }] })
+        let near = front(f, b, 4).dot(way.normalized())
+        assert near >= last - 0.0001
+        last = near
+    }
+    assert last > 0.9999
+}
+
+priv fn cue(clip: str, at: f64) -> Cue { Cue { clip: clip.clone(), at, once: true } }
+test "clips over a joint take over from each other without a gap, and nothing shows before its time" {
+    let b = of(heron(crooked()))?
+    let seen = [
+        Over { from: "boom", cues: [cue("lift", 0.0)] }.seen(b), Over { from: "boom", cues: [cue("sway", 0.5), cue("lift", 0.0)] }.seen(b)
+        // a name that isn't there doesn't keep the one before it for ever
+        Over { from: "boom", cues: [cue("sway", 9.0), cue("fly", 0.0)] }.seen(b), Over { from: "boom", cues: [cue("fly", 0.5)] }.seen(b)
+        Over { from: "boom", cues: [cue("lift", -0.1)], fade: 0.0 }.seen(b), Over { from: "boom", cues: [cue("lift", 0.0)], fade: 0.0 }.seen(b), Over { from: "boom", cues: [cue("lift", 1.0)], fade: 0.0 }.seen(b)
+    ]
+    assert seen == [0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
 }

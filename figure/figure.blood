@@ -44,6 +44,8 @@ priv struct Aim {
     /// How it is turned now and how it wants to be, as its parent sees it.
     now: model.Quat = model.Quat {}
     wants: model.Quat = model.Quat {}
+    /// So much of the way it wants to go, 0 to 1.
+    much: f32 = 1.0
 }
 
 @derive(Copy)
@@ -277,7 +279,10 @@ fn Figure.lay_out(mut f: Figure, b: Body, ask: bool) {
         for x in f.bends { if x.joint == i { own.turn = seen_from(above, x.by).times(own.turn).normalized() } }
         for k in 0..f.aims.len() {
             if f.aims[k].joint != i { continue }
-            if ask { f.aims[k].wants = f.wish(b, f.aims[k], own, above) }
+            if ask {
+                let all = f.wish(b, f.aims[k], own, above)
+                f.aims[k].wants = if f.aims[k].much < 1.0 { model.Quat {}.slerp(all, f.aims[k].much).normalized() } else { all }
+            }
             own.turn = (if ask { f.aims[k].wants } else { f.aims[k].now }).times(own.turn).normalized()
         }
         f.places.push(above.times(own.to_affine()))
