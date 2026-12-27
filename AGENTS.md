@@ -24,7 +24,8 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 | `cli/CONTRACT.md` | What a game exports. Page, tools and kit all keep to it |
 | `starters/` | Whole small games that `orc new` copies. `starters/art/` makes their models |
 | `docs/` | [first-page.md](docs/first-page.md): up, ahead, units, depth. [blood.md](docs/blood.md): the language. `AGENTS.template.md`: the rules each new game gets |
-| `tools/` | The guard, and what brings and checks the copies |
+| `tools/` | The guard, what brings and checks the copies, and what makes a version |
+| `CHANGELOG.md` | What changed in each version, and what a game has to change for it |
 | `skills/orc-blood/`, `llms.txt` | How an agent from outside finds its way to a game. `CLAUDE.md` and `GEMINI.md` only lead here |
 
 ## Once per checkout
@@ -44,6 +45,8 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 | A starter, or what games build on | `orc new` into a folder outside this repo, there `orc check` and `orc see`, and **look at the picture** |
 | `docs/blood.md` | `node docs/check-snippets.mjs` |
 | `tools/guard.mjs` | `node tools/guard-test.mjs` |
+| `tools/release.mjs` | `node tools/release-test.mjs` |
+| What every game holds: the kit, the packages, `orc upgrade` | `node tools/try-upgrade.mjs v0.1.0`, with the last version's tag: its games have to get here |
 
 Tests draw in software. They say nothing about speed, and a green test says nothing about looks.
 
@@ -80,6 +83,14 @@ node tools/guard.mjs --built FOLDER  # a published game, before it goes anywhere
 - **A file that isn't text** (model, picture, sound, font) needs a line in `tools/files.json`: `"from": "made here"`, or who made it, and a licence that `LICENCES` in `tools/guard.mjs` names. No others, and no GPL or LGPL code.
 - **Anything by others**, code too, needs its notice with the file's path in `THIRD-PARTY-NOTICES.md` in the same commit.
 - A starter says in its `CREDITS.md` who made what. It has to be true: `orc publish` puts it on a page that everybody can read.
+
+## Versions
+One number for all of it, in `cli/package.json`; everything else reads it there. Each game knows which one it holds (`engine/sums.json`), and `orc upgrade` brings it a newer one.
+
+- **What a game notices goes into `CHANGELOG.md` under "Unreleased", in the same commit.** Under "Breaks" stands what it was, what it is now, and exactly what to change in `game/`, so that an agent can do it without looking anything up.
+- **Breaking is:** a function, type or name of the kit or the packages that a game can call is gone or means something else; a command of `orc`, an option, an exit code or a field of its `--json` is gone or different; plays, `workspace.blood` or `engine/sums.json` are read differently; the number `ABI` in `cli/web/game.js` changes; a new version of Blood; the same game looks clearly different, or its plays end differently.
+- Below 1.0.0 a break raises the middle number (0.1.3, 0.2.0), all else the last one. From 1.0.0 on it is plain Semantic Versioning. When that is steady enough to be, the owner of the repo says.
+- To make one: `node tools/release.mjs prepare X.Y.Z`, look, commit, bring it to main. Then `node tools/release.mjs tag`: it runs every test and the guard, sets the tag, and names the command that pushes it. A tag that is out is never moved or deleted.
 
 ## Commits
 Small, one thing each, with explicit paths (`git add FILE`, not everything), and only with green tests. The message says what is different now. Never push with force.
