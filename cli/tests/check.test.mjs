@@ -73,6 +73,13 @@ test('files, unit tests and an empty picture', async () => {
     await broken(({ swap }) => { swap('game/game.blood', 'g.put(17, [6, 1, 0, 0])', 'if g.steps >= 30 { g.put(17, [6, 1, 0, 0]) }'); }),
   ];
   assert.ok(says(file.json, null, /assets\/Colours\.txt/), JSON.stringify(file.json.problems));
+  const linked = game();
+  try {
+    (await import('node:fs')).symlinkSync(linked.file('plays'), linked.file('assets/sub'));
+    (await import('node:fs')).writeFileSync(linked.file('game/game.blood'), linked.read('game/game.blood').toString().replace('"colours.txt"', '"sub/win.play"'));
+    const r = await linked.orc('play', 'win', '--json');
+    assert.ok(says(r.json, /assets\/sub\/win\.play/, /behind a link/), JSON.stringify(r.json.problems));
+  } finally { linked.end(); }
   const tested = unit.json.checks.find((c) => c.name === 'unit tests');
   if (tested) assert.ok(says(unit.json, /^game\/game_tests\.blood:\d+$/, /"the square wins on the right" failed: assert failed.*1 != 2/), JSON.stringify(unit.json.problems)); else assert.ok(unit.json.unchecked.some((u) => /no clang/.test(u)));
   assert.ok(says(empty.json, /^the first picture$/, /the game drew nothing/), JSON.stringify(empty.json.problems));

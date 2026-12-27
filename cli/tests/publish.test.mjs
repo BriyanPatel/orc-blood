@@ -13,6 +13,9 @@ const files = (g) => fs.readdirSync(g.file('publish'), { recursive: true, withFi
 test('a game without a fault: the folder, its licences, and what others put there stays', async () => {
   const g = game(({ write, swap }) => { swap('game/game.blood', '"Test square"', '"Test <square> & more"'); write('CREDITS.md', 'Made by <nobody> & friends.'); write('assets/extra.txt', 'x'); });
   try {
+    fs.mkdirSync(g.file('elsewhere/deep'), { recursive: true });
+    fs.writeFileSync(g.file('elsewhere/deep/secret.txt'), 'secret');
+    fs.symlinkSync(g.file('elsewhere'), g.file('assets/linked'));      // what is behind a link never goes along
     const { code, json } = await g.orc('publish', '--json');
     assert.equal(code, 0, JSON.stringify(json.problems));
     const web = fs.readdirSync(path.join(import.meta.dirname, '../web'));

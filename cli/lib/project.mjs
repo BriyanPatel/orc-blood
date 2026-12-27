@@ -20,11 +20,19 @@ export function findGame(from = '.') {
 export const short = (game, file) => path.relative(game, path.resolve(game, file)).split(path.sep).join('/');
 export const built = (game) => path.join(game, '.orc/game.wasm');
 
-/** All files below a folder, sorted, as paths from it with / between them. */
+/** All files below a folder, sorted, as paths from it with / between them. Links are left out, to files and to folders:
+ *  what they lead to is not the game's, and must neither be served nor published. Names that begin with a dot, too. */
 export function filesIn(folder) {
-  if (!fs.existsSync(folder)) return [];
-  return fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
-    .map((e) => path.relative(folder, path.join(e.parentPath, e.name)).split(path.sep).join('/')).filter((f) => !f.split('/').some((p) => p.startsWith('.'))).sort();
+  const out = [], walk = (at, name) => {
+    let all;
+    try { all = fs.readdirSync(at, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+    for (const e of all) {
+      if (e.name.startsWith('.')) continue;
+      if (e.isDirectory()) walk(path.join(at, e.name), `${name}${e.name}/`); else if (e.isFile()) out.push(name + e.name);
+    }
+  };
+  walk(folder, '');
+  return out.sort();
 }
 
 /** What Blood's own guide says to do for each of its error codes: a table in the pinned release. */
@@ -103,6 +111,9 @@ export function reader(game) {
     },
     problems() {
       return missing.map((name) => {
+        // One of the folders on the way may be the link, and not the file itself.
+        const parts = name.split('/'), link = parts.some((_, i) => fs.lstatSync(path.join(game, 'assets', ...parts.slice(0, i + 1)), { throwIfNoEntry: false })?.isSymbolicLink());
+        if (link) return { where: `assets/${name}`, what: 'the game asks for this file, and it lies behind a link', fix: 'Put the file itself there. Links are not followed, because what they lead to is not a part of the game.' };
         const near = [...names].find((n) => n.toLowerCase() === name.toLowerCase()) ?? [...names].find((n) => path.posix.basename(n) === path.posix.basename(name));
         return { where: `assets/${name}`, what: 'the game asks for this file, and it is not there', fix: near ? `There is assets/${near}. Give both the same name.` : 'Put the file there, or take its name out of the game.' };
       });
