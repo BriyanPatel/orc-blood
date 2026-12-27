@@ -2,12 +2,14 @@
 namespace figure
 
 /// Which way it seems to face, along an axis: its feet reach further that way than its shins. None when that can't be told, for most four-legged
-/// ones for example.
-pub fn Body.seems_to_face(b: Body) -> Option<model.Vec3> {
-    let all = b.at_rest()
+/// ones for example. A long cape on the floor behind can fool it.
+pub fn Body.seems_to_face(b: Body) -> Option<model.Vec3> { b.faces(b.corners_at_rest()) }
+priv fn box_of(corners: [model.Vec3]) -> model.Box3 { let out = model.Box3 {} ; for p in corners { out.add(p) } ; out }
+priv fn Body.faces(b: Body, corners: [model.Vec3]) -> Option<model.Vec3> {
+    let all = box_of(corners)
     let tall = all.hi.y - all.lo.y
     if all.is_empty() || !(tall > 0.0 && tall.is_finite()) { return .None }
-    let (feet, shins) = (b.slice(all.lo.y, all.lo.y + tall * 0.035), b.slice(all.lo.y + tall * 0.1, all.lo.y + tall * 0.2))
+    let (feet, shins) = (b.slice(corners, all.lo.y, all.lo.y + tall * 0.035), b.slice(corners, all.lo.y + tall * 0.1, all.lo.y + tall * 0.2))
     let (.Some(f), .Some(s)) = (feet, shins) else { return .None }
     // for each of the four ways: how much further the feet reach than the shins, and that they stand under them on the other side
     let best: Option<model.Vec3> = .None
@@ -21,9 +23,8 @@ pub fn Body.seems_to_face(b: Body) -> Option<model.Vec3> {
     if most < tall * 0.02 || most < next * 1.6 { .None } else { best }
 }
 /// The box round what lies between two heights at rest, by the edges of its triangles: a boxy leg has no corners half way up.
-priv fn Body.slice(b: Body, from: f32, to: f32) -> Option<model.Box3> {
+priv fn Body.slice(b: Body, all: [model.Vec3], from: f32, to: f32) -> Option<model.Box3> {
     let out = model.Box3 {}
-    let all = b.corners_at_rest()
     let first = 0u64
     for n in b.model.nodes {
         let .Some(which) = n.mesh else { continue }
@@ -58,12 +59,14 @@ pub fn Body.resting(b: Body) -> str {
 
 /// Its size at rest in the file's units, its clips with their seconds, its joints and its shapes, as JSON.
 pub fn Body.card(b: Body) -> str {
-    let all = b.at_rest()
+    let corners = b.corners_at_rest()
+    let all = box_of(corners)
+    let (low, tall): (f32, f32) = if all.is_empty() { (0.0, 0.0) } else { (all.lo.y, all.hi.y - all.lo.y) }
     let w = std.json.Writer.new()
     w.begin_object()
-    w.key("tall") ; w.str(short(all.hi.y - all.lo.y))
-    w.key("lowest") ; w.str(short(all.lo.y))
-    w.key("faces") ; w.str(if b.seems_to_face() is .Some(f) { if f.z > 0.5 { "+z" } else if f.z < -0.5 { "-z" } else if f.x > 0.5 { "+x" } else { "-x" } } else { "" })
+    w.key("tall") ; w.str(short(tall))
+    w.key("lowest") ; w.str(short(low))
+    w.key("faces") ; w.str(if b.faces(corners) is .Some(f) { if f.z > 0.5 { "+z" } else if f.z < -0.5 { "-z" } else if f.x > 0.5 { "+x" } else { "-x" } } else { "" })
     w.key("resting") ; w.str(b.resting())
     w.key("clips")
     w.begin_array()
