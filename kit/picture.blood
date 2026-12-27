@@ -21,7 +21,8 @@ pub enum Shape {
 }
 
 /// What a thing is made of. The pattern is worked out from numbers, in metres, so it is as large on a small thing as on a
-/// big one. `color` stays its colour: a grey `Stone`, a brown `Wood`. `Plain` is paint.
+/// big one. `color` stays its colour: a grey `Stone`, a brown `Wood`. `Plain` is paint. A `match` over it should have a line
+/// `_ => ..`: later versions bring more names.
 @derive(Copy, Eq, Show)
 pub enum Stuff { Plain, Stone, Brick, Tile, Wood, Metal, Rust, Sand, Earth, Grass, Snow, Cloth, Limestone, Leaves }
 /// Its number for a shader.
@@ -63,6 +64,8 @@ pub struct Thing {
     pub metal: f32 = 0.0
     /// What it is made of. A model says that by the names of its materials.
     pub stuff: Stuff = Stuff.Plain
+    /// For `Leaves` that are leaves one by one (leaves.blood) and not a pattern on a body: the sun shines through them.
+    pub thin: bool = false
     /// Equal things have the same spots in the same place. Another number for each, such as its place in the game's own list,
     /// and each shows another part of the picture. Keep it as long as the thing is there.
     pub seed: u32 = 0

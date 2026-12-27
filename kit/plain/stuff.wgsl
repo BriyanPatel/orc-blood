@@ -39,6 +39,8 @@ const SNOW = 10u;
 const CLOTH = 11u;
 const LIMESTONE = 12u;
 const LEAVES = 13u;
+// one leaf by itself, made of triangles
+const LEAF = 14u;
 
 struct Made {
   // times the thing's own colour, and a colour that covers so much of it (w)
@@ -306,6 +308,9 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       m.rough = 0.34 - own * 0.08 * near;
       m.high = (0.8 - tuft.x) * 0.055 + (on_top * 0.006 + sqrt(leaf.x) * 0.005 - leaf.y * 0.0015) * near;
       m.open = (1.0 - 0.35 * deep) * mix(1.0, 0.55 + 0.45 * shows, near);
+    }
+    case LEAF: {
+      m.tint = vec3f(0.86 + 0.28 * middle);
     }
     case CLOTH: {
       // over two, under two: a twill, its threads three millimetres wide

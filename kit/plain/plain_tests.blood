@@ -678,3 +678,17 @@ test "low mist reaches the shader by its height above the eye, and none is none"
     let d = std.bytes.Bytes.with_capacity(FRAME_BYTES)
     assert !frame_bytes(mut d, q, 0.0, 4, [], 1.5, 300.0, 200.0)
 }
+test "thin leaves look different, other stuffs don't care" {
+    let t = kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Leaves }
+    assert look_of(t) == 13
+    t.thin = true
+    assert look_of(t) == 14
+    t.stuff = .Stone
+    assert look_of(t) == 1
+    // they are no surface with pictures
+    let p = ready([])
+    let picture = a_picture()
+    picture.add(kit.Thing { shape: .Box, at: kit.Vec3 {}, stuff: .Leaves, thin: true })
+    let _ = painted(mut p, picture, 64, 64)
+    assert p.surface_file(0) == ""
+}

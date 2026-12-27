@@ -37,6 +37,11 @@ struct Laid {
     has_room: bool = false
 }
 
+/// What a thing is made of, as a number for the shader: those of `Stuff` and 14 for thin leaves.
+fn look_of(t: kit.Thing) -> u32 {
+    if t.thin && t.stuff == .Leaves { return 14 }
+    t.stuff.code()
+}
 /// A model or a figure has come with a material of this stuff and no pictures. Its file is asked for as long as the game wants any.
 fn Painter.brings(mut p: Painter, stuff: kit.Stuff) {
     if !p.brought.contains(stuff) { p.brought.push(stuff) }

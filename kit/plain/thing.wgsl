@@ -243,7 +243,12 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
     return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
   // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
-  let c = lit(s, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
+  var c = lit(s, even, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
+  if (kind == LEAF) {
+    // the sun shines through a leaf, warm and yellow green, most where one looks towards it
+    let through = 0.55 * saturate(-dot(n, sun.to_sun.xyz)) + 0.75 * pow(saturate(-dot(view, sun.to_sun.xyz)), 5.0);
+    c += s.albedo * vec3f(1.5, 1.25, 0.35) * sun.sun_light.rgb * (shade * s.occlusion * through / PI);
+  }
   // brighter than this the card has no number for
   return vec4f(min(in_haze(c + shine_of_its_own, p.place), vec3f(20000.0)), 1.0);
 }
