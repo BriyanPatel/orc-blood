@@ -8,9 +8,14 @@ const LOSE_AFTER: u32 = 24
 /// So many steps after its gate a shield that comes back is heard.
 const MEND_AFTER: u32 = 8
 
+/// The music, the only sound of the game's own.
+const MUSIC: u32 = 0
+
 /// `began`: the first step of a flight.
 fn sounds(mut s: kit.Sound, g: Play, began: bool) {
     let f = g.flight
+    // quietly under everything, and never let go: one piece from the title through every flight
+    s.hold(.Own(MUSIC), kit.How { loud: 0.2 })
     let pushes = f.pushing && !f.over()
     // On the title the engine only hums. So the page has its sounds ready before the first flight, and M works there already.
     // After the finish it dies away with the speed, and a wreck has none.

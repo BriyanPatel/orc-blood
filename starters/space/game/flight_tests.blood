@@ -144,3 +144,18 @@ test "what waits after the end is not heard in the next flight" {
     let n = begun(mut r, 90, 0, false, ["lose", "win", "click"])
     assert r.game.state() == .Playing && n[0] == 0 && n[1] == 0 && n[2] == 0
 }
+
+test "the music goes on from the title through a loss into the next flight" {
+    let r = kit.run<Play>(7, 1)
+    let steps = 0u32
+    let heard = 0u32
+    let ends = 0u32
+    for k in 0..1600u32 {
+        let held = if k == 30 { kit.holding([GO]) } else if k > 30 && k < 1300 { kit.holding([RIGHT]) } else if k == 1300 { kit.holding([RESTART]) } else { 0 }
+        r.step(kit.Moves { held })
+        steps += 1
+        if r.game.flying && r.game.flight.over() { ends += 1 }
+        for line in r.sound.lines().lines() { if line == "hold music 0.2 1" { heard += 1 } }
+    }
+    assert ends > 0 && r.game.state() == .Playing && heard == steps
+}

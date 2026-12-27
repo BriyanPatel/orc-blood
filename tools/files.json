@@ -50,5 +50,6 @@
   "starters/space/assets/breccia.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/space/assets/flint.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/space/assets/schist.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
-  "starters/space/assets/slate.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" }
+  "starters/space/assets/slate.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/space/assets/music.mp3": { "from": "made here", "licence": "MIT OR Apache-2.0" }
 }

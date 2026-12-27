@@ -37,6 +37,8 @@ impl kit.Game for Play {
             .model("shale.glb").model("cinder.glb").model("giant.glb")
             .model("breccia.glb").model("slate.glb").model("flint.glb")
             .model("basalt.glb").model("schist.glb")
+            // it goes round without a seam; the file has a little more of itself at both ends
+            .loop_part("music", "music.mp3", 0.12, 55.384625)
             .action("left", ["KeyA", "ArrowLeft"])
             .action("right", ["KeyD", "ArrowRight"])
             .action("up", ["KeyW", "ArrowUp"])
