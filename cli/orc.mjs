@@ -12,6 +12,7 @@ const COMMANDS = {
   sound: ['what are its sounds like?', async () => { const m = await import('./lib/sound.mjs'); return { run: m.sound, help: m.help }; }],
   open: ['play it in your own browser', async () => { const m = await import('./lib/open.mjs'); return { run: m.open, help: m.help }; }],
   model: ['is this .glb fit for a game?', async () => { const m = await import('./lib/model.mjs'); return { run: m.model, help: m.help }; }],
+  upgrade: ['bring a newer engine into a game', async () => { const m = await import('./lib/upgrade.mjs'); return { run: m.upgrade, help: m.help }; }],
   publish: ['make the folder that goes online', async () => { const m = await import('./lib/publish.mjs'); return { run: m.publish, help: m.help }; }],
   blood: ['read about the language: guide, show, map', async () => { const m = await import('./lib/blood.mjs'); return { run: m.blood, help: m.help }; }],
 };

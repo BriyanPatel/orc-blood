@@ -60,6 +60,8 @@ ORC BLOOD comes from this repo only, not from npm: `npm install -g ./cli` just p
 
 Then start your agent in `my-game` and tell it what the game should become. It finds its rules in `AGENTS.md` there.
 
+A game keeps the engine it was made with. For a newer one, run `git pull` in `orc-blood`, then `orc upgrade` in the game's folder. [CHANGELOG.md](CHANGELOG.md) says what changed.
+
 ## What works
 | `orc` | What it does |
 |---|---|
@@ -70,6 +72,7 @@ Then start your agent in `my-game` and tell it what the game should become. It f
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
+| `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences. Asks whose each model, picture, sound and font is. You put it online yourself |
 | `doctor` | What is missing on this computer, and brings it |
 | `blood` | The guide to the language, for your agent |

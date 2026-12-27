@@ -13,6 +13,7 @@ Every command answers in short text, or in JSON with `--json`. The exit code is 
 | Where | What |
 |---|---|
 | `lib/visit.mjs` | Opens a published folder like somebody who has never been there |
+| `lib/version.mjs`, `lib/upgrade.mjs` | Which engine this is, and how a game gets to it |
 | `lib/open.mjs` | Serves a game for a person's own browser, and builds again when a file changes |
 | `viewer/` | The two small games that show a model or a figure for `orc model` |
 | `CONTRACT.md` | What a game exports so that this command and the page can run it |

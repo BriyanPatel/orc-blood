@@ -46,6 +46,7 @@ You write in `game/`, `assets/` and `plays/`. Leave `engine/` and `game/web.bloo
 | `sound` | Makes the game's sounds and measures them |
 | `model` | Measures a `.glb` and shows it from eight sides |
 | `open` | For a person: the game in their own browser |
+| `upgrade` | Brings a newer engine into the game. Shows first what would change |
 | `publish` | The finished game as a plain folder for a web host. It puts nothing online |
 | `blood` | The guide to the language |
 
@@ -59,6 +60,9 @@ Each takes `--json`, and `orc help COMMAND` says more. Exit code 0 is pass, 1 is
 5. Go on until the idea is there: goal, danger, win, loss, starting again, sounds. Then the whole `orc check`.
 
 Two rules that are easily broken: no clock and no chance without the seed, for the same input must give the same game; and drawing never changes the game.
+
+## A newer engine for a game that is there
+Only when somebody wants it, and with the game's state in Git. `git -C orc-blood pull` brings the engine, `orc upgrade` in the game's folder shows what would change and what the game has to change, `orc upgrade --yes` does it, checks, and goes back by itself when that fails.
 
 ## Before you say that it is done
 - `orc check` passes. Read what it says it did **not** check, and pass that on.
