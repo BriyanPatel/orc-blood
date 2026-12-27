@@ -45,6 +45,11 @@ impl Game for Broken {
             24 => p.words.box(.Top, 0.0, 3.0, 2.0, 2.0, NONE, rgb(0xFFFFFF))
             25 => p.words.text(.Top, 0.0, 3.0, NONE, rgb(0xFFFFFF), "big")
             26 => p.sea = .Some(Sea { level: NONE })
+            27 => p.actor(actor("fox.glb", 1.0, vec3(NONE, 0.0, 0.0)))
+            28 => p.actor(actor("fox.glb", 1.0, vec3(0.0, 1.0e20, 0.0)))
+            29 => { let a = actor("fox.glb", 1.0, Vec3 {}) ; a.glow = NONE ; p.actor(a) }
+            30 => p.held(actor("fox.glb", 1.0, Vec3 {}), "hand.R", Thing { shape: .Box, at: vec3(NONE, 0.0, 0.0) })
+            31 => p.held(actor("fox.glb", 1.0, vec3(0.0, NONE, 0.0)), "hand.R", Thing { shape: .Box, at: Vec3 {} })
             _ => {}
         }
     }
@@ -74,7 +79,7 @@ test "the game gets no input that isn't a number, and it is told of once, with i
     assert r.problem().contains("`wheel`")
 }
 test "nothing broken gets into the picture, and the problem says what it was" {
-    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`"]
+    let told = ["", "camera stands at", "lens is 50", "camera looks along", "Thing 1 in the picture, a ", "has the size", "has a turn", "has a glow of", "`haze`", "`sun`", "A text, a box or a bar", "stands at", "lens is", "rough", "Lamp 0", "Lamp 0", "A Look.Spark", "A Look.Spark", "`exposure`", "`time`", "`clouds`", "camera looks along", "A text", "A text", "A text", "A text", "`sea`", "Figure 0 in the picture, fox.glb, stands at", "stands at", "`glow`", "What is held at \"hand.R\" in the picture, a ", "is held by a figure that stands at"]
     for how in 0..told.len() {
         let r = run<Broken>(1, 1)
         r.step(Moves { look_x: 0.1 })
@@ -82,7 +87,7 @@ test "nothing broken gets into the picture, and the problem says what it was" {
         assert r.problem().is_empty()
         r.game.how = how.to_u32()
         let p = r.picture(1.0)
-        assert whole_picture(p) && p.camera == good.camera && p.things == good.things && p.lamps.is_empty() && p.sprites.is_empty()
+        assert whole_picture(p) && p.camera == good.camera && p.things == good.things && p.lamps.is_empty() && p.sprites.is_empty() && p.actors.is_empty() && p.held.is_empty()
         if how == 0 { assert r.problem().is_empty() } else { assert r.problem().contains(told[how]) && r.problem().contains("(step 1)") }
     }
 }

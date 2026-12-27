@@ -31,6 +31,21 @@ priv fn odd_thing(t: Thing) -> str {
     if !(whole(t.glow) && whole(t.rough) && whole(t.metal)) { return "has a glow of ${t.glow}, rough ${t.rough} and metal ${t.metal}" }
     ""
 }
+/// The same for a figure: where it stands, and what it is painted with.
+priv fn odd_actor(a: Actor) -> str {
+    let odd = a.odd()
+    if !odd.is_empty() { return odd }
+    let s = a.seen(1.0)
+    if !whole3(s.at) || !whole3(a.seen(0.0).at) { return "stands at ${say(s.at)}" }
+    if !whole(a.glow) { return "has a glow of ${a.glow}" }
+    ""
+}
+priv fn odd_held(h: Held) -> str {
+    let odd = odd_thing(h.thing)
+    if !odd.is_empty() { return odd }
+    let by = odd_actor(h.by)
+    if by.is_empty() { "" } else { "is held by a figure that $by" }
+}
 priv fn odd_lamp(l: Lamp) -> bool { !(whole3(l.at) && whole(l.reach) && whole(l.bright)) }
 priv fn odd_sprite(s: Sprite) -> bool { !(whole3(s.at) && whole3(s.tail) && whole(s.size) && whole(s.bright) && whole(s.fade) && whole(s.kind)) }
 
@@ -55,6 +70,16 @@ pub fn Picture.mend(mut p: Picture, last: Camera) -> str {
         complain(mut why, "Thing $i in the picture, a ${p.things[i].shape}, $odd. $WHY")
     }
     if bad > 0 { p.things.retain { t => odd_thing(t).is_empty() } }
+    for i in 0..p.actors.len() {
+        let odd = odd_actor(p.actors[i])
+        if !odd.is_empty() { complain(mut why, "Figure $i in the picture, ${p.actors[i].seen(1.0).file}, $odd. $WHY") }
+    }
+    p.actors.retain { a => odd_actor(a).is_empty() }
+    for h in p.held {
+        let odd = odd_held(h)
+        if !odd.is_empty() { complain(mut why, "What is held at \"${h.joint}\" in the picture, a ${h.thing.shape}, $odd. $WHY") }
+    }
+    p.held.retain { h => odd_held(h).is_empty() }
     for i in 0..p.lamps.len() {
         let l = p.lamps[i]
         if odd_lamp(l) { complain(mut why, "Lamp $i in the picture stands at ${say(l.at)}, reaches ${l.reach} metres and is ${l.bright} bright. $WHY") }

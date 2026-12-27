@@ -10,6 +10,9 @@ pub trait Game {
     fn about() -> About
     /// Own shapes, asked for once. `[]` if box, ball, cylinder and plane do.
     fn meshes(level: u32) -> Vec<Mesh>
+    /// The files of its figures, .glb with a skeleton, below `assets/`: `["fox.glb"]`. A function of its own and not a part of `about`, because the
+    /// compiler then leaves all that draws figures out of a game that has none.
+    fn figures() -> Vec<str> { [] }
     /// A new game. `level` is only for the picture: 0 low, 1 medium, 2 high.
     fn start(seed: u64, level: u32) -> Self
     /// 1/60 s of the game. `s` takes what is to be heard: `s.play(.Pass, kit.How {})`. It is empty when a step begins.
