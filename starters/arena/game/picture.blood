@@ -36,7 +36,7 @@ fn court(mut p: kit.Picture, g: Play) {
 
 /// Whether the pad in a corner is lit now, and whether it is the next.
 fn stands(g: Play, c: u32) -> (bool, bool) {
-    if g.state == .Won || g.rest > 44 { return (true, false) }
+    if g.state == .Won || g.rest > CHARGE { return (true, false) }
     if g.rest > 0 || !g.begun { return (false, false) }
     for k in 0..g.score { if order(g.round, k) == c { return (true, false) } }
     (false, g.score < PADS && order(g.round, g.score) == c && g.state == .Playing)
@@ -55,9 +55,9 @@ fn pads(mut p: kit.Picture, g: Play) {
         p.add(kit.Thing { shape: .Model(5), at, color, glow, turn: kit.Turn {} })
         if next {
             let up = at.plus(kit.UP.times(1.42 + 0.10 * (t * 2.6).sin()))
-            p.add(kit.Thing { shape: .Model(6), at: up, turn: about_y(t * 1.7), color: kit.rgb(0xFFC45A), glow: 0.1 })
+            p.add(kit.Thing { shape: .Model(6), at: up, turn: about_y(t * 1.7), color: kit.rgb(0xFFC45A), glow: 0.3, size: evenly(1.22) })
             // a shaft of light, so that one finds it from the other end
-            p.sprite(kit.Sprite { look: .Spark, at: at.plus(kit.UP.times(3.4)), tail: at.plus(kit.UP.times(0.3)), size: 1.3, color: kit.rgb(AMBER), bright: 0.30 + 0.06 * (t * 5.2).sin() })
+            p.sprite(kit.Sprite { look: .Spark, at: at.plus(kit.UP.times(3.4)), tail: at.plus(kit.UP.times(0.3)), size: 1.25, color: kit.rgb(AMBER), bright: 0.55 + 0.10 * (t * 5.2).sin() })
             p.stream(g.seed, "rising", at.plus(kit.UP.times(0.1)), kit.Burst { look: .Dust, color: kit.rgb(0xFFCE70), count: 16, size: 0.07, speed: 1.7, life: 1.5, falls: -0.3, spread: 0.42, bright: 4.0 })
         }
         if lit {
@@ -80,7 +80,7 @@ fn pads(mut p: kit.Picture, g: Play) {
         if lit { fire(mut p, g, c, bowl.plus(kit.UP.times(1.55)), soft(0.1, 0.5, age)) }
     }
     // the sun in the middle wakes with each pad, and burns when all is done
-    let awake = if g.state == .Won { 1.0f32 } else if g.rest > 44 { 0.8 } else { g.score.to_f32() * 0.12 }
+    let awake = if g.state == .Won { 1.0f32 } else if g.rest > CHARGE { 0.8 } else { g.score.to_f32() * 0.12 }
     p.add(kit.Thing { shape: .Model(3), at: kit.Vec3 {}, color: kit.rgb(0xE8C890).mix(kit.rgb(0xFFB638), awake.min(1.0) * 2.0), glow: -1.0 + awake * (0.95 + 0.15 * (t * 3.0).sin()) })
     if g.state == .Won { sunrise(mut p, g) }
 }
@@ -124,24 +124,28 @@ fn sunrise(mut p: kit.Picture, g: Play) {
     }
 }
 
-/// How strong the beams are: they charge in the first moments of a round and go out at its end.
-fn power(g: Play, k: f32) -> f32 {
+/// How strong the beams are. They go out at the end of a round, and before the next they charge: thin and flickering, and
+/// harmless until they are whole.
+fn power(g: Play, t: f32) -> f32 {
     if !g.begun { return 0.0 }
-    if g.state == .Won || g.state == .Lost { return (1.0 - g.show.age(g.show.ended, k) / 0.5).max(0.0) }
-    if g.rest > 0 { return if g.rest > REST - 24 { (g.rest - (REST - 24)).to_f32() / 24.0 } else { 0.0 } }
+    if g.state == .Won || g.state == .Lost { return (1.0 - g.show.age(g.show.ended, 1.0) / 0.5).max(0.0) }
+    if g.rest > REST - 20 { return (g.rest - (REST - 20)).to_f32() / 20.0 }
+    if g.rest > CHARGE { return 0.0 }
+    if g.rest > 0 { return (1.0 - g.rest.to_f32() / CHARGE.to_f32()) * (0.42 + 0.16 * (t * 61.0).sin()) + 0.05 }
     1.0
 }
 fn rays(mut p: kit.Picture, g: Play) {
-    let k = p.between
-    let much = power(g, k)
-    // while the court rests the carriages go to where the next round begins
-    let round = if g.rest > REST - 24 { g.round - 1 } else { g.round }
-    let ticks = if g.rest > 0 && g.rest <= REST - 24 { 0u32 } else { g.ticks }
-    let now = beams(round, ticks)
-    let was = beams(round, if ticks > 0 { ticks - 1 } else { 0 })
-    let going = g.state == .Playing && g.rest == 0
+    let much = power(g, p.time)
+    let now = beams(g.round, g.ticks)
+    let was = beams(g.round, if g.ticks > 0 { g.ticks - 1 } else { 0 })
     for n in 0..now.len() {
-        let at = if going { was[n].middle.mix(now[n].middle, k) } else { now[n].middle }
+        let at = if g.state == .Playing { was[n].middle.mix(now[n].middle, p.between) } else { now[n].middle }
+        if g.rest > 0 {
+            // the carriages roll to where the next round begins; a new one comes up out of the rim
+            let k = 1.0 - soft((CHARGE + 6).to_f32(), (REST - 20).to_f32(), g.rest.to_f32())
+            let old = beams(g.round - 1, g.show.stopped)
+            at = if n < old.len() { old[n].middle.mix(at, k) } else { at.minus(kit.UP.times(0.75 * (1.0 - k))) }
+        }
         ray(mut p, g, n, at, much)
     }
 }
@@ -164,11 +168,18 @@ fn ray(mut p: kit.Picture, g: Play, n: u64, at: kit.Vec3, much: f32) {
     if much <= 0.02 { return }
     let shiver = 0.10 * (t * 47.0).sin() + 0.07 * (t * 83.0).sin()
     let mid = at.plus(kit.UP.times(0.13))
-    p.add(kit.Thing { shape: .Model(7), at: mid, turn: along, size: kit.vec3(1.0, much, much), glow: 0.5 + shiver, casts: false })
+    p.add(kit.Thing { shape: .Model(7), at: mid, turn: along, size: kit.vec3(1.0, much, much), glow: 1.6 + shiver * 2.0, casts: false })
     p.add(kit.Thing { shape: .Model(8), at: mid, turn: about_x(-t * 9.0).then(along), size: kit.vec3(1.0, much, much), glow: 0.35 + shiver, casts: false })
     // the glowing air round it, and its light on the floor
     let (a, b) = (mid.plus(along.apply(kit.vec3(-6.4, 0.0, 0.0))), mid.plus(along.apply(kit.vec3(6.4, 0.0, 0.0))))
     p.sprite(kit.Sprite { look: .Spark, at: a, tail: b, size: 0.95, color: heat, bright: (0.85 + shiver) * much })
+    // the floor is red where it passes
+    for i in 0..4u32 { p.lamp(mid.plus(along.apply(kit.vec3(i.to_f32() * 3.3 - 4.95, 0.70, 0.0))), kit.rgb(0xFF3018), 3.6, (0.46 + shiver * 0.6) * much) }
+    // it shows how close it was: sparks where somebody has just jumped over it
+    let past = g.show.age(g.show.cleared, p.between)
+    if past < 0.7 && n == g.show.which.to_u64() {
+        p.burst(g.seed, "cleared", g.show.over, past, kit.Burst { color: kit.rgb(0xFFC070), count: 34, size: 0.045, speed: 5.2, life: 0.7, way: kit.UP, spread: 0.6, bright: 9.0 })
+    }
     // little flashes that jump along it
     let r = kit.dice(g.seed + (t * 24.0).floor().clamp(0.0, 1.0e9).to_u64() * 2 + n, "flash")
     for _ in 0..if g.detail == 0 { 2u32 } else { 5 } {

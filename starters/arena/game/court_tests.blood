@@ -24,13 +24,35 @@ test "nothing happens on the title, and the first key counts at once" {
     assert r.game.state == .Playing && r.game.ticks == 1 && r.game.hero.at.x < at.x
 }
 
-test "who is hit begins the same round again, and a held key does not stop time" {
+test "Space repeats the round after a hit, once its words are there, and R is a new game" {
     let r = ran(1, kit.holding([RIGHT]))
     r.game.round = 1
-    for _ in 0..200u32 { r.step(kit.Moves { held: kit.holding([RIGHT]) }) }
+    while r.game.state == .Playing { r.step(kit.Moves { held: kit.holding([RIGHT]) }) }
     assert r.game.state == .Lost && r.game.falls == 1
-    for _ in 0..4u32 { r.step(kit.Moves { held: kit.holding([RESTART]) }) }
-    assert r.game.state == .Playing && r.game.round == 1 && r.game.falls == 1 && r.game.ticks == 3
+    let total = r.game.total
+    r.step(kit.Moves { held: kit.holding([JUMP]) })
+    assert r.game.state == .Lost
+    for _ in 0..40u32 { r.step(kit.Moves {}) }
+    for _ in 0..4u32 { r.step(kit.Moves { held: kit.holding([JUMP]) }) }
+    assert r.game.state == .Playing && r.game.round == 1 && r.game.falls == 1 && r.game.ticks == 3 && r.game.total == total + 3
+    r.step(kit.Moves { held: kit.holding([RESTART]) })
+    assert r.game.state == .Playing && r.game.round == 0 && r.game.falls == 0 && r.game.ticks == 0 && r.game.total == 0
+    // held on, it doesn't stop time
+    r.step(kit.Moves { held: kit.holding([RESTART]) })
+    assert r.game.ticks == 1
+}
+
+test "between two rounds nobody walks ahead, nothing hurts, and the counts begin anew" {
+    let r = ran(1, kit.holding([JUMP]))
+    r.game.score = PADS - 1
+    r.game.hero = kit.walker(corner(3))
+    r.game.hero.step(kit.Vec3 {}, false, false, r.game.room)
+    r.game.ticks = 1
+    r.step(kit.Moves {})
+    assert r.game.round == 1 && r.game.rest == REST && r.game.score == 0 && r.game.ticks == 0
+    for _ in 0..REST { r.step(kit.Moves { held: kit.holding([AHEAD, LEFT]) }) }
+    assert r.game.rest == 0 && r.game.ticks == 0 && r.game.state == .Playing && !r.game.struck
+    assert r.game.hero.at.far_from(corner(3)) < 0.8
 }
 
 test "a beam that hits on the last tick still counts as a hit" {

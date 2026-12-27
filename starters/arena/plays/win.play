@@ -16,7 +16,7 @@ hold right+ahead 2
 hold right 1
 hold back+jump 15
 hold back 66
-wait 120
+wait 110
 hold ahead 4
 hold ahead+jump 1
 hold right 1
@@ -59,7 +59,7 @@ hold right+back 1
 hold right 1
 hold right+back 1
 hold right 2
-wait 120
+wait 110
 hold left+ahead 10
 hold jump 1
 wait 14

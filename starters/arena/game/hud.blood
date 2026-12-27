@@ -14,7 +14,7 @@ fn hud(mut w: kit.Words, g: Play) {
     let t = g.show.clock.to_f32() * kit.STEP
     if !g.begun {
         // on the left, for the courier stands on the right
-        w.box(.Left, 7.0, 0.0, 82.0, 66.0, 3.0, ink.faded(0.70))
+        w.box(.Left, 7.0, 0.0, 86.0, 66.0, 3.0, ink.faded(0.70))
         w.text(.Left, 14.0, -20.0, 15.4, gold, "SUN COURT")
         w.box(.Left, 14.0, -10.5, 68.0, 0.5, 0.2, gold.faded(0.7))
         w.text(.Left, 14.0, -4.0, 4.7, pearl, "Light the four pads. Jump the beams.")
@@ -55,16 +55,16 @@ fn hud(mut w: kit.Words, g: Play) {
     if g.state == .Lost {
         if since < 26 { return }
         let k = soft(26.0, 46.0, since.to_f32())
-        w.box(.Bottom, 0.0, 9.0, 88.0, 25.0, 3.0, ink.faded(0.76 * k))
+        w.box(.Bottom, 0.0, 9.0, 108.0, 25.0, 3.0, ink.faded(0.76 * k))
         w.text(.Bottom, 0.0, 21.0, 9.0, kit.rgb(0xFF9A78).faded(k), if g.struck { "THE BEAM GOT YOU" } else { "TOO LATE" })
-        w.text(.Bottom, 0.0, 13.0, 4.8, pearl.faded(k * (0.80 + 0.20 * (t * 3.2).sin())), "Space to try the ${if g.round == 0 { "morning" } else if g.round == 1 { "afternoon" } else { "dusk" }} again")
+        w.text(.Bottom, 0.0, 13.0, 4.8, pearl.faded(k * (0.80 + 0.20 * (t * 3.2).sin())), "Space to try the ${if g.round == 0 { "morning" } else if g.round == 1 { "afternoon" } else { "dusk" }} again,  R for a new game")
         return
     }
     if g.rest > 0 {
-        let k = soft(0.0, 22.0, g.rest.to_f32()) * soft(REST.to_f32(), REST.to_f32() - 26.0, g.rest.to_f32())
-        w.box(.Middle, 0.0, -20.0, 88.0, 27.0, 3.0, ink.faded(0.70 * k))
+        let k = soft(0.0, 20.0, g.rest.to_f32()) * soft(REST.to_f32(), REST.to_f32() - 26.0, g.rest.to_f32())
+        w.box(.Middle, 0.0, -20.0, 98.0, 27.0, 3.0, ink.faded(0.70 * k))
         w.text(.Middle, 0.0, -24.5, 11.0, gold.faded(k), name_of(g.round))
-        w.text(.Middle, 0.0, -14.0, 5.0, pearl.faded(k), if g.round == 1 { "A second beam comes from the left" } else { "Both beams are faster now" })
+        w.text(.Middle, 0.0, -14.0, 5.0, pearl.faded(k), if g.round == 1 { "Round 2 of 3: a second beam from the left" } else { "Round 3 of 3: both beams are faster" })
     } else if g.round == 0 && g.score < 2 && g.ticks < 200 {
         let k = 1.0 - soft(160.0, 200.0, g.ticks.to_f32())
         w.box(.Top, 0.0, 16.0, 96.0, 10.0, 2.0, ink.faded(0.70 * k))

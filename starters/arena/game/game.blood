@@ -16,8 +16,9 @@ const BEGIN: u32 = 6
 const LIMIT: u32 = 720
 const PADS: u32 = 4
 const ROUNDS: u32 = 3
-/// Steps without beams between two rounds.
-const REST: u32 = 120
+/// Steps between two rounds: the courier stands and is glad, and in the last ones the beams charge without doing harm.
+const REST: u32 = 110
+const CHARGE: u32 = 48
 
 pub struct Play {
     /// The seed varies the islands and the sparks. The beams are always the same, for practice.
@@ -96,17 +97,20 @@ impl kit.Game for Play {
     fn start(seed: u64, level: u32) -> Self { begins(seed, level, 0) }
 
     fn step(mut g: Self, i: kit.Input) {
-        let over = g.state == .Won || g.state == .Lost
-        if i.pressed(RESTART) || (over && g.show.since(g.show.ended) > 24 && (i.pressed(JUMP) || i.pressed(BEGIN))) {
-            // the same round once more; after the last one, or from the title, a new game
-            let won = g.state == .Won
-            let next = begins(g.seed, g.detail, if won { 0 } else { g.round })
+        // R is a new game at any time. Space and Enter go on after an end, once its words are there to read: after a loss
+        // with the same round, after the win with a new game.
+        let since = g.show.since(g.show.ended)
+        let on = i.pressed(JUMP) || i.pressed(BEGIN)
+        let retry = g.state == .Lost && since > 32 && on
+        if i.pressed(RESTART) || retry || (g.state == .Won && since > 75 && on) {
+            let next = begins(g.seed, g.detail, if retry { g.round } else { 0 })
             next.begun = true
             next.state = .Playing
             next.held = i.now.held
-            if !won { next.total = g.total ; next.falls = g.falls }
             next.show.taken_over(g.show)
+            if retry { next.total = g.total ; next.falls = g.falls } else { next.show.day = 0.0 }
             g = next
+            look(mut g)
             return
         }
         g.held = i.now.held
@@ -150,10 +154,12 @@ impl kit.Game for Play {
         let least: f32 = 1.0e9
         for held in ways {
             let trial = g.clone()
+            trial.begun = true
+            trial.state = .Playing
             let before = g.held
             let cost: f32 = if held & jump != 0 { 0.4 } else { 0.0 }
             for n in 0..46u32 {
-                trial.step(kit.Input { now: kit.Moves { held }, before })
+                play(mut trial, kit.Input { now: kit.Moves { held }, before })
                 before = held
                 if trial.score != g.score || trial.rest > 0 || trial.state == .Won { cost -= 60.0 - n.to_f32() ; break }
                 if trial.state == .Lost { cost += 1000.0 - n.to_f32() ; break }
@@ -173,19 +179,30 @@ impl kit.Game for Play {
     }
 }
 
-/// One step of a round, or of the rest before the next.
+/// One step of a round, or of the rest before the next, in which nobody can walk ahead to the first pad.
 fn play(mut g: Play, i: kit.Input) {
-    let airborne = !g.hero.on_ground()
-    g.hero.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), 0.0), i.pressed(JUMP), i.holds(JUMP), g.room)
+    let (airborne, before, free) = (!g.hero.on_ground(), g.hero.at, g.rest == 0)
+    let wish = if free { kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), 0.0) } else { kit.Vec3 {} }
+    g.hero.step(wish, free && i.pressed(JUMP), free && i.holds(JUMP), g.room)
     if airborne && g.hero.on_ground() { g.show.landed = g.show.clock }
     if g.rest > 0 {
         g.rest -= 1
-        if g.rest == 0 { g.ticks = 0 ; g.score = 0 }
         return
     }
     g.ticks += 1
     g.total += 1
-    for b in beams(g.round, g.ticks) { if b.touches(g.hero.body()) { g.struck = true } }
+    let (all, last) = (beams(g.round, g.ticks), beams(g.round, g.ticks - 1))
+    for n in 0..all.len() {
+        if all[n].touches(g.hero.body()) { g.struck = true }
+        // only for the picture: has it just gone by under the feet?
+        let feet = g.hero.at
+        let (now, was) = if n == 0 { (all[n].middle.z - feet.z, last[n].middle.z - before.z) } else { (all[n].middle.x - feet.x, last[n].middle.x - before.x) }
+        if airborne && now * was <= 0.0 {
+            g.show.cleared = g.show.clock
+            g.show.which = n.to_u32()
+            g.show.over = if n == 0 { kit.vec3(feet.x, 0.33, all[n].middle.z) } else { kit.vec3(all[n].middle.x, 0.33, feet.z) }
+        }
+    }
     if g.struck {
         ends(mut g, .Lost)
         return
@@ -196,8 +213,12 @@ fn play(mut g: Play, i: kit.Input) {
     }
     if g.score == PADS {
         if g.round + 1 == ROUNDS { ends(mut g, .Won) } else {
+            // the counts of the next round stand there at once
+            g.show.stopped = g.ticks
             g.round += 1
             g.rest = REST
+            g.ticks = 0
+            g.score = 0
         }
     } else if g.ticks >= LIMIT { ends(mut g, .Lost) }
 }

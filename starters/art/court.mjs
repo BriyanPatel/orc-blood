@@ -93,7 +93,7 @@ make('terrace', (m) => {
     glazed.piece(rect(z + 0.0, z + 0.0, 0.70, 0.70), { ...at, y: 0.003, paint: glaze(r, DEEP) });
     brass.piece(Array.from({ length: 16 }, (_, k) => { const a = k * tau / 16, q = k % 2 ? 0.12 : 0.27; return [z + cos(a) * q, z + sin(a) * q]; }), { ...at, y: 0.014, paint: old });
     // the rim, block by block, with a rail of brass for the beam
-    for (let i = 0; i < 9; i++) { const l = 14.1 / 9, x = -7.05 + (i + 0.5) * l; if (side % 2 && (i === 0 || i === 8)) continue; stone.piece(worn(rect(x, 6.78, l, 0.56), r, { joint: 0.006, chips: 0.16, deep: 0.05, step: 0.3 }), { ...at, y: 0.24 + r.of(-0.006, 0.006), high: 0.27, edge: 0.035, tilt: tilts(r, 0.004), paint: slab(r, { dirt: 0.2 }), rise: (a, b) => (noise(a * 3, b * 3, side) - 0.5) * 0.014 }); }
+    for (let i = 0; i < 9; i++) { const long = side % 2 ? 6.5 : 7.06, l = long * 2 / 9, x = -long + (i + 0.5) * l; stone.piece(worn(rect(x, 6.78, l, 0.56), r, { joint: 0.006, chips: 0.16, deep: 0.05, step: 0.3 }), { ...at, y: 0.24 + r.of(-0.006, 0.006), high: 0.27, edge: 0.035, tilt: tilts(r, 0.004), paint: slab(r, { dirt: -0.9 }), rise: (a, b) => (noise(a * 3, b * 3, side) - 0.5) * 0.014 }); }
     if (side % 2) for (const z0 of [6.66, 6.90]) for (let i = 0; i < 5; i++) { const l = 12.9 / 5; brass.piece([[-6.45 + i * l + 0.003, z0 - 0.022], [-6.45 + (i + 1) * l - 0.003, z0 - 0.022], [-6.45 + (i + 1) * l - 0.003, z0 + 0.022], [-6.45 + i * l + 0.003, z0 + 0.022]], { ...at, y: 0.285, high: 0.06, edge: 0.010, paint: old }); }
   }
   return { far: 0.5, dark: 0.7 };
@@ -245,7 +245,7 @@ const rough = (p, k, s) => (billows(p[0] * k + s, p[1] * k, p[2] * k, 4) - 0.5);
 const boulder = (c, size, seed) => { const r = dice(seed), planes = Array.from({ length: 11 }, () => { const n = unit([r.of(-1, 1), r.of(-0.7, 1), r.of(-1, 1)]); return [n, r.of(0.62, 0.92)]; }); const f = (u, v) => { const a = u * tau, b = mix(0.02, PI - 0.02, v), d = [cos(a) * sin(b), cos(b), sin(a) * sin(b)]; let k = 1; for (const [n, q] of planes) { const e = dot(n, d); if (e > 0.01) k = min(k, q / e); } k *= 1 + rough(mul(d, 1), 3.4, seed) * 0.16; return [c[0] + d[0] * k * size[0], c[1] + d[1] * k * size[1], c[2] + d[2] * k * size[2]]; }; f.middle = () => c; return f; };
 const rocky = (tint, level = 0) => (p, u, v, n) => { const layer = noise(p[1] * 7 + rough(p, 1.2, 3) * 3, 2, 5), c = mul(hex(tint), 0.62 + billows(p[0] * 2, p[1] * 2, p[2] * 2, 4) * 0.45 + layer * 0.18 + max(n[1], 0) * 0.14); return blend(c, hex(0x3a4028), ease(level + 0.42, level + 0.05, p[1]) * 0.7); };
 make('isle', (m) => {
-  const r = dice(41), sand = m.stuff('sand', { rough: 0.92 }), rock = m.stuff('rock', { rough: 0.88 }), grass = m.stuff('grass_blades', { rough: 0.7 });
+  const r = dice(41), sand = m.stuff('beach', { rough: 0.95 }), rock = m.stuff('rock', { rough: 0.88 }), grass = m.stuff('grass_blades', { rough: 0.7 });
   const land = (u, v) => { const a = u * tau, q = v * 3.6 * (1 + 0.20 * sin(a * 2 + 1) + 0.12 * sin(a * 3)), h = 0.62 * (1 - ease(0, 0.62, v)) + 0.16 - ease(0.38, 1, v) * 1.75; const x = cos(a) * q, z = -sin(a) * q; return [x, h + rough([x, 0, z], 0.9, 2) * 0.35 * (1 - v), z]; };
   sand.sheet(land, 36, 16, (p) => { const wet = ease(0.10, 0.0, p[1]), c = blend(hex(0xecd2a0), hex(0xa9875a), wet * 0.8); return blend(mul(c, 0.86 + noise(p[0] * 3, p[2] * 3) * 0.22), hex(0x6f7a3c), ease(0.52, 0.66, billows(p[0] * 0.8 + 3, 0, p[2] * 0.8, 3)) * ease(0.42, 0.62, p[1]) * 0.7); }, () => [0, -9, 0]);
   for (const [x, y, z, s, k] of [[1.5, 0.10, 0.9, 0.62, 1], [2.05, 0.0, 0.2, 0.40, 2], [-1.6, 0.05, 1.2, 0.52, 3], [-0.7, 0.02, -1.95, 0.60, 4], [-1.25, 0.0, -1.6, 0.34, 5], [1.0, 0.05, 1.75, 0.30, 6]]) rock.sheet(boulder([x, y, z], [s, s * 0.8, s * 0.9], k), 14, 10, rocky(0xb29874));
@@ -303,7 +303,7 @@ make('reef', (m) => {
   return { far: 0.6, dark: 0.7 };
 });
 make('seabed', (m) => {
-  const sand = m.stuff('sand', { rough: 0.95 });
+  const sand = m.stuff('shoal', { rough: 0.95 });
   sand.sheet((u, v) => { const a = u * tau, q = 6 + v * v * 70, x = cos(a) * q, z = -sin(a) * q; return [x, WATER - 0.85 - ease(8, 34, q) * 2.8 + rough([x, 0, z], 0.16, 5) * 1.5, z]; }, 48, 20, (p) => mul(blend(hex(0xf6e6bd), hex(0x4f7a5a), ease(0.52, 0.66, billows(p[0] * 0.22, 0, p[2] * 0.22, 4)) * 0.85), 0.9), () => [0, -99, 0]);
   return { dark: 0 };
 });

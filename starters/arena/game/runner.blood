@@ -44,8 +44,9 @@ fn runner(mut p: kit.Picture, g: Play) {
     let swing = q.stride.sin() * q.run * (1.0 - q.air)
     let root = Joint { at: q.at, turn: about_z(-q.bank).then(about_y(q.yaw)), size: TALL }
     let hips = reach(legs[0]).max(reach(legs[1])) + 0.030 * q.run * (1.0 - q.air) * (q.stride * 2.0 + 0.6).sin().max(0.0)
-    let cheer = if won { soft(0.25, 0.7, over) } else { 0.0 }
-    let hop = if won { (over * 6.4).sin().abs() * cheer * 0.20 } else { 0.0 }
+    // glad after the win, and for a moment after each round
+    let cheer = if won { soft(0.25, 0.7, over) } else if g.rest > 0 { soft(REST.to_f32(), (REST - 16).to_f32(), g.rest.to_f32()) * soft((CHARGE - 14).to_f32(), (CHARGE + 4).to_f32(), g.rest.to_f32()) } else { 0.0 }
+    let hop = (t * 6.4).sin().abs() * cheer * 0.20
     if hit {
         // thrown on its back, away from where the beam came
         let fall = soft(0.0, 0.42, over)
@@ -98,17 +99,17 @@ fn runner(mut p: kit.Picture, g: Play) {
         let elbow = between(between(0.24, 1.42 + 0.25 * beat, q.run), 0.85, q.air)
         // at rest one paw holds the strap of the pack; after the win both go up beside the head
         let rest = (1.0 - q.run) * (1.0 - q.air) * (1.0 - cheer) * if s > 0.0 { 1.0f32 } else { 0.0 }
-        let out = between(between(0.17, 0.13, q.run) + q.air * (0.62 - 0.25 * q.rise), 2.62 + 0.14 * (over * 12.8 + s).sin(), cheer) + rest * 0.10
+        let out = between(between(0.17, 0.13, q.run) + q.air * (0.62 - 0.25 * q.rise), 2.62 + 0.14 * (t * 12.8 + s).sin(), cheer) + rest * 0.10
         let raised = between(shoulder, 0.12, cheer) + rest * 0.42
         let arm = body.next(kit.vec3(s * 0.212, 0.372, 0.0), about_x(raised + if hit { 1.1 } else { 0.0 }).then(about_z(s * out)))
         arm.wear(mut p, 27)
-        arm.next(kit.vec3(0.0, -0.232, 0.0), about_x(between(elbow, 0.10, cheer) + rest * 1.72).then(about_z(-s * rest * 0.62))).wear(mut p, 28)
+        arm.next(kit.vec3(0.0, -0.232, 0.0), about_x(between(elbow, 0.10, cheer) + rest * 1.72).then(about_z(-s * rest * 0.95))).wear(mut p, 28)
     }
 
     // dust under the feet
-    let sand = kit.rgb(0xE8CFA0)
+    let sand = kit.rgb(0xCDB892)
     if q.run > 0.5 && q.air < 0.4 && g.state == .Playing {
-        p.stream(g.seed, "steps", q.at.plus(kit.way_of(q.yaw, 0.0).times(-0.25)).plus(kit.UP.times(0.05)), kit.Burst { look: .Smoke, count: 7, speed: 0.9, life: 0.42, size: 0.13, color: sand, falls: -0.4, way: kit.way_of(q.yaw, 0.6).times(-1.0).plus(kit.UP.times(1.4)), spread: 0.5 })
+        p.stream(g.seed, "steps", q.at.plus(kit.way_of(q.yaw, 0.0).times(-0.25)).plus(kit.UP.times(0.05)), kit.Burst { look: .Smoke, count: 5, speed: 0.9, life: 0.40, size: 0.10, color: sand, falls: -0.4, way: kit.way_of(q.yaw, 0.6).times(-1.0).plus(kit.UP.times(1.4)), spread: 0.5 })
     }
     let landed = g.show.age(g.show.landed, k)
     if landed < 0.6 { p.burst(g.seed, "landing", q.at.plus(kit.UP.times(0.06)), landed, kit.Burst { look: .Smoke, count: 14, speed: 2.4, life: 0.55, size: 0.17, color: sand, falls: 0.4, way: kit.UP, spread: 0.93 }) }

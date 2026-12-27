@@ -35,8 +35,13 @@ struct Stage {
     clock: u32 = 1000
     began: u32 = 0
     ended: u32 = 0
-    jumped: u32 = 0
+    /// How far the beams had gone when the last round ended.
+    stopped: u32 = 0
     landed: u32 = 0
+    /// When a beam last went by under the feet, where, and which one.
+    cleared: u32 = 0
+    which: u32 = 0
+    over: kit.Vec3 = kit.Vec3 {}
     /// When the pad in each corner was lit.
     lit: [u32; 4] = [0, 0, 0, 0]
     was: Pose
@@ -57,7 +62,7 @@ fn Stage.new(start: kit.Vec3) -> Stage {
 }
 fn Stage.since(s: Stage, when: u32) -> u32 { s.clock - when }
 /// Seconds since something happened, for a picture between two steps.
-fn Stage.age(s: Stage, when: u32, k: f32) -> f32 { ((s.clock - when).to_f32() - 1.0 + k) * kit.STEP }
+fn Stage.age(s: Stage, when: u32, k: f32) -> f32 { ((s.clock - when).to_f32() - 1.0 + k).max(0.0) * kit.STEP }
 /// A new game goes on from the camera and the light of the last one.
 fn Stage.taken_over(mut s: Stage, old: Stage) {
     s.clock = old.clock + 1
@@ -88,7 +93,7 @@ fn look(mut g: Play) {
     s.now.at = g.hero.at
     s.now.stride += if grounded { gone * 2.75 } else { gone * 0.7 }
     s.now.run += (moving - s.now.run) * 0.24
-    let turn = if moving > 0.15 { kit.turn_between(s.now.yaw, kit.yaw_of(speed)) } else if g.state == .Won { kit.turn_between(s.now.yaw, kit.yaw_of(s.from.minus(g.hero.at).level())) * 0.12 } else { 0.0 }
+    let turn = if moving > 0.15 { kit.turn_between(s.now.yaw, kit.yaw_of(speed)) } else if g.state == .Won || g.rest > CHARGE { kit.turn_between(s.now.yaw, kit.yaw_of(s.from.minus(g.hero.at).level())) * 0.12 } else { 0.0 }
     s.now.yaw = kit.turn_towards(s.now.yaw, s.now.yaw + turn, 0.26)
     s.now.bank += ((turn * 0.5).clamp(-0.34, 0.34) * moving - s.now.bank) * 0.16
     s.now.air += ((if grounded { 0.0f32 } else { 1.0 }) - s.now.air) * if grounded { 0.42 } else { 0.34 }
@@ -97,7 +102,7 @@ fn look(mut g: Play) {
     s.now.give += ((if landed < 7 { 1.0f32 } else { 0.0 }) - s.now.give) * if landed < 7 { 0.36 } else { 0.17 }
 
     // the light goes on while the court rests
-    let hour = if g.state == .Won { 2.15f32 } else if g.rest > 0 { between(g.round.to_f32(), g.round.to_f32() - 1.0, soft(20.0, REST.to_f32(), g.rest.to_f32())) } else { g.round.to_f32() }
+    let hour = if g.state == .Won { 2.15f32 } else if g.rest > 0 { between(g.round.to_f32(), g.round.to_f32() - 1.0, soft(10.0, REST.to_f32(), g.rest.to_f32())) } else { g.round.to_f32() }
     s.day += (hour - s.day) * 0.06
 
     let t = s.clock.to_f32() * kit.STEP
@@ -111,8 +116,8 @@ fn look(mut g: Play) {
         (feet.plus(kit.vec3(0.0, 4.3, 6.4)), feet.plus(kit.UP.times(0.5)), 42.0f32, 0.05f32)
     } else {
         // it goes along only a part of the way, so that the whole court stays in sight
-        let aim = kit.vec3(feet.x * 0.46, 0.35, feet.z * 0.40 - 0.75)
-        (aim.plus(kit.vec3(feet.x * 0.06, 7.55, 10.2)), aim, 43.0f32, if s.clock - s.began < 80 { 0.085f32 } else { 0.11 })
+        let aim = kit.vec3(feet.x * 0.46, 0.45, feet.z * 0.42 - 0.95)
+        (aim.plus(kit.vec3(feet.x * 0.06, 6.75, 10.3)), aim, 44.0f32, if s.clock - s.began < 80 { 0.085f32 } else { 0.11 })
     }
     s.from = s.from.mix(from, quick)
     s.to = s.to.mix(to, quick)
