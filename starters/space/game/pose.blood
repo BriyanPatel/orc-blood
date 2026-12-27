@@ -52,8 +52,9 @@ fn Pose.follow(mut p: Pose, f: Flight, flying: bool, flown: bool) {
     if flown && f.note != .Nothing && f.noted == f.ticks {
         if f.note == .Struck || f.note == .Missed { p.jolt = if f.note == .Struck { 1.0 } else { 0.55 } }
         if f.note == .Clean || f.note == .Through { p.kick = 1.0 }
-        if f.note == .Close { p.kick = p.kick.max(0.35) }
+        if f.note == .Close { p.kick = p.kick.max(0.6) ; p.jolt = p.jolt.max(0.42) }
     }
+    if flown && f.lit > 0 && f.lit == f.ticks { p.kick = p.kick.max(0.9) }
     let power = if !flying || f.over() { 0.25 } else if f.pushing { 2.0 } else if f.hurt > 0 && f.ticks < f.hurt + 25 { 0.35 } else { 1.0 }
     p.power = near(p.power, power, 0.12)
 }

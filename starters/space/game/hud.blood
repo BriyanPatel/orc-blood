@@ -92,6 +92,9 @@ fn flight_words(mut w: kit.Words, g: Play) {
         say(mut w, .Top, 0.0, 20.0, 6.0, kit.rgb(WHITE), come(f.ticks, 12, 20) * (1.0 - come(f.ticks, 75, 20)), "Follow the light")
         return
     }
+    // what somebody hasn't found out yet, one thing at a time
+    let hint = if !f.steered { "W A S D or arrows to steer" } else if f.lit == 0 && f.boost > 0.55 && f.shields > 1 { "Hold SPACE to boost" } else { "" }
+    if !hint.is_empty() { say(mut w, .Top, 0.0, 29.5, 5.2, kit.rgb(WHITE), breath(f.ticks * 2), hint) }
     if f.note == .Nothing { return }
     let age = f.ticks - f.noted
     if age > 50 { return }
