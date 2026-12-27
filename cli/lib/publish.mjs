@@ -130,7 +130,7 @@ export async function publish(argv) {
     const { about, sounds } = new Game(made.module), whose = uncredited(game);
     if (whose.length) return { ...answer, verdict: 'fail', problems: whose, lines: [...answer.lines, 'Nothing was published: first CREDITS.md has to say whose the sounds are.'] };
     fs.rmSync(stage, { recursive: true, force: true });
-    const hints = writeFolder(game, stage, made.bytes, about), files = filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size })), total = files.reduce((n, f) => n + f.bytes, 0);
+    const hints = [...(answer.hints ?? []), ...writeFolder(game, stage, made.bytes, about)], files = filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size })), total = files.reduce((n, f) => n + f.bytes, 0);
     const own = privacy(stage), { problems } = own;
     hints.push(...own.hints);
     for (const f of files) if (f.bytes > 25e6) hints.push({ where: f.file, what: `it is ${MB(f.bytes)}`, fix: 'Some hosts take no file over 25 MB. Make it smaller, or ask your host.' });

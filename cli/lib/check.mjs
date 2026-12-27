@@ -6,6 +6,7 @@ import { STEPS } from '../web/game.js';
 import { inLine } from './line.mjs';
 import { badLines, kept, loadPlay } from './play.mjs';
 import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short, sum } from './project.mjs';
+import { strangers } from './names.mjs';
 import { runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
@@ -16,7 +17,8 @@ import { BLOOD, runBlood, systemClang } from './tools.mjs';
 export const help = `orc check [--quick] [--json]
   Looks at everything a program can judge, and says for each mistake what it is, where it is and what to do:
   types, the rules of a game's folder, files, shaders, sounds, the game's own unit tests, and every play that passed once.
-  --quick   only types and rules, in a second or two. The rest is then named as not checked.`;
+  In a game with figures also a LOOK for a clip or joint that none of them has, where its name stands plainly in a call.
+  --quick   only types, rules and those names, in a second or two. The rest is then named as not checked.`;
 
 /** The rules that need no compiler. */
 export function rules(game) {
@@ -104,8 +106,10 @@ export async function judge(game, quick) {
   problems.push(...p.problems);
   const add = (name, found, what) => { checks.push({ name, ok: !found.length, what }); lines.push(`${found.length ? 'WRONG  ' : 'ok     '}  ${name}: ${what}`); };
   add('rules', [...problems], 'the folder, the engine\'s copy, the plays can be read');
+  const names = strangers(game), { hints } = names, odd = hints.length;
+  if (names.names && !odd) add('names', [], `${names.names} ${names.names === 1 ? 'name' : 'names'} of clips and joints, written plainly in the game's calls, ${names.names === 1 ? 'is' : 'are'} in its figures' files`);
   let made = null;
-  const answer = (unchecked) => ({ made, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, unchecked: [...unchecked, ...notes, ...p.notes], lines } });
+  const answer = (unchecked) => ({ made, answer: { verdict: problems.length ? 'fail' : 'pass', checks, problems, ...(odd && { hints }), unchecked: [...unchecked, ...notes, ...p.notes], lines } });
   const never = ['how it looks and whether it is fun: look with orc see, and let somebody play', 'speed: everything here is drawn in software', 'other browsers than Chromium'];
   const rest = (why) => [`files, shaders, sounds, unit tests and ${p.good.length} kept plays: ${why}`, ...never];
 

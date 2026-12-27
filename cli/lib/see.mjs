@@ -103,7 +103,7 @@ async function look(stage, { game, play, eye, width, height, count, film, plain,
     png = await take();
     if (!png) return finish();
     fs.writeFileSync(file, png);
-    look = await stage.colours(await stage.bare());
+    look = await stage.colours(plain ? png : await stage.bare());
   } else {
     // How long it is shows only at its end: a play may wait for something. So a strip takes too many and drops some.
     const begin = at ?? 0, most = Math.min(begin + (long ?? Infinity), play ? longest(play) : begin + 5 * STEPS);
@@ -127,14 +127,14 @@ async function look(stage, { game, play, eye, width, height, count, film, plain,
       png = await take();
       if (!png) return finish();
       // A film's pictures are too many to look at each one's colours; whether anything was drawn is known of all.
-      if (count || !last.drawn.draws) { const e = emptiness(last, count ? await stage.colours(await stage.bare()) : { colours: 1, most: '' }); if (e) blank.push({ step, ...e }); }
+      if (count || !last.drawn.draws) { const e = emptiness(last, count ? await stage.colours(plain ? png : await stage.bare()) : { colours: 1, most: '' }); if (e) blank.push({ step, ...e }); }
       if (reel) await reel.add(png); else taken.push({ png, step, label: `${step}  ${(step / STEPS).toFixed(2)}s  ${last.numbers.state}` });
       if (film && n % 150 === 149) tell(`${n + 1} pictures`);
       if (count ? n === stops.length - 1 : over || step >= most) break;
       if (!await go(count ? stops[n + 1] - step : Math.min(2, most - step))) return finish();
     }
     if (expected) judged = expected;
-    look = await stage.colours(await stage.bare());
+    look = await stage.colours(plain ? png : await stage.bare());
     if (blank.length) empties.push({ where: `${blank.length} of the pictures, first after ${blank[0].step} steps`, what: blank[0].what, fix: blank[0].fix });
     if (reel) {
       const pictures = await reel.end();
