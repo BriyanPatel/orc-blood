@@ -174,6 +174,59 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+const JOBS = `@export("orc_job")
+pub fn c_job(h: u64, mut out: [u8]) -> u32 {
+    let g = std.hot.box_take<Game>(h)
+    let n = 0u32
+    if g.jobs == 0 && g.got > 0 { n = copy_out(mut out, "work"); if out.len() >= 4 { g.jobs = 1 } }
+    std.hot.box_put(h, move g)
+    n
+}
+@export("orc_run_job")
+pub fn c_run_job(job: [u8], mut out: [u8]) -> u32 { copy_out(mut out, job) }
+@export("orc_job_done")
+pub fn c_job_done(h: u64, _result: [u8]) {
+    let g = std.hot.box_take<Game>(h)
+    g.jobs = 2
+    std.hot.box_put(h, move g)
+}
+@export("orc_words")`;
+test('the game begins when its files are there and what is made of them, and what was pressed before is dropped', async () => {
+  const g = game(({ swap }) => { swap('game/web.blood', '@export("orc_words")', JOBS); swap('game/web.blood', 'place ${g.x}', 'place ${g.x} files ${g.got} jobs ${g.jobs} steps ${g.steps}'); swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub jobs: u32 = 0\n'); }), browser = await launch(), o = await start(g);
+  // The very first words that are shown, which come with the very first picture.
+  const watch = () => addEventListener('DOMContentLoaded', () => new MutationObserver((_, me) => { const t = document.querySelector('#words').innerText; if (t) { window.first = t; me.disconnect(); } }).observe(document.querySelector('#words'), { childList: true }));
+  const first = (page) => until(() => page.evaluate(() => window.first)).then(() => page.evaluate(() => window.first));
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    await page.addInitScript(watch);
+    let go;
+    await page.route('**/assets/**', async (r) => { await new Promise((done) => { go = done; }); await r.continue(); });
+    await page.goto(o.url);
+    assert.ok(await until(() => page.locator('#loading').isVisible(), 5000));
+    assert.equal((await page.locator('#loading').innerText()).trim(), 'Test square');
+    await page.keyboard.down('ArrowRight');
+    await new Promise((done) => { setTimeout(done, 700); });
+    assert.equal(await page.evaluate(() => window.first ?? window.orcTook ?? null), null, 'no picture yet');
+    go();
+    assert.match(await first(page), /place 0(\.0)? files 1 jobs 2 steps 0/);
+    assert.equal(await page.locator('#loading').count(), 0);
+    await new Promise((done) => { setTimeout(done, 300); });
+    assert.match(await page.locator('#words').innerText(), /place 0(\.0)? /, 'the key was pressed for a game that was not there yet');
+
+    // A file that fails is an answer; one that never comes holds the game up for 20 seconds and no longer.
+    for (const [how, wait] of [[(r) => r.abort(), 0], [() => {}, 21000]]) {
+      const other = await browser.newPage({ viewport: { width: 640, height: 360 } });
+      await other.addInitScript(watch);
+      if (wait) await other.clock.install();
+      await other.route('**/assets/**', how);
+      await other.goto(o.url);
+      if (wait) { await other.clock.runFor(19000); assert.equal(await other.evaluate(() => window.first ?? null), null); await other.clock.runFor(2500); }
+      assert.match(await first(other) ?? '', /files 0/);
+      await other.close();
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
 test('without WebGPU the page says in plain words what to do', async () => {
   const g = game(), browser = await launch(), o = await start(g);
   try {

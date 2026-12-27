@@ -15,6 +15,7 @@ function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === 
 function stop(title, text) {
   if (!running) return;
   running = false;
+  document.querySelector('#loading')?.remove();
   for (const w of workers) w.terminate();
   if (document.pointerLockElement) document.exitPointerLock();
   stopped.hidden = false;
@@ -59,6 +60,20 @@ async function keyboard({ actions }) {
 }
 
 const PAUSE = 1500;      // milliseconds between two pictures
+/** A quiet page over everything while the game's files come: its name, and a line for how many are there. */
+function curtain(name) {
+  const page = document.createElement('div'), title = page.appendChild(document.createElement('div')), track = page.appendChild(document.createElement('div')), line = track.appendChild(document.createElement('div'));
+  page.id = 'loading';
+  page.setAttribute('role', 'status');
+  title.textContent = name;
+  page.style.cssText = 'position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;padding:16px;text-align:center;background:#07080c;color:#c9ced8;font-size:22px;letter-spacing:.06em';
+  track.style.cssText = 'width:min(240px,60vw);height:2px;background:#ffffff1c';
+  line.style.cssText = 'height:100%;width:0;background:#c9ced8';
+  document.body.append(page);
+  return { show: (part) => { line.style.width = `${Math.round(part * 100)}%`; }, end: () => page.remove() };
+}
+const PATIENCE = 20000;      // milliseconds; then the game begins with what is there
+
 /** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, words }) {
   const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
@@ -96,8 +111,10 @@ function live({ game, host, module, words }) {
     w.onerror = (e) => wrong(Error(e.message || 'a background worker failed'));
     return w;
   });
+  let asked = 0, answered = 0;
   const background = () => {
-    for (const { i, path } of game.wants()) file(path).then((b) => { if (running) game.give(i, b); }).catch(wrong);
+    // One that doesn't come is an answer, too.
+    for (const { i, path } of game.wants()) { asked += 1; file(path).then((b) => { if (running) game.give(i, b); }).catch(wrong).then(() => { answered += 1; }); }
     for (;;) {
       const free = workers.filter((w) => w.busy < 2).sort((a, b) => a.busy - b.busy)[0], job = free && game.job();
       if (!job) return;
@@ -145,12 +162,33 @@ function live({ game, host, module, words }) {
       const scale = Math.min(devicePixelRatio || 1, 2), width = Math.max(1, Math.round(innerWidth * scale)), height = Math.max(1, Math.round(innerHeight * scale));
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
       host.run(game.draw(width, height, owed));
+      cover?.end();
+      cover = null;
       measure(between);
       words.show(game.words(), innerWidth, innerHeight);
     } catch (e) { return wrong(e); }
     requestAnimationFrame(frame);
   };
-  requestAnimationFrame(frame);
+
+  // Nothing is stepped or drawn before the files are there that the game wants at once, and what is made of them.
+  // Otherwise the scene comes piece by piece, and somebody walks before there is a floor. What it wants later holds
+  // nothing up. No picture is asked for here, so it goes on in a hidden page as well.
+  let cover = curtain(game.about.name);
+  (async () => {
+    for (const began = performance.now(); running && performance.now() - began < PATIENCE; await new Promise((done) => { setTimeout(done, 30); })) {
+      background();
+      const why = game.problem();
+      if (why) throw Error(why);
+      if (answered === asked && workers.every((w) => !w.busy)) break;
+      cover.show(asked ? answered / asked : 0);
+    }
+    if (!running) return;
+    // What was pressed meanwhile was meant for a game that wasn't there yet.
+    none();
+    look.fill(0);
+    wheel = 0;
+    requestAnimationFrame(frame);
+  })().catch(wrong);
 }
 
 /** For the tools: everything happens when it is asked for, and nothing by the clock. */

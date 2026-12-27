@@ -75,7 +75,7 @@ The tools look whether they are there.
 | `orc_free_camera(h, x, y, z, to_x, to_y, to_z, lens: f32)` | Draws from there until it is called with `lens` 0. The lens is in radians, up and down, as in `orc_camera`. Only for looking: it never changes the numbers |
 | `orc_took(h, between: f32, work: f32)` | How long pictures really take, told by the page once a picture: milliseconds since the picture before, and milliseconds from handing a picture to the graphics card until it was done (the latest one known, 0 before the first). The game may make its picture cheaper or richer by it, never its numbers. Not told after a pause (a hidden page, or 1500 milliseconds and more between two pictures), and not when the address names a `?level=`. Of the tools only `orc play` calls it, in its second run, to see that the numbers stay the same |
 | `orc_words(h, out: [u8]) -> u32` | Text and boxes on top of the picture, see below |
-| `orc_want(h, i: u32, out: [u8]) -> u32` | The path of the `i`-th file it needs, below `assets/`; nothing when there are no more. It may ask at any time |
+| `orc_want(h, i: u32, out: [u8]) -> u32` | The path of the `i`-th file it needs, below `assets/`; nothing when there are no more. It may ask at any time. The page holds the first step and the first picture back until all it asks for at once has been answered and its jobs are done, 20 seconds at most |
 | `orc_file(h, i: u32, ok: u32, bytes: [u8])` | That file. `ok` is 0 when it didn't come. In the tools it comes before the next step |
 | `orc_job(h, out: [u8]) -> u32` | Work for another thread, one job at a time; nothing when there is none |
 | `orc_run_job(job: [u8], out: [u8]) -> u32` | Does it. Called in an instance that knows nothing of the game |
