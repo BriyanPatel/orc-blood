@@ -62,7 +62,7 @@ fn Picture.mend_figures(mut p: Picture) -> str {
     let why = ""
     for i in 0..p.actors.len() {
         let odd = odd_actor(p.actors[i])
-        if !odd.is_empty() { complain(mut why, "Figure $i in the picture, ${p.actors[i].seen(1.0).file}, $odd. ${if p.actors[i].front.level().length() < 0.001 { "Give it the way its feet point in the file; `orc model` tells it." } else { WHY }}") }
+        if !odd.is_empty() { complain(mut why, "Figure $i in the picture, ${p.actors[i].seen(1.0).file}, $odd. ${if odd.contains("`front`") && p.actors[i].front.is_finite() { "Give it the way its feet point in the file; `orc model` tells it." } else { WHY }}") }
     }
     p.actors.retain { a => odd_actor(a).is_empty() }
     for h in p.held {

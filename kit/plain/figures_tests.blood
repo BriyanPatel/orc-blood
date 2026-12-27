@@ -129,6 +129,9 @@ test "a turn comes out of a place as it went in" {
             for v in [kit.UP, kit.RIGHT, kit.AHEAD] { assert close_to(back.apply(v), t.apply(v)) }
         }
     }
+    // askew: its first side stays, and it is a turn all the same
+    let askew = turn_of([1.0, 0.3, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])
+    assert close_to(askew.apply(kit.RIGHT), kit.RIGHT) && close_to(askew.apply(kit.UP), kit.UP)
 }
 test "a name that the file doesn't have is told with those that are there, also by what is held" {
     let told: fn(fn(mut kit.Picture)) -> str = { f => let s = a_stage(0) ; let q = kit.Picture.new() ; f(mut q) ; s.cast.names(q, mut s.p) ; s.p.wrong.clone() }

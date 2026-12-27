@@ -209,8 +209,10 @@ priv fn m3(v: kit.Vec3) -> model.Vec3 { model.Vec3 { x: v.x, y: v.y, z: v.z } }
 priv fn file_way(front: kit.Vec3) -> kit.Turn { let f = front.level().unit_or(kit.vec3(0.0, 0.0, 1.0)) ; kit.turn_about(kit.UP, std.f32.atan2(-f.x, -f.z)) }
 /// The turn in a place that is stretched the same in all directions.
 fn turn_of(m: [f32; 12]) -> kit.Turn {
-    let (x, y) = (kit.vec3(m[0], m[4], m[8]).unit_or(kit.RIGHT), kit.vec3(m[1], m[5], m[9]).unit_or(kit.UP))
-    let z = x.cross(y)
+    let x = kit.vec3(m[0], m[4], m[8]).unit_or(kit.RIGHT)
+    // square to each other, also where a joint is a little askew
+    let z = x.cross(kit.vec3(m[1], m[5], m[9])).unit_or(kit.vec3(0.0, 0.0, 1.0))
+    let y = z.cross(x)
     let (a, b, c) = (x.x, y.y, z.z)
     // the largest of the four is what the others are divided by
     let t = if a + b + c > 0.0 { kit.Turn { x: y.z - z.y, y: z.x - x.z, z: x.y - y.x, w: 1.0 + a + b + c } }
