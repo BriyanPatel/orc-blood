@@ -5,7 +5,8 @@ cli="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 orc() { node "$cli/orc.mjs" "$@"; }
 [ -d "$cli/../starters" ] || { echo "no starters yet: nothing was tried"; exit 0; }
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# With what Blood kept for these games, which would stay for ever.
+trap 'node --input-type=module -e "import { pathToFileURL } from \"node:url\"; const [, cache, work] = process.argv; (await import(pathToFileURL(cache))).throwAway(work);" "$cli/lib/cache.mjs" "$work" || rm -rf "$work"' EXIT
 for s in "$cli"/../starters/*/; do
   name="$(basename "$s")"
   [ -f "$s/game/package.blood" ] || continue

@@ -5,11 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import zlib from 'node:zlib';
+import { throwAway } from '../lib/cache.mjs';
 import { build } from '../lib/project.mjs';
 import { BLOOD } from '../lib/tools.mjs';
 
 const REPO = path.join(import.meta.dirname, '../..'), at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-figures-'));
-after(() => fs.rmSync(at, { recursive: true, force: true }));
+after(() => throwAway(at));
 
 // The painter's figures.blood with the same heads and nothing in it. When a head changes there, this no longer builds: change it here too.
 const NONE = `namespace plain

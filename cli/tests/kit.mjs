@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { throwAway } from '../lib/cache.mjs';
 
 const ORC = path.join(import.meta.dirname, '../orc.mjs');
 export function game(change = () => {}) {
@@ -24,7 +25,7 @@ export function game(change = () => {}) {
         try { done({ code, json: JSON.parse(text), said }); } catch { fail(Error(`no JSON from orc ${args.join(' ')}: ${text}\n${said}`)); }
       });
     }),
-    end: () => fs.rmSync(at, { recursive: true, force: true }),
+    end: () => throwAway(at),
   };
 }
 export const says = (json, where, what) => json.problems.find((p) => (!where || where.test(p.where ?? '')) && what.test(p.what));
