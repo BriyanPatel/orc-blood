@@ -9,6 +9,22 @@ const SOFT = 0.02, FADE = 0.09;
 /** Seconds a sound may come too late. */
 const LATE = 0.25;
 
+/** Three thousandths of a second at an end that isn't silent: cut off in the middle of a wave, a recording ticks. */
+export function softened(x) {
+  const n = Math.min(144, x.length >> 1), last = x.length - 1;
+  if (Math.abs(x[0]) > 0.005) for (let i = 0; i < n; i++) x[i] *= i / n;
+  if (Math.abs(x[last]) > 0.005) for (let i = 0; i < n; i++) x[last - i] *= i / n;
+}
+/** A sound file as an AudioBuffer, with all its channels. It needs no key and no sound device, so the tools hear with it the same as the page. One reader
+ *  for all files: browsers count them. `bytes` are gone after it. One that sounds `once` comes and goes softly. */
+let reader = null;
+export async function decoded(bytes, once) {
+  reader ??= new OfflineAudioContext(1, 1, RATE);
+  const whole = await reader.decodeAudioData(bytes.buffer);
+  if (once) for (let c = 0; c < whole.numberOfChannels; c++) softened(whole.getChannelData(c));
+  return whole;
+}
+
 /** The lines of orc_heard: [{ hold, name, loud, pitch, at, reach }], and for a loop its `key`. */
 export function readHeard(text) {
   const out = [], count = new Map();
@@ -36,7 +52,7 @@ export function placed({ eye, ahead, up }, at, reach = 25) {
 export const varied = (step, vary = 0.03) => { const x = Math.sin(step * 12.9898) * 43758.5453; return 1 + ((x - Math.floor(x)) * 2 - 1) * vary; };
 
 export class Sounds {
-  /** `list`: what orc_sounds names. `make(i)`: a promise of its samples, { samples, channels }, or null. It is asked for all of
+  /** `list`: what orc_sounds names. `make(i)`: a promise of its samples, { samples, channels }, or of a whole { buffer }, or null. It is asked for all of
    *  them, once, when the game asks for its first sound, and for that one first; `used` is told then. */
   constructor(list, make, { Context = globalThis.AudioContext, page = globalThis.document, user = globalThis.navigator?.userActivation, keep = true, used = () => {}, store } = {}) {
     Object.assign(this, { list, make, told: used, used: false, late: new Map(), Context, page, user, buffers: new Map(), ready: new Map(), held: new Map(), voices: new Set(), ctx: null, camera: null, places: false });
@@ -48,7 +64,7 @@ export class Sounds {
     this.used = true;
     const all = this.list.map((s, i) => ({ s, i })), is = ({ s }) => first.has(s.name);
     for (const { s, i } of [...all.filter(is), ...all.filter((x) => !is(x))]) Promise.resolve().then(() => this.make(i)).then((made) => {
-      if (!made?.samples?.length) return;
+      if (!made?.samples?.length && !made?.buffer) return;
       this.ready.set(s.name, { ...made, ...s });
       // The very first one was asked for before it was there. A moment later it still belongs to what is seen.
       const l = this.late.get(s.name);
@@ -86,6 +102,7 @@ export class Sounds {
     const had = this.buffers.get(name), made = this.ready.get(name);
     if (had || !made) return had;
     this.ready.delete(name);      // whatever happens: one that can't be used isn't tried again at every step
+    if (made.buffer) { this.buffers.set(name, made.buffer); return made.buffer; }
     const { samples, channels = 1 } = made, n = samples.length / channels, b = this.ctx.createBuffer(channels, n, RATE);
     for (let c = 0; c < channels; c++) { const to = b.getChannelData(c); if (channels === 1) to.set(samples); else for (let i = 0; i < n; i++) to[i] = samples[i * channels + c]; }
     this.buffers.set(name, b);

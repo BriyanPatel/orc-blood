@@ -3,7 +3,7 @@
 import { Game, STEPS } from './game.js';
 import { Host } from './host.js';
 import { LEVELS, Player } from './play.js';
-import { Sounds } from './sound.js';
+import { Sounds, decoded } from './sound.js';
 import { Words } from './words.js';
 
 const canvas = document.querySelector('canvas'), stopped = document.querySelector('#stop');
@@ -68,8 +68,9 @@ async function pieces(name, answer) {
     return new Uint8Array(await new Blob(parts).arrayBuffer());
   } catch { return null; }
 }
+const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
 async function file(path) {
-  const name = `assets/${path}`, answer = await fetch(`assets/${path.split('/').map(encodeURIComponent).join('/')}`).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
+  const name = `assets/${path}`, answer = await fetch(address(path)).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
   coming.done.add(name);
   coming.heard(name);
   if (bytes) return bytes;
@@ -93,21 +94,31 @@ async function keyboard({ actions }) {
  *  of any kind lets them begin. A game without any is left alone: no worker, no M. */
 function sounds({ game, module }) {
   if (!game.sounds.length) return null;
-  const made = new Map(), order = [];
-  const make = (i) => new Promise((done) => {
+  const made = new Map(), order = [], files = game.sounds.filter((s) => s.file).map((s) => s.file), bytes = new Map();
+  // Files come once the game stands, so that it doesn't wait for them, and are there when the first sound is asked for. The waiting page hears nothing
+  // of them.
+  const fetched = (f) => bytes.get(f) ?? bytes.set(f, fetch(address(f)).then((a) => (a.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
+  const read = async ({ file: f, loops }) => {
+    const b = await fetched(f);
+    if (!b || !globalThis.OfflineAudioContext) return null;
+    // a copy, for a file may be two sounds, and decoding takes the bytes away
+    try { return { buffer: await decoded(new Uint8Array(b.slice(0)), !loops) }; } catch { note({ kind: 'file', text: `assets/${f} can't be read as a sound` }); return null; }
+  };
+  const make = (i) => (game.sounds[i].file ? read(game.sounds[i]) : new Promise((done) => {
     made.set(i, done);
     order.push(i);
-    if (order.length < game.sounds.length) return;      // all of them are asked for at once, in the order in which they are wanted
+    if (order.length < game.sounds.length - files.length) return;      // all of them are asked for at once, in the order in which they are wanted
     const w = maker = new Worker('sound-worker.js', { type: 'module' });
     w.onmessage = ({ data }) => { if (data.done) w.terminate(); else made.get(data.i)(data.samples && { samples: data.samples }); };
     w.onerror = (e) => { e.preventDefault(); w.terminate(); };
     w.postMessage({ module, order });
-  });
+  }));
   const own = game.about.actions.some((a) => a.keys.includes('KeyM')), sign = document.querySelector('#sound');
   let gone = 0;
   const show = () => { sign.textContent = s.off ? 'Sound off (M)' : 'Sound on (M)'; sign.hidden = false; clearTimeout(gone); gone = setTimeout(() => { sign.hidden = true; }, 1500); };
   // If it was turned off another day, nobody should look for the reason.
   const s = new Sounds(game.sounds, make, { keep: !own, used: () => { if (s.off) show(); } });
+  s.fetch = () => files.forEach(fetched);
   for (const e of ['keydown', 'pointerdown', 'click', 'touchend']) addEventListener(e, () => s.wake(), { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => s.sleep(document.hidden));
   if (!own) addEventListener('keydown', (e) => { if (s.used && e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { s.mute(); show(); } });
@@ -248,6 +259,7 @@ function live({ game, host, module, words }, cover) {
     await host.device.queue.onSubmittedWorkDone().catch(() => {});
     if (!running) return;
     cover.end();
+    sound?.fetch();
     // What was pressed meanwhile was meant for a game that wasn't there yet.
     none();
     look.fill(0);
