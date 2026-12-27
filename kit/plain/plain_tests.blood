@@ -710,3 +710,17 @@ test "thin leaves and old limestone look different, other stuffs don't care" {
     let _ = painted(mut p, picture, 64, 64)
     assert p.surface_file(0) == ""
 }
+test "a colour in a corner that is no number never gets to the card, and somebody hears of it" {
+    for (given, sent, told) in [(kit.vec3(0.2, 0.3, 0.4), kit.vec3(0.2, 0.3, 0.4), false), (kit.vec3(-1.0, 0.5, 1.0e30), kit.vec3(0.0, 0.5, 16.0), false), (kit.vec3(std.f32.NAN, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), true), (kit.vec3(0.0, std.f32.INFINITY, 0.0), kit.vec3(1.0, 1.0, 1.0), true)] {
+        let m = kit.Mesh.new()
+        let (a, b, c) = (m.painted(kit.Vec3 {}, kit.UP, given), m.corner(kit.vec3(1.0, 0.0, 0.0), kit.UP), m.corner(kit.vec3(0.0, 0.0, 1.0), kit.UP))
+        m.join(a, b, c)
+        let p = Painter.new(1)
+        p.prepare([m])
+        assert !p.wrong.is_empty() == told && (!told || p.wrong.contains("Shape 0"))
+        // the shape's own corners are the last that were written before its indices
+        let wrote = of(read(p.out.bytes()), OP_WRITE_BUFFER)
+        let corners = wrote[wrote.len() - 2].clone()
+        assert std.f32.from_bits(corners[corners.len() - 48 + 8]) == sent.x && std.f32.from_bits(corners[corners.len() - 48 + 9]) == sent.y && std.f32.from_bits(corners[corners.len() - 48 + 10]) == sent.z
+    }
+}

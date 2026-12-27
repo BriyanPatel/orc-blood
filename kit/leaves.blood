@@ -32,31 +32,60 @@ pub struct Leaf {
     pub old: f32 = 0.02
 }
 
+/// So many at most in one call. Whoever asks for more gets these, evenly thinner everywhere.
+pub const MOST_LEAVES: u64 = 200000
+/// Blades in one tuft.
+priv const MOST_BLADES: u32 = 10000
+
+/// With numbers that make a leaf, and none if there is nothing to see: no length, no width, or no number at all.
+priv fn Leaf.whole(l: Leaf) -> Option<Leaf> {
+    if !(l.long.is_finite() && l.long > 0.0 && l.wide.is_finite() && l.wide > 0.0) { return .None }
+    .Some(Leaf {
+        long: l.long.min(100.0), wide: l.wide.min(10.0), many: if l.many.is_finite() { l.many.clamp(0.0, 2000.0) } else { 0.0 },
+        deep: if l.deep.is_finite() { l.deep.clamp(-100.0, 100.0) } else { 0.0 }, up: if l.up.is_finite() { l.up.clamp(-100.0, 100.0) } else { 0.0 }, ..l
+    })
+}
+/// `many`, or fewer if that would be more than MOST_LEAVES on so many metres or square metres.
+priv fn at_most(many: f32, room: f64) -> f32 {
+    let most = MOST_LEAVES.to_f64()
+    if room * many.to_f64() > most { (most / room).to_f32() } else { many }
+}
+/// One metre long, or `other` if it isn't a direction.
+priv fn way_or(v: Vec3, other: Vec3) -> Vec3 { if v.is_finite() { v.unit_or(other) } else { other } }
+
 /// Leaves all over the outside of a shape. The same seed gives the same leaves.
 pub fn leaves_on(body: Mesh, leaf: Leaf, seed: u64) -> Mesh {
     let m = Mesh.new()
+    let .Some(leaf) = leaf.whole() else { return m }
     let r = dice(seed, "leaves")
+    let room = 0.0f64
+    for t in 0..body.triangles() {
+        let area = body.area(t)
+        if area >= 0.0000001 && area.is_finite() { room += area.to_f64() }
+    }
+    let many = at_most(leaf.many, room)
     let left = 0.0f32
     for t in 0..body.triangles() {
         let (a, b, c) = (body.place(t * 3), body.place(t * 3 + 1), body.place(t * 3 + 2))
         let across = b.minus(a).cross(c.minus(a))
         let area = across.length() * 0.5
-        if area < 0.0000001 { continue }
+        if !(area >= 0.0000001 && area.is_finite()) { continue }
         let flat = across.unit()
         // what doesn't make a whole leaf here goes on to the next triangle
-        left += area * leaf.many.clamp(0.0, 2000.0)
+        left += area * many
         while left >= 1.0 {
             left -= 1.0
             let (u, v) = (r.unit_f32(), r.unit_f32())
             if u + v > 1.0 { u = 1.0 - u ; v = 1.0 - v }
             let at = a.plus(b.minus(a).times(u)).plus(c.minus(a).times(v))
-            let out = body.way_out(t * 3).times(1.0 - u - v).plus(body.way_out(t * 3 + 1).times(u)).plus(body.way_out(t * 3 + 2).times(v)).unit_or(flat)
+            let out = way_or(body.way_out(t * 3).times(1.0 - u - v).plus(body.way_out(t * 3 + 1).times(u)).plus(body.way_out(t * 3 + 2).times(v)), flat)
             one_leaf(mut m, mut r, at, out, leaf)
         }
     }
     m
 }
 
+priv fn Mesh.area(m: Mesh, t: u64) -> f32 { let a = m.place(t * 3) ; m.place(t * 3 + 1).minus(a).cross(m.place(t * 3 + 2).minus(a)).length() * 0.5 }
 /// The corner that the k-th index of a mesh means: its place, and its normal.
 priv fn Mesh.place(m: Mesh, k: u64) -> Vec3 { let c = m.corners[m.indices[k].to_u64()] ; vec3(c[0], c[1], c[2]) }
 priv fn Mesh.way_out(m: Mesh, k: u64) -> Vec3 { let c = m.corners[m.indices[k].to_u64()] ; vec3(c[3], c[4], c[5]) }
@@ -65,7 +94,7 @@ priv fn Mesh.way_out(m: Mesh, k: u64) -> Vec3 { let c = m.corners[m.indices[k].t
 fn patches(v: Vec3, often: f32) -> f32 {
     let (x, y, z) = (v.x * often, v.y * often, v.z * often)
     let k = 0.5 * (x * 1.7 + y * 2.3 + 0.4).sin() * (z * 2.1 - y * 1.1 + 1.3).cos() + 0.3 * (x * 4.1 - z * 3.3 + 2.0).sin() + 0.2 * (y * 5.7 + z * 4.9 + x * 2.2).sin()
-    (0.5 + 0.5 * k).clamp(0.0, 1.0)
+    if k.is_finite() { (0.5 + 0.5 * k).clamp(0.0, 1.0) } else { 0.5 }
 }
 
 /// One leaf, folded along its rib, on a surface whose outside is `out`.
@@ -121,29 +150,41 @@ pub fn ivy_along(mut m: Mesh, path: [Vec3], out: [Vec3], leaf: Leaf, seed: u64) 
     if path.len() < 2 || out.len() < path.len() { return }
     let bark = rgb(0x4A3B2A).light()
     let last = (path.len() - 1).to_f32()
+    // without leaves to see it is only the stem
+    let grown = leaf.whole()
+    let leaf = grown ?? leaf
+    let room = 0.0f64
+    for i in 0..path.len() - 1 { let long = path[i + 1].minus(path[i]).length() ; if long.is_finite() { room += long.to_f64() } }
+    let many = if grown is .Some(l) { at_most(l.many, room) } else { 0.0 }
     for i in 0..path.len() - 1 {
         let (a, b) = (path[i], path[i + 1])
         let way = b.minus(a)
         let long = way.length()
-        if long < 0.0001 { continue }
+        if !(long >= 0.0001 && long.is_finite() && a.is_finite() && b.is_finite() && out[i].is_finite()) { continue }
+        // as it was given if it is a metre long already
+        let square = out[i].dot(out[i])
+        let away = if square > 0.999 && square < 1.001 { out[i] } else { out[i].unit() }
+        if away == (Vec3 {}) { continue }
         let k = i.to_f32() / last
-        let side = way.unit().cross(out[i]).unit_or(RIGHT).times(0.018 * (1.15 - k))
-        let up = out[i].times(0.022)
-        let (p, q, s, t) = (m.painted(a.minus(side), out[i], bark), m.painted(a.plus(side), out[i], bark), m.painted(b.plus(side).plus(up), out[i], bark), m.painted(b.minus(side).plus(up), out[i], bark))
+        let side = way.unit().cross(away).unit_or(RIGHT).times(0.018 * (1.15 - k))
+        let up = away.times(0.022)
+        let (p, q, s, t) = (m.painted(a.minus(side), away, bark), m.painted(a.plus(side), away, bark), m.painted(b.plus(side).plus(up), away, bark), m.painted(b.minus(side).plus(up), away, bark))
         // out of the wall against the clock
-        if way.cross(side).dot(out[i]) < 0.0 { m.join(p, q, s) ; m.join(p, s, t) } else { m.join(p, s, q) ; m.join(p, t, s) }
-        let count = (long * leaf.many * (1.0 - 0.45 * k)).to_u64()
+        if way.cross(side).dot(away) < 0.0 { m.join(p, q, s) ; m.join(p, s, t) } else { m.join(p, s, q) ; m.join(p, t, s) }
+        let count = (long * many * (1.0 - 0.45 * k)).to_u64()
         let spread = leaf.long * (2.6 - 1.7 * k)
         for _ in 0..count {
-            let at = a.plus(way.times(r.unit_f32())).plus(side.unit_or(RIGHT).times(r.range_f32(-1.0, 1.0) * spread)).plus(out[i].times(0.02))
-            one_leaf(mut m, mut r, at, out[i], leaf)
+            let at = a.plus(way.times(r.unit_f32())).plus(side.unit_or(RIGHT).times(r.range_f32(-1.0, 1.0) * spread)).plus(away.times(0.02))
+            one_leaf(mut m, mut r, at, away, leaf)
         }
     }
 }
 
 /// A tuft of grass or weeds on the ground at `at`: blades that lean every which way.
 pub fn tuft(mut m: Mesh, mut r: std.rand.Rng, at: Vec3, high: f32, blades: u32, color: Color, dry: Color) {
-    for _ in 0..blades {
+    if !(high.is_finite() && high > 0.0 && at.is_finite()) { return }
+    let high = high.min(100.0)
+    for _ in 0..std.num.min(blades, MOST_BLADES) {
         let a = r.range_f32(0.0, std.f32.TAU)
         let lean = r.range_f32(0.15, 0.85)
         let long = high * r.range_f32(0.55, 1.15)

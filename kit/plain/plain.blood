@@ -191,7 +191,12 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
     p.out.pipeline(PIPELINES + EDGES, render.Pipeline { shader: SHADERS + EDGES, layouts: [ONE_LAYOUT], targets: [.Screen], cull: 0 })
     let sides = if level == 0 { 16u32 } else if level == 1 { 32 } else { 48 }
     for m in [kit.box_mesh(), kit.ball_mesh(sides), kit.cylinder_mesh(sides), kit.plane_mesh()] { let _ = p.shape(m) }
-    for m in own { let _ = p.shape(m) }
+    for i in 0..own.len() {
+        let broken = false
+        for c in own[i].paints { if !c.is_finite() { broken = true } }
+        if broken { p.says("Shape ${i} of `meshes` has a corner whose colour is infinite or none at all (NaN).") }
+        let _ = p.shape(own[i])
+    }
     p.own = own.len().to_u32()
 }
 /// A shape without a surface of its own.
@@ -199,7 +204,8 @@ priv fn Painter.shape(mut p: Painter, m: kit.Mesh) -> u32 {
     let b = std.bytes.Bytes.with_capacity(m.corners.len() * CORNER_BYTES.to_u64())
     for i in 0..m.corners.len() {
         for v in m.corners[i] { b.push_u32_le(v.to_bits()) }
-        let own = if i < m.paints.len() { m.paints[i] } else { kit.vec3(1.0, 1.0, 1.0) }
+        let own = if i < m.paints.len() && m.paints[i].is_finite() { m.paints[i] } else { kit.vec3(1.0, 1.0, 1.0) }
+        own = kit.vec3(own.x.clamp(0.0, 16.0), own.y.clamp(0.0, 16.0), own.z.clamp(0.0, 16.0))
         // no place in a picture, its colour, and a roughness of -1: the thing says it
         for v in [0.0f32, 0.0, own.x, own.y, own.z, -1.0, 0.0, 0.0, 0.0, 0.0] { b.push_u32_le(v.to_bits()) }
     }
