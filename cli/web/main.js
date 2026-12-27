@@ -46,6 +46,18 @@ async function file(path) {
   return null;
 }
 
+/** A phone or a tablet without a mouse has most likely no keys either. It says so before the game begins and runs its
+ *  battery down. Whoever has a keyboard all the same presses a key, and a tap goes on to look. */
+async function keyboard({ actions }) {
+  const byKeys = actions.some((a) => a.keys.length && !a.keys.some((k) => k.startsWith('Mouse')));
+  if (!byKeys || !matchMedia('(any-pointer: coarse)').matches || matchMedia('(any-pointer: fine)').matches) return;
+  stopped.hidden = false;
+  stopped.querySelector('h1').textContent = 'This game needs a keyboard';
+  stopped.querySelector('p').textContent = 'Open the same address on a computer to play it. If you have a keyboard here, press any key. To look at it without playing, tap the screen.';
+  await new Promise((done) => { for (const e of ['keydown', 'click']) addEventListener(e, done, { once: true }); });
+  stopped.hidden = true;
+}
+
 /** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, words }) {
   const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
@@ -170,4 +182,4 @@ if (tool) {
   // Errors leave here as plain objects: a thrown one would lose what to do about it.
   const safe = (work) => async (...a) => { try { return { ok: await work(...a) }; } catch (e) { return { wrong: plain(e) }; } };
   window.orc = open().then(driven).then((o) => ({ ok: true, about: o.about, problems, start: safe(async (p) => o.start({ ...p, seed: BigInt(p.seed) })), go: safe((n) => o.go(n)), draw: safe(() => o.draw()), look: safe(async (...a) => o.look(...a)), again: safe(async (p) => o.again({ ...p, seed: BigInt(p.seed) })) }), (e) => ({ ok: false, wrong: plain(e), problems }));
-} else open().then(live, (e) => { note(plain(e)); stop('This game can’t start here', e.message); });
+} else open().then(async (o) => { await keyboard(o.game.about); live(o); }).catch((e) => { note(plain(e)); stop('This game can’t start here', e.message); });

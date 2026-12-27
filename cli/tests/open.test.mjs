@@ -141,6 +141,20 @@ test('the page tells the game how long its pictures take, unless the address nam
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+test('on a phone it says that the game needs a keyboard, and a tap goes on', async () => {
+  const g = game(), browser = await launch(), o = await start(g);
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage(), begun = () => page.evaluate(() => (window.orcTook?.between ?? 0) > 0);
+    await page.goto(o.url);
+    assert.ok(await until(() => page.locator('#stop').isVisible(), 5000));
+    assert.match(await page.locator('#stop').innerText(), /needs a keyboard/);
+    assert.equal(await begun(), false, 'nothing runs meanwhile');
+    await page.touchscreen.tap(100, 100);
+    assert.ok(await until(begun, 10000));
+    assert.equal(await page.locator('#stop').isVisible(), false);
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
 test('without WebGPU the page says in plain words what to do', async () => {
   const g = game(), browser = await launch(), o = await start(g);
   try {
