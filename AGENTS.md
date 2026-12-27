@@ -9,6 +9,8 @@ node cli/orc.mjs doctor --install            # once: what is missing, and brings
 node cli/orc.mjs new ../my-game --from space    # or arena
 ```
 
+`npm install -g ./cli` makes that `orc`, as it is called from here on.
+
 **Do you want to change the engine?** Then read on.
 
 ## What lies where
@@ -28,7 +30,7 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 1. `node cli/orc.mjs doctor --install`. Never call the compiler `blood` directly: `orc` and the scripts here set the way round its known mistakes and let two runs wait for each other.
 2. `git config core.hooksPath .githooks`
 3. Commit with GitHub's hidden address: `git config user.email NUMBER+NAME@users.noreply.github.com`
-4. Write `~/.config/orc-blood/private-words.txt`, one word or phrase a line: names and projects of yours that must never get into a commit. The hooks stop without it.
+4. Write `~/.config/orc-blood/private-words.txt`, one word or phrase a line: names and projects of yours that must never get into a commit. The hooks stop without at least one.
 
 ## How to test
 Run what belongs to what you changed, and add a test for each fault you mend.
@@ -59,7 +61,7 @@ They are made elsewhere and only copied here by `tools/copy-packages.mjs`. The h
 ## The guard
 What was once in a commit stays in its history, also after it was deleted. So `tools/guard.mjs` looks before every commit, at every message, and over the whole history before a push. No service looks again after that: what the guard on your computer lets through is through.
 
-It refuses private words, folders of somebody's computer, keys, mail addresses, links, files of unknown kind or licence, and archives it can't open.
+It refuses private words, folders of somebody's computer, keys, mail addresses, symbolic links, files of unknown kind or licence, and archives it can't open.
 
 ```sh
 node tools/guard.mjs                 # everything: all branches and tags, every commit and file
