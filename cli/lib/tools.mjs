@@ -59,18 +59,26 @@ export function wrongWith(folder, { programs = [], needs = [] }, sha) {
 }
 export const wrong = (part) => wrongWith(folderOf(part), PARTS[part], pins[part].sha);
 
+/** Brings `file`. What is there of it from the last time stays, and it goes on from there: an agent often ends a command
+ *  after two minutes, and on a slow line it would never come to the end. */
 async function download(url, file, sha, tell, patience, name) {
   const host = new URL(url).host, stop = new AbortController();
-  let late;
+  let late, sum = crypto.createHash('sha256'), got = 0;
   // Not a limit for the whole file: a slow line may take its time, a dead one may not.
   const moves = () => { clearTimeout(late); late = setTimeout(() => stop.abort(), patience); };
-  const sum = crypto.createHash('sha256');
+  if (fs.existsSync(file)) for await (const bytes of fs.createReadStream(file)) { sum.update(bytes); got += bytes.length; }
+  if (got && sum.copy().digest('hex') === sha) return;
   try {
     moves();
-    const answer = await fetch(url, { redirect: 'follow', signal: stop.signal });
+    const ask = (from) => fetch(url, { redirect: 'follow', signal: stop.signal, headers: { 'accept-encoding': 'identity', ...(from && { range: `bytes=${from}-` }) } });
+    let answer = await ask(got);
+    if (got && answer.status === 416) answer = await ask(0);      // more is there than the file has
     if (!answer.ok) throw stopped(`${url} answered ${answer.status}`, 'Try again later. If it stays so, the file was taken away at its source.');
-    const size = Number(answer.headers.get('content-length')) || 0;
-    let got = 0, told = 0, spoke = Date.now();
+    const goesOn = got > 0 && answer.status === 206 && (answer.headers.get('content-range') ?? '').startsWith(`bytes ${got}-`);
+    if (!goesOn) { got = 0; sum = crypto.createHash('sha256'); }
+    const size = got + Number(answer.headers.get('content-length')) || 0;
+    let told = Math.floor(got / size * 4) / 4 || 0, spoke = Date.now();
+    if (goesOn) tell(`  ${name}: goes on at ${Math.floor(got / size * 100)}%`);
     await pipeline(Readable.fromWeb(answer.body), new Transform({
       transform(bytes, _, next) {
         moves();
@@ -80,14 +88,20 @@ async function download(url, file, sha, tell, patience, name) {
         if (size && (got / size >= told + 0.25 || Date.now() - spoke > 30000)) { told = Math.floor(got / size * 4) / 4; spoke = Date.now(); tell(`  ${name}: ${Math.floor(got / size * 100)}%`); }
         next(null, bytes);
       },
-    }), fs.createWriteStream(file), { signal: stop.signal });
+    }), fs.createWriteStream(file, { flags: goesOn ? 'a' : 'w' }), { signal: stop.signal });
   } catch (e) {
+    const again = 'Check the network and run the same command again. It goes on where it stopped.';
     if (e.name === 'Stopped') throw e;
-    if (stop.signal.aborted) throw stopped(`${host} sent nothing for ${patience / 1000} seconds`, 'Check the network and run the same command again.');
-    if (['ENOSPC', 'EACCES', 'EROFS', 'EDQUOT'].includes(e.code)) throw stopped(`the file from ${host} can't be written: ${e.code}`, `Make room in ${path.dirname(path.dirname(file))} and let it be written to, or name another folder in ORC_HOME.`);
-    throw stopped(`${host} can't be reached: ${e.cause?.code ?? e.code ?? e.message}`, 'Check the network and run the same command again.');
+    if (stop.signal.aborted) throw stopped(`${host} sent nothing for ${patience / 1000} seconds`, again);
+    if (['ENOSPC', 'EACCES', 'EROFS', 'EDQUOT'].includes(e.code)) {
+      fs.rmSync(file, { force: true });      // else it would hold the last room itself
+      throw stopped(`the file from ${host} can't be written: ${e.code}`, `Make room in ${path.dirname(file)} and let it be written to, or name another folder in ORC_HOME.`);
+    }
+    throw stopped(`${host} can't be reached: ${e.cause?.code ?? e.code ?? e.message}`, again);
   } finally { clearTimeout(late); }
-  if (sum.digest('hex') !== sha) throw stopped(`the file from ${url} is not the one that was pinned (its SHA-256 differs)`, 'Do not use it. Run the command again; if it stays so, somebody changed the file at its source.');
+  if (sum.digest('hex') === sha) return;
+  fs.rmSync(file, { force: true });
+  throw stopped(`the file from ${url} is not the one that was pinned (its SHA-256 differs)`, 'Do not use it. Run the command again; if it stays so, somebody changed the file at its source.');
 }
 const tar = (...a) => {
   const r = spawnSync('tar', a, { encoding: 'utf8', maxBuffer: 1 << 28 });
@@ -96,6 +110,14 @@ const tar = (...a) => {
   return r.stdout;
 };
 
+/** What has come of a packed file so far, beside the folders of the parts. */
+const partOf = (sha) => `.part-${sha.slice(0, 16)}`;
+/** Clears away what a killed install left in orc's own folder: half-unpacked parts, and pieces of files that nobody wants
+ *  any more. Only for whoever is in line for it. */
+export function sweep(home, wanted) {
+  for (const f of fs.readdirSync(home)) if (f.startsWith('.new-') || (f.startsWith('.part-') && !wanted.some((sha) => f === partOf(sha)))) fs.rmSync(path.join(home, f), { recursive: true, force: true });
+}
+
 /** Fetches a part into `folder`. Only for whoever is in line for the folder above it. */
 export async function fetchPart(folder, part, { url, sha }, tell, patience = 60000) {
   const above = path.dirname(folder);
@@ -103,7 +125,7 @@ export async function fetchPart(folder, part, { url, sha }, tell, patience = 600
   const stage = fs.mkdtempSync(path.join(above, '.new-'));
   try {
     tell(`fetching ${part.name}, ${part.size}`);
-    const packed = path.join(stage, 'packed'), out = path.join(stage, 'out');
+    const packed = path.join(above, partOf(sha)), out = path.join(stage, 'out');
     await download(url, packed, sha, tell, patience, part.name);
     fs.mkdirSync(out);
     if (url.endsWith('.zip')) await unzip(packed, out, part.wanted).catch((e) => { throw stopped(`${part.name} can't be unpacked: ${e.message}`, 'Make room on the disk and run the same command again.'); });
@@ -119,13 +141,17 @@ export async function fetchPart(folder, part, { url, sha }, tell, patience = 600
     // The old one goes aside first: a crash between these lines leaves none, and never half a one.
     if (fs.existsSync(folder)) fs.renameSync(folder, path.join(stage, 'old'));
     fs.renameSync(out, folder);
+    fs.rmSync(packed, { force: true });
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 /** Brings what is missing or damaged, side by side; with `again` everything. Gives a problem for each that didn't work. */
 export function bringAll(tell, again = false) {
   mayWrite(HOME);
   return inLine(HOME, 'orc doctor --install', async () => {
-    const parts = Object.keys(PARTS).filter((p) => again || wrong(p)), done = await Promise.allSettled(parts.map((p) => fetchPart(folderOf(p), PARTS[p], pins[p], tell)));
+    const parts = Object.keys(PARTS).filter((p) => again || wrong(p)), size = parts.reduce((n, p) => n + parseInt(PARTS[p].size, 10), 0);
+    sweep(HOME, Object.values(pins).map((p) => p.sha));
+    if (size > 20) tell(`${size} MB to fetch. On a slow line that takes a while: when it is ended early, run it again, and it goes on where it stopped.`);
+    const done = await Promise.allSettled(parts.map((p) => fetchPart(folderOf(p), PARTS[p], pins[p], tell)));
     return done.flatMap((r, i) => (r.status === 'fulfilled' ? [] : [{ where: parts[i], what: r.reason.message, fix: r.reason.fix ?? 'Run the same command again.' }]));
   });
 }

@@ -11,7 +11,7 @@ import { after, before, test } from 'node:test';
 import zlib from 'node:zlib';
 import { bringsLibrary } from '../lib/browser.mjs';
 import { inLine } from '../lib/line.mjs';
-import { PARTS, bloodEnv, fetchPart, installs, judgeLlvm, pins, wrongWith } from '../lib/tools.mjs';
+import { PARTS, bloodEnv, fetchPart, installs, judgeLlvm, pins, sweep, wrongWith } from '../lib/tools.mjs';
 import { unzip } from '../lib/unzip.mjs';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-tools-')), ORC = path.join(import.meta.dirname, '../orc.mjs');
@@ -100,7 +100,7 @@ const server = http.createServer((ask, answer) => {
 let base;
 before(async () => { await new Promise((r) => { server.listen(0, '127.0.0.1', r); }); base = `http://127.0.0.1:${server.address().port}`; });
 after(() => { server.close(); server.closeAllConnections(); });
-const quiet = () => {};
+const quiet = () => {}, piece = `.part-${sha.slice(0, 16)}`;
 
 test('a folder that may not be written to: said in plain words, and nothing is orc\'s fault', { skip: process.getuid?.() === 0 }, async () => {
   const at = temp(), locked = path.join(at, 'locked');
@@ -120,7 +120,9 @@ test('fetching: what comes whole is there, and what doesn\'t leaves nothing behi
   const at = temp(), to = path.join(at, 'tool');
   for (const [name, sum, what] of [['gone', sha, /answered 404/], ['half', sha, /sent nothing for 0\.3 seconds/], ['silent', sha, /sent nothing for 0\.3 seconds/], ['fine', 'f'.repeat(64), /SHA-256 differs/]]) {
     await assert.rejects(fetchPart(to, PART, { url: `${base}/${name}.tar.gz`, sha: sum }, quiet, 300), (e) => e.name === 'Stopped' && what.test(e.message) && e.fix.length > 10, name);
-    assert.deepEqual(fs.readdirSync(at), [], name);
+    // Of a file that broke off, what came stays for the next time. Everything else is gone.
+    assert.deepEqual(fs.readdirSync(at), name === 'half' ? [piece] : [], name);
+    fs.rmSync(path.join(at, piece), { force: true });
   }
   await assert.rejects(fetchPart(to, PART, { url: 'http://127.0.0.1:1/x.tar.gz', sha }, quiet, 300), /can't be reached/);
   const told = [];
@@ -134,6 +136,49 @@ test('fetching: what comes whole is there, and what doesn\'t leaves nothing behi
   assert.match(wrongWith(to, PART, sha), /damaged: more/);
   await fetchPart(to, PART, { url: `${base}/fine.tar.gz`, sha }, quiet);
   assert.equal(wrongWith(to, PART, sha), null, 'a damaged one is replaced');
+});
+
+test('fetching goes on where it stopped, begins anew where a server can\'t do that, and trusts only the sum', async () => {
+  const at = temp(), to = path.join(at, 'tool'), asked = [], half = packed.length >> 1;
+  let can = true;
+  const s = http.createServer((ask, answer) => {
+    const from = Number(/^bytes=(\d+)-$/.exec(ask.headers.range ?? '')?.[1] ?? 0);
+    asked.push(from);
+    if (!can || !from) answer.end(packed);
+    else if (from >= packed.length) { answer.statusCode = 416; answer.end(); } else { answer.writeHead(206, { 'content-range': `bytes ${from}-${packed.length - 1}/${packed.length}`, 'content-length': packed.length - from }); answer.end(packed.subarray(from)); }
+  });
+  await new Promise((r) => { s.listen(0, '127.0.0.1', r); });
+  const it = { url: `http://127.0.0.1:${s.address().port}/x.tar.gz`, sha };
+  try {
+    for (const [there, ranges, want, says] of [
+      [packed.subarray(0, half), true, [half], /Tool 1: goes on at (49|50)%/],
+      [packed.subarray(0, half), false, [half], /Tool 1: 100%/],
+      [packed, true, [], /^fetching/],      // only the unpacking was missing
+      [Buffer.concat([packed, packed]), true, [packed.length * 2, 0], /Tool 1: 100%/],
+    ]) {
+      const told = [];
+      can = ranges;
+      asked.length = 0;
+      fs.writeFileSync(path.join(at, piece), there);
+      await fetchPart(to, PART, it, (l) => told.push(l));
+      assert.deepEqual(asked, want);
+      assert.match(told.join('\n'), says);
+      assert.equal(wrongWith(to, PART, sha), null);
+      assert.deepEqual(fs.readdirSync(at), ['tool']);
+    }
+    // Something else lies there: then the sum doesn't fit, it goes, and the next time all of it comes.
+    can = true;
+    fs.writeFileSync(path.join(at, piece), crypto.randomBytes(half));
+    await assert.rejects(fetchPart(to, PART, it, quiet), /SHA-256 differs/);
+    assert.deepEqual(fs.readdirSync(at), ['tool']);
+  } finally { s.close(); s.closeAllConnections(); }
+});
+
+test('what a killed install left is swept away, and nothing else', () => {
+  const at = temp();
+  for (const f of ['.new-abc/packed', 'blood-1/blood', '.orc/line/x', piece, '.part-0123456789abcdef']) { fs.mkdirSync(path.dirname(path.join(at, f)), { recursive: true }); fs.writeFileSync(path.join(at, f), ''); }
+  sweep(at, [sha]);
+  assert.deepEqual(fs.readdirSync(at).sort(), ['.orc', piece, 'blood-1'].sort());
 });
 
 test('fetching: four processes at once, and each finds it whole', async () => {
