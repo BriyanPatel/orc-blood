@@ -207,6 +207,21 @@ test "a name that the file doesn't have is told with those that are there, also 
     // one that is still on its way is no mistake
     assert told({ q => let a = kit.actor("late.glb", 1.0, kit.Vec3 {}) ; a.play("Anything") ; q.actor(a) ; q.held(a, "anywhere", kit.Thing { shape: .Box, at: kit.Vec3 {} }) }).is_empty()
 }
+test "a figure too large for a card is told of before anything of it is made" {
+    assert corners_in(a_guest()) == 9 && corners_of(a_guest()).len() == 9 * CORNER_BYTES.to_u64()
+    // a hat of 4,098 corners, on more than a thousand heads
+    let m = a_guest()
+    for _ in 0..1365u64 { for v in m.meshes[1].verts.clone()[0..24] { m.meshes[1].verts.push(v) } }
+    for _ in 0..1030u64 { m.nodes.push(m.nodes[3].clone()) }
+    for i in 5..m.nodes.len() { m.nodes[i].name = "hat $i" }
+    let many = corners_in(m)
+    assert many > MOST_CORNERS && too_large(a_guest(), "It") is .None && too_large(m, "The model assets/a.glb") is .Some(why) && why.contains("The model assets/a.glb is too large: it has $many corners")
+    let s = a_stage(1)
+    s.p.out.clear()
+    match try figure.of(move m) { .Ok(b) => s.cast.enters(1, move b, 1, mut s.p), .Err(_) => { assert false } }
+    assert s.p.out.bytes().is_empty() && s.cast.roles[1].guest.is_empty()
+    assert s.p.wrong.contains("late.glb") && s.p.wrong.contains("$many corners") && s.p.wrong.contains("simpler")
+}
 test "one whose file isn't there yet isn't seen, nor what it holds" {
     let s = a_stage(1)
     let q = kit.Picture.new()

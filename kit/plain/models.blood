@@ -4,6 +4,24 @@ namespace plain
 /// A part of a model that is one draw: corners as thing.wgsl reads them, 64 bytes each, and the indices.
 struct Piece { material: Option<u64>, glass: bool, corners: std.bytes.Bytes, indices: Vec<u32>, count: u32 }
 
+/// So many corners a buffer holds that every card takes: 256 MiB.
+const MOST_CORNERS: u64 = 4194304
+/// How many corners a file makes on the card: those of a mesh again for each node that has it.
+fn corners_in(m: model.Model) -> u64 {
+    let many: u64 = 0
+    for node in m.nodes {
+        let .Some(i) = node.mesh else { continue }
+        let parts: u64 = 0
+        for part in m.meshes[i].primitives { parts += part.vertex_count }
+        many += std.num.max(parts, m.meshes[i].verts.len() / model.VERT_FLOATS)
+    }
+    many
+}
+/// Why it can't be drawn, if it is too large. `what` begins the sentence. Ask before anything of it is on the card.
+fn too_large(m: model.Model, what: str) -> Option<str> {
+    let many = corners_in(m)
+    if many > MOST_CORNERS { .Some("$what is too large: it has $many corners, and a graphics card takes ${MOST_CORNERS} at most. Make it simpler: 15,000 triangles are enough for a hero.") } else { .None }
+}
 /// Everything without pictures in one piece, whatever its materials are, and one piece for each material with pictures.
 /// What one looks through is kept apart in the same way.
 fn pieces(m: model.Model) -> Vec<Piece> {

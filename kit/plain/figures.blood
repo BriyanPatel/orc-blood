@@ -84,6 +84,8 @@ fn Cast.comes(mut c: Cast, n: u64, ok: bool, bytes: [u8], asker: u64, mut p: Pai
 }
 fn Cast.enters(mut c: Cast, n: u64, move b: figure.Body, asker: u64, mut p: Painter) {
     let name = c.roles[n].file.clone()
+    // before anything of it is on the card
+    if too_large(b.model, "The figure assets/$name") is .Some(why) { p.says(why) ; return }
     let .Some(kind) = c.crew.add(b, mut p.out) else { p.says("The figure assets/$name can't be drawn: there is nothing to see in it, it is too large, or the game has more than ${figure.MOST_KINDS} of them.") ; return }
     let corners = corners_of(b.model)
     let id = p.next
