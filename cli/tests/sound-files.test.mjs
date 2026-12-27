@@ -55,6 +55,9 @@ test('a file has to have a line of its own in CREDITS.md, with something in it',
   for (const line of ['- assets/a.wav: made by myself', '| `assets/a.wav` | Jo Doe | CC0 |', 'Rain in assets/a.wav. By Jo Doe', 'not my assets/a.wav.bak, but assets/a.wav: by Jo']) assert.deepEqual(nameless(`# x\n${line}\n`, f), [], line);
   for (const line of ['', 'assets/a.wav', '- assets/a.wav:', 'a.wav: by Jo', 'assets/a.wav.mp3: by Jo', 'my assets are by Jo', 'assets/a.wav2: by Jo', 'old/assets/a.wav: by Jo', '- assets/a.wav: WHO MADE IT, WHERE FROM, LICENCE', '- assets/a.wav: Jo Doe, https://x.example, LICENCE', '- `assets/a.wav: Jo Doe, LICENCE`.', 'For each file in `assets/`: who made it']) assert.deepEqual(nameless(line, f), f, line);
   assert.deepEqual(nameless(null, f), f);
+  for (const no of ['unknown', 'Unknown.', 'not known', 'unclear', 'TODO', 'TBD', 'n/a', 'none', '?', 'source unknown', 'licence unknown', 'author: unknown, source: unknown, licence: unknown', '**unknown**', "I don't know whose it is", 'assets/b.wav', 'assets/b c.mp3, assets/d.wav']) for (const line of [`- assets/a.wav: ${no}`, `| \`assets/a.wav\` | ${no} |`]) assert.deepEqual(nameless(line, ['a.wav', 'b c.mp3']), ['a.wav', 'b c.mp3'], line);
+  for (const yes of ['author unknown, CC0', 'by numbers', 'made by myself', 'von mir selbst', 'Jo', '\u592a\u90ce, CC0', 'from freesound.org/s/123', 'assets/b.wav and this one: Jo Doe']) assert.deepEqual(nameless(`- assets/a.wav: ${yes}`, f), [], yes);
+  assert.deepEqual(nameless('- assets/steps/: unknown', ['steps/1.wav']), ['steps/1.wav']);
   assert.deepEqual(nameless('- assets/steps/: Jo Doe, CC0', ['steps/1.wav', 'steps/wet/2.wav', 'steps2/1.wav', '1.wav']), ['steps2/1.wav', '1.wav']);
 });
 test('only files that every browser reads, and only from assets/', () => {

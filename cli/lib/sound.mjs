@@ -104,12 +104,20 @@ export function judged(name, m, loops, file = null) {
 /** Longer than this no file may be, in seconds: whole and unpacked, five minutes in stereo are 115 MB. */
 const LONGEST = 300;
 const FORM = 'WHO MADE IT, WHERE FROM, LICENCE';
+/** Words that are no answer to whose a file is, however many of them stand there: "source unknown", "licence: n/a", "I don't know yet". */
+const NOTHING = new Set('unknown unknow unkown known unclear unsure uncertain undefined unspecified todo tbd tba fixme xxx n a na none no not nothing nobody null missing pending later yet ask check find out i we don t dont do know knows idk is are was it its the this that of from by to be and or if who whose where what which made maker author artist creator owner source sources origin title name url link licence license licenced licensed licences licenses copyright rights credit credits file files sound sounds folder all'.split(' '));
 /** Those of these files of which CREDITS.md doesn't say whose they are: a line with the path, or with that of a folder below assets/, and words behind
- *  it. One that still has the words of the form to fill in says nothing. */
+ *  it. One that still has the words of the form to fill in says nothing, and neither does "unknown": see NOTHING. */
 export function nameless(credits, files) {
   const lines = (credits ?? '').split('\n').filter((l) => !/WHO MADE IT|WHERE FROM|(^|[,:]\s*)LICENCE[\s.`]*$/.test(l));
   const says = (line, name, end) => {
-    for (let at = -1; (at = line.indexOf(name, at + 1)) >= 0;) { const rest = line.slice(at + name.length); if (!/[\w./-]/.test(line[at - 1] ?? ' ') && !end.test(rest) && /[\p{L}\p{N}]{2}/u.test(rest)) return true; }
+    for (let at = -1; (at = line.indexOf(name, at + 1)) >= 0;) {
+      const rest = line.slice(at + name.length);
+      if (/[\w./-]/.test(line[at - 1] ?? ' ') || end.test(rest)) continue;
+      // the path of another file is no answer either
+      const words = files.reduce((t, f) => t.replaceAll(`assets/${f}`, ' '), rest).replace(/assets\/[^\s,;|`]*/g, ' ').toLowerCase().split(/[^\p{L}\p{N}]+/u);
+      if (words.some((w) => w.length > 1 && !NOTHING.has(w))) return true;
+    }
     return false;
   };
   return files.filter((f) => {
@@ -122,7 +130,7 @@ export function uncredited(game) {
   const files = filesIn(path.join(game, 'assets')).filter((f) => /\.(wav|mp3)$/i.test(f));
   let credits = null;
   try { credits = fs.readFileSync(path.join(game, 'CREDITS.md'), 'utf8'); } catch { /* then nothing stands there */ }
-  return nameless(credits, files).map((f) => ({ where: 'CREDITS.md', what: `it doesn't say whose assets/${f} is`, fix: `Write a line: - assets/${f}: ${FORM}. If you don't know, don't guess: ask whoever brought the file, or take it out.` }));
+  return nameless(credits, files).map((f) => ({ where: 'CREDITS.md', what: `it doesn't say whose assets/${f} is`, fix: `Write a line: - assets/${f}: ${FORM}. If you don't know, don't guess: ask whoever brought the file. "Unknown" is no answer: then take the file out.` }));
 }
 /** Sound files as the page would play them, from { key: { bytes, once } }: { key: { channels: [samples] } or { wrong } }. */
 async function unpack(files) {
