@@ -1,0 +1,85 @@
+namespace model
+
+/// A .glb out of its JSON part and some numbers. Three corners, their joints and weights, two moments, two turns, two bind poses:
+/// buffer views 0 to 5, and accessors 0 to 5 for them.
+priv fn glb(nodes: str, attributes: str, more: str) -> Vec<u8> {
+    glb_with(nodes, attributes, more, "", r#"{"name":"turn","samplers":[{"input":3,"output":4}],"channels":[{"sampler":0,"target":{"node":1,"path":"rotation"}}]}"#)
+}
+/// `shapes`: more accessors, 6 and up. `clip`: what both animations are.
+priv fn glb_with(nodes: str, attributes: str, more: str, shapes: str, clip: str) -> Vec<u8> {
+    let bin = std.bytes.Bytes.new()
+    for x in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -2.0] { bin.push_u32_le(x.to_bits()) }
+    for b in [0u8, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] { bin.push_byte(b) }
+    for x in [0.5f32, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0] { bin.push_u32_le(x.to_bits()) }
+    for x in [0.0f32, 1.0] { bin.push_u32_le(x.to_bits()) }
+    for x in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.6, 0.0, 0.8] { bin.push_u32_le(x.to_bits()) }
+    for _ in 0..2 { for x in [1.0f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0] { bin.push_u32_le(x.to_bits()) } }
+    let views = r#"{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12},{"buffer":0,"byteOffset":48,"byteLength":48},{"buffer":0,"byteOffset":96,"byteLength":8},{"buffer":0,"byteOffset":104,"byteLength":32},{"buffer":0,"byteOffset":136,"byteLength":128}"#
+    let accessors = r#"{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,-2],"max":[1,0,0]},{"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"},{"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"},{"bufferView":3,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},{"bufferView":4,"componentType":5126,"count":2,"type":"VEC4"},{"bufferView":5,"componentType":5126,"count":2,"type":"MAT4"}"#
+    let json = r#"{"asset":{"version":"2.0"},"scene":0,"buffers":[{"byteLength":264}],"bufferViews":[VIEWS],"accessors":[ACCESSORS],"nodes":[NODES],"meshes":[{"primitives":[{"attributes":{ATTRIBUTES}}]}],"animations":[CLIP,CLIP],"skins":[{"joints":[0,1]}]MORE}"#
+    let text = json.replace("VIEWS", views).replace("ACCESSORS", "$accessors$shapes").replace("NODES", nodes).replace("ATTRIBUTES", attributes).replace("CLIP", clip).replace("MORE", more)
+    while text.len() % 4 != 0 { text.push(" ") }
+    let out = std.bytes.Bytes.new()
+    for w in [0x46546c67u32, 2, (28 + text.len() + bin.len()).to_u32(), text.len().to_u32(), 0x4e4f534a] { out.push_u32_le(w) }
+    out.push_bytes(std.bytes.of_str(text))
+    out.push_u32_le(bin.len().to_u32())
+    out.push_u32_le(0x004e4942)
+    out.push_bytes(bin.view_of())
+    std.bytes.Bytes.into_vec(move out)
+}
+priv const TWO: str = r#"{"name":"stem","children":[1]},{"name":"leaf","translation":[0,1,0]},{"name":"skin","mesh":0,"skin":0}"#
+priv const WORN: str = r#""POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2"#
+priv const OPEN: LoadOptions = LoadOptions { from_anywhere: true }
+
+test "a file as others make it: no normals, no indices, no bind pose, and two clips of one name" {
+    let m = load(glb(TWO, WORN, ""), OPEN)?
+    assert m.is_whole() && m.meshes[0].indices == [0, 1, 2] && m.clips.len() == 2 && m.clips[0].name == "turn" && m.clips[1].name == "turn 2"
+    // the triangle lies flat, against the clock seen from above
+    for v in 0..3u64 { let k = v * VERT_FLOATS ; assert m.meshes[0].verts[k + 3] == 0.0 && m.meshes[0].verts[k + 4] == 1.0 && m.meshes[0].verts[k + 5] == 0.0 }
+    // weights that add up to 2 count for 1
+    let s = m.meshes[0].skin
+    assert le16(s, 2 * SKIN_BYTES + 4) == 65535 && le16(s, 4) + le16(s, 6) == 65535
+    // through a job it is the same
+    let .Some(r) = unpack_result(run_job(job(3, OPEN, glb(TWO, WORN, "")))) else { assert false; return }
+    assert r.model.is_some() && r.why == ""
+}
+
+test "what a picture can do without is passed over, and only when that is asked for" {
+    let more = [
+        r#","cameras":[{"type":"perspective","perspective":{"yfov":1,"znear":0.1}}]"#, r#","extensionsUsed":["KHR_lights_punctual"],"extensions":{"KHR_lights_punctual":{"lights":[]}}"#, r#","scenes":[{"nodes":[0,2]},{"nodes":[2]}]"#
+        r#","materials":[{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1}}}]"#
+    ]
+    for x in more { assert load(glb(TWO, WORN, x), OPEN)?.is_whole() }
+    assert load(glb(TWO, "$WORN,\"JOINTS_1\":1,\"WEIGHTS_1\":2,\"TEXCOORD_5\":2,\"_BATCH\":2", ""), OPEN)?.is_whole()
+    match try load(glb(TWO, WORN, ""), LoadOptions {}) { .Ok(_) => { assert false }, .Err(e) => { assert e.message().contains("without") } }
+    // what the file itself calls necessary is not passed over
+    match try load(glb(TWO, WORN, r#","extensionsUsed":["KHR_draco_mesh_compression"],"extensionsRequired":["KHR_draco_mesh_compression"]"#), OPEN) { .Ok(_) => { assert false }, .Err(e) => { assert e.message().contains("draco") } }
+}
+
+test "a node placed by a matrix is the same as by its three parts" {
+    let quarter = r#"{"name":"stem","children":[1]},{"name":"leaf","matrix":[0,0,-2,0,0,3,0,0,4,0,0,0,5,6,7,1]},{"name":"skin","mesh":0,"skin":0}"#
+    let m = load(glb(quarter, WORN, ""), OPEN)?
+    let .Some(i) = m.find_node("leaf") else { assert false; return }
+    let a = m.nodes[i].rest.to_affine()
+    let want: [f32; 12] = [0.0, 0.0, 4.0, 5.0, 0.0, 3.0, 0.0, 6.0, -2.0, 0.0, 0.0, 7.0]
+    for k in 0..12u64 { assert (a.m[k] - want[k]).abs() < 0.0001 }
+    // mirrored, and turned by half in each of the ways that need another of the four numbers
+    for (x, y, z) in [([-1.0f32, 0.0, 0.0], [0.0f32, 1.0, 0.0], [0.0f32, 0.0, 1.0]), ([1.0f32, 0.0, 0.0], [0.0f32, -1.0, 0.0], [0.0f32, 0.0, -1.0]), ([-1.0f32, 0.0, 0.0], [0.0f32, 1.0, 0.0], [0.0f32, 0.0, -1.0]), ([-1.0f32, 0.0, 0.0], [0.0f32, -1.0, 0.0], [0.0f32, 0.0, 1.0])] {
+        let given = r#"{"name":"stem","children":[1]},{"name":"leaf","matrix":[M0,0,0,0,0,M1,0,0,0,0,M2,0,0,0,0,1]},{"name":"skin","mesh":0,"skin":0}"#.replace("M0", "${x[0]}").replace("M1", "${y[1]}").replace("M2", "${z[2]}")
+        let k = load(glb(given, WORN, ""), OPEN)?
+        let got = k.nodes[k.find_node("leaf") ?? 0].rest.to_affine().m
+        assert (got[0] - x[0]).abs() < 0.0001 && (got[5] - y[1]).abs() < 0.0001 && (got[10] - z[2]).abs() < 0.0001
+    }
+    match try load(glb(r#"{"name":"stem","children":[1]},{"name":"leaf","matrix":[0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},{"mesh":0,"skin":0}"#, WORN, ""), OPEN) { .Ok(_) => { assert false }, .Err(e) => { assert e.message().contains("squeezed") } }
+}
+
+test "small whole numbers are read as they stand, a clip without a name gets one, and a channel for no node is left out" {
+    // the joints' bytes as places, which is as good as any: 0 1 0, 1 0 0, 0 0 0
+    let file = glb(TWO, r#""POSITION":6,"JOINTS_0":1,"WEIGHTS_0":2"#, r#","extensionsUsed":["KHR_mesh_quantization"],"extensionsRequired":["KHR_mesh_quantization"]"#)
+    match try load(file, OPEN) { .Ok(_) => { assert false }, .Err(e) => { assert e.message().contains("accessor") } }
+    let text = r#","extensionsRequired":["KHR_mesh_quantization"]"#
+    let more = glb_with(TWO, r#""POSITION":6,"JOINTS_0":1,"WEIGHTS_0":2"#, text, r#",{"bufferView":1,"byteOffset":0,"componentType":5121,"count":3,"type":"VEC3"}"#, r#"{"samplers":[{"input":3,"output":4}],"channels":[{"sampler":0,"target":{"node":1,"path":"rotation"}},{"sampler":0,"target":{"path":"pointer"}}]}"#)
+    let m = load(more, OPEN)?
+    assert m.meshes[0].verts[1] == 1.0 && m.clips[0].name == "clip 1" && m.clips[1].name == "clip 2" && m.clips[0].tracks.len() == 1
+    match try load(more, LoadOptions {}) { .Ok(_) => { assert false }, .Err(e) => { assert e.message().contains("quantization") } }
+}

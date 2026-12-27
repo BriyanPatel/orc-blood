@@ -65,6 +65,10 @@ pub struct LoadOptions {
     pub moves_only: Vec<str> = []
     /// Clips that repeat. A .glb does not say.
     pub loops: Vec<str> = []
+    /// For files that others made, with any program. Off, whatever we don't use ourselves is refused, so that nothing slips in unseen. On, what a
+    /// picture can do without is passed over: cameras, extensions that the file doesn't call necessary, more sets of weights or colours, points
+    /// and lines; and what is missing is worked out: normals, indices, a skin's bind pose, names that come twice.
+    pub from_anywhere: bool = false
 }
 
 pub struct Model {

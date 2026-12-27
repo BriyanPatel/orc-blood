@@ -56,6 +56,7 @@ priv fn put_options(mut b: std.bytes.Bytes, o: LoadOptions) {
     put_flag(mut b, o.drop_still_tracks)
     put_flag(mut b, o.thin_keys)
     for list in [o.moves_only.clone(), o.loops.clone()] { put_n(mut b, list.len()) ; for s in list { put_str(mut b, s) } }
+    put_flag(mut b, o.from_anywhere)
 }
 priv fn get_words(mut r: std.bytes.Reader) -> Option<Vec<str>> {
     let n = get_count(mut r, 4)?
@@ -67,7 +68,7 @@ priv fn get_options(mut r: std.bytes.Reader) -> Option<LoadOptions> {
     let bake_fps = std.f64.from_bits(r.u64_le()?)
     let (drop_still_tracks, thin_keys) = (get_flag(mut r)?, get_flag(mut r)?)
     let (moves_only, loops) = (get_words(mut r)?, get_words(mut r)?)
-    .Some(LoadOptions { bake_fps, drop_still_tracks, thin_keys, moves_only, loops })
+    .Some(LoadOptions { bake_fps, drop_still_tracks, thin_keys, moves_only, loops, from_anywhere: get_flag(mut r)? })
 }
 
 priv fn put_f(mut b: std.bytes.Bytes, v: f32) { b.push_u32_le(v.to_bits()) }

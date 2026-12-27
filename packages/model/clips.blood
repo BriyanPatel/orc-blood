@@ -28,6 +28,8 @@ priv fn read_clip(src: Source, j: std.json.DocNode, m: Model, place: Vec<u64>, o
         let c = item(channels, i, "channel")?
         let sampler = need_index(c, "sampler", samplers.len())?
         let .Some(target) = c.get("target") else { fail invalid("a channel without a target") }
+        // one that moves something else than a node, by an extension
+        if src.loose && target.get("node").is_none() { continue }
         let node = place[need_index(target, "node", place.len())?]
         if group_of[node] == std.u64.MAX {
             group_of[node] = groups.len()
@@ -196,7 +198,7 @@ priv fn read_keys(src: Source, samplers: std.json.DocNode, index: Option<u64>, w
     for k in 1..times.len() { if times[k] <= times[k - 1] { fail invalid("key times that do not go up") } }
     let output = accessor(src, need_count(s, "output")?)?
     let values: Vec<f32> = Vec.with_capacity(output.count * output.width)
-    push_floats(src.bin, output, "key values", mut values)?
+    push_floats(src.bin, output, src.loose, "key values", mut values)?
     let per_key = if curve == .Cubic { 3 } else { 1 }
     let each: u64 = if morphs { 1 } else { width }
     if output.width != each { fail invalid("key values with ${output.width} numbers, not ${each}") }

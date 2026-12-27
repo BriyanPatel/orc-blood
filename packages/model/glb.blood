@@ -3,7 +3,8 @@
 namespace model
 
 /// The two JSON lists that describe the binary chunk, and the chunk.
-priv struct Source { accessors: std.json.DocNode, views: std.json.DocNode, bin: [u8] }
+/// `loose`: `LoadOptions.from_anywhere`.
+priv struct Source { accessors: std.json.DocNode, views: std.json.DocNode, bin: [u8], loose: bool }
 
 /// Where the two chunks are.
 priv struct Chunks { json_at: u64, json_end: u64, bin_at: u64, bin_end: u64 }
@@ -182,14 +183,19 @@ priv fn want(a: Accessor, width: u64, count: u64, what: str) fails { LoadError }
     if count != 0 && a.count != count { fail invalid("$what has ${a.count} items, not ${count}") }
 }
 
-/// Appends every number as a float. Whole-number types must be normalized (0..1 or -1..1).
-priv fn push_floats(bin: [u8], a: Accessor, what: str, mut out: Vec<f32>) fails { LoadError } {
-    if a.scalar == .U32 || (a.scalar != .F32 && !a.normalized) { fail .Unsupported { what: "$what stored as plain whole numbers" } }
+/// Appends every number as a float. Whole-number types must be normalized (0..1 or -1..1), or are taken as they are in a file from anywhere
+/// (KHR_mesh_quantization: the node's own scale makes metres of them).
+priv fn push_floats(bin: [u8], a: Accessor, loose: bool, what: str, mut out: Vec<f32>) fails { LoadError } {
+    if a.scalar == .U32 || (a.scalar != .F32 && !a.normalized && !loose) { fail .Unsupported { what: "$what stored as plain whole numbers" } }
     for i in 0..a.count {
         let at = a.at + i * a.stride
         for k in 0..a.width {
             let v: f32 = match a.scalar {
                 .F32 => std.f32.from_bits(le32(bin, at + k * 4)),
+                .U8 if !a.normalized => bin[at + k].to_f32(),
+                .U16 if !a.normalized => le16(bin, at + k * 2).to_f32(),
+                .I8 if !a.normalized => bin[at + k].to_i8().to_f32(),
+                .I16 if !a.normalized => le16(bin, at + k * 2).to_i16().to_f32(),
                 .U8 => bin[at + k].to_f32() / 255.0,
                 .U16 => le16(bin, at + k * 2).to_f32() / 65535.0,
                 .I8 => std.num.max(bin[at + k].to_i8().to_f32() / 127.0, -1.0),
@@ -209,7 +215,7 @@ priv fn read_floats(src: Source, index: u64, width: u64, count: u64, what: str) 
     let a = dense(src, j)?
     want(a, width, count, what)?
     let out: Vec<f32> = Vec.with_capacity(a.count * a.width)
-    push_floats(src.bin, a, what, mut out)?
+    push_floats(src.bin, a, src.loose, what, mut out)?
     out
 }
 
@@ -224,7 +230,7 @@ priv fn read_sparse(src: Source, j: std.json.DocNode, sparse: std.json.DocNode, 
     if j.get("bufferView").is_some() {
         let a = dense(src, j)?
         want(a, width, count, what)?
-        push_floats(src.bin, a, what, mut out)?
+        push_floats(src.bin, a, src.loose, what, mut out)?
     } else { out = Vec.filled(count * width, 0.0f32) }
 
     let some = need_count(sparse, "count")?
@@ -235,7 +241,7 @@ priv fn read_sparse(src: Source, j: std.json.DocNode, sparse: std.json.DocNode, 
     let ix = tight(src, places, some, 1, index_type)?
     let v = tight(src, values, some, width, .F32)?
     let fresh: Vec<f32> = Vec.with_capacity(some * width)
-    push_floats(src.bin, v, what, mut fresh)?
+    push_floats(src.bin, v, src.loose, what, mut fresh)?
     let before = 0u64
     for i in 0..some {
         let at = whole(src.bin, ix, i, 0).to_u64()
