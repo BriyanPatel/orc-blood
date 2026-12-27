@@ -23,6 +23,7 @@ fn open<G: kit.Game>(seed: u64, level: u32) -> Stage<G> {
 }
 fn Stage.draw<G: kit.Game>(mut s: Stage<G>, width: u32, height: u32, between: f32) {
     let p = s.run.picture(between)
+    if height > 0 { p.camera = p.camera.placed(width.to_f32() / height.to_f32()) }
     if G.figures().is_empty() { s.painter.paint(p, width, height) } else {
         s.cast[0].pose(mut p, mut s.painter)
         s.painter.paint_with(mut s.cast[0], p, width, height)

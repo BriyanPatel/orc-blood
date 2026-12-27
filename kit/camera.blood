@@ -6,7 +6,8 @@
 ///     // in `draw`:
 ///     p.camera = eye.seen(p.between)
 ///
-/// One that stands still: `p.camera = kit.camera(from, to, 50.0)`.
+/// One that stands still: `p.camera = kit.camera(from, to, 50.0)`. With words on the left half, for a title or an end:
+/// `p.camera = kit.camera_beside(from, to, 50.0, 0.5)`.
 namespace kit
 
 @derive(Copy, Eq, Show)
@@ -20,10 +21,26 @@ pub struct Camera {
     pub lens: f32 = 0.87266463
     /// Nothing nearer than this is drawn, metres.
     pub near: f32 = 0.1
+    /// Where in the picture that stands which it looks at: 0 in the middle, 0.5 halfway to the right edge, -0.5 to the left.
+    pub aside: f32 = 0.0
 }
 
 /// Looks from one point to another. `lens` in degrees: 50 is usual, 25 a telescope, 80 very wide.
 pub fn camera(from: Vec3, to: Vec3, lens: f32) -> Camera { looking(from, to.minus(from), degrees(lens)) }
+
+/// The same, with what it looks at beside the middle, so that a panel doesn't hide it: at 0.5 it stands in the middle of the
+/// right half, at -0.5 in that of the left, however wide the picture is. `mix` glides there from another camera.
+pub fn camera_beside(from: Vec3, to: Vec3, lens: f32, aside: f32) -> Camera { Camera { aside, ..camera(from, to, lens) } }
+/// The camera as it has to be turned for a picture of this shape, so that `aside` comes true. The stage does it.
+pub fn Camera.placed(c: Camera, aspect: f32) -> Camera {
+    if c.aside == 0.0 || !c.aside.is_finite() { return c }
+    let across = c.aside.clamp(-0.95, 0.95) * (c.lens * 0.5).tan() * aspect
+    // what stands beside the middle is further along than the middle, so its height over the horizon counts for less
+    let up = (c.ahead.y * (1.0 + across * across).sqrt()).clamp(-0.999, 0.999)
+    let level = (1.0 - up * up).sqrt()
+    let turned = looking(c.at, way_of(yaw_of(c.ahead) + std.f32.atan2(across, level), std.f32.atan2(up, level)), c.lens)
+    Camera { near: c.near, ..turned }
+}
 
 priv fn looking(at: Vec3, way: Vec3, lens: f32) -> Camera {
     // a way that is none stays none, so that the picture can tell of it
@@ -50,6 +67,7 @@ pub fn Camera.matrix(c: Camera, aspect: f32) -> [f32; 16] {
 
 /// Where a point is in the picture: right and up, -1 to 1 at the edges. None when it is behind the camera.
 pub fn Camera.shows(c: Camera, point: Vec3, aspect: f32) -> Option<(f32, f32)> {
+    let c = c.placed(aspect)
     let p = point.minus(c.at)
     let far = p.dot(c.ahead)
     if far < c.near { return .None }
@@ -58,6 +76,7 @@ pub fn Camera.shows(c: Camera, point: Vec3, aspect: f32) -> Option<(f32, f32)> {
 }
 /// The ray through a spot of the picture, as `shows` counts it: what does the mouse point at?
 pub fn Camera.ray_through(c: Camera, x: f32, y: f32, aspect: f32) -> Ray {
+    let c = c.placed(aspect)
     let high = (c.lens * 0.5).tan()
     ray(c.at, c.ahead.plus(c.right().times(x * high * aspect)).plus(c.up.times(y * high)))
 }
@@ -65,7 +84,7 @@ pub fn Camera.ray_through(c: Camera, x: f32, y: f32, aspect: f32) -> Ray {
 pub fn Camera.mix(a: Camera, b: Camera, k: f32) -> Camera {
     let ahead = a.ahead.mix(b.ahead, k).unit_or(b.ahead)
     let right = ahead.cross(a.up.mix(b.up, k)).unit_or(b.right())
-    Camera { at: a.at.mix(b.at, k), ahead, up: right.cross(ahead), lens: a.lens + (b.lens - a.lens) * k, near: b.near }
+    Camera { at: a.at.mix(b.at, k), ahead, up: right.cross(ahead), lens: a.lens + (b.lens - a.lens) * k, near: b.near, aside: a.aside + (b.aside - a.aside) * k }
 }
 
 /// A camera behind somebody's back. It comes closer instead of going through walls, stays below ceilings, and keeps so

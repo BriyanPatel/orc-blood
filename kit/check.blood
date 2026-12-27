@@ -20,6 +20,7 @@ priv fn odd_camera(c: Camera) -> str {
     let square = whole3(c.ahead) && whole3(c.up) && (c.ahead.length() - 1.0).abs() < 0.01 && (c.up.length() - 1.0).abs() < 0.01 && c.ahead.dot(c.up).abs() < 0.01
     if !square { return "The camera looks along ${say(c.ahead)} with ${say(c.up)} as up. Both have to be one metre long and square to each other: kit.camera(from, to, 50.0) sees to that." }
     if !(c.lens > 0.0 && c.lens < 3.1) { return "The camera's lens is ${c.lens}. In a kit.Camera it is in radians, above 0 and below 3.1; kit.camera(from, to, 50.0) takes degrees." }
+    if !(c.aside.abs() < 1.0) { return "The camera's `aside` is ${c.aside}. It says where in the picture that stands which it looks at: 0 in the middle, 0.5 halfway to the right edge." }
     if !(c.near > 0.0 && whole(c.near)) { return "The camera's `near` is ${c.near}, and it has to be above 0." }
     ""
 }
