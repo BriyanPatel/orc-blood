@@ -39,8 +39,8 @@ Games have models, figures that move by the clips in their file, light and shado
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **Speed is not measured.** Our tests draw in software and say nothing about it. No real graphics card has drawn a figure yet.
 - **It has run on one Mac only**, with an Apple M4 and macOS 26. Windows isn't supported.
-- **The starters are silent.** The kit makes fourteen sounds by numbers, and a game asks for them by name. A program can measure them, but whether they are beautiful takes ears.
-- There is no music, no sound from files, no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
+- **The starters are silent.** The kit makes fourteen sounds by numbers, and a game asks for them by name; it can also bring files of its own, .wav or .mp3. A program can measure them, but whether they are beautiful takes ears.
+- There is no music, no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on
