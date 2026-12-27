@@ -110,13 +110,15 @@ fn look(mut g: Play) {
     let (from, to, lens, quick) = if !g.begun { let (a, b) = title(t) ; (a, b, 38.0f32, 1.0f32) } else if g.state == .Won {
         // before the courier, who has the evening sun at one side and the new one behind
         let a = -0.62 + 0.34 * ((s.clock - s.ended).to_f32() * 0.0052).sin()
-        let there = feet.plus(kit.vec3(6.1 * a.sin(), 1.15, 6.1 * a.cos()))
-        (there, feet.plus(kit.vec3(-0.75, 1.95, -0.6)), 50.0f32, 0.045f32)
+        let there = feet.plus(kit.vec3(5.3 * a.sin(), 1.15, 5.3 * a.cos()))
+        (there, feet.plus(kit.vec3(-1.55, 1.72, -0.9)), 50.0f32, 0.045f32)
     } else if g.state == .Lost {
         (feet.plus(kit.vec3(0.0, 4.3, 6.4)), feet.plus(kit.UP.times(0.5)), 42.0f32, 0.05f32)
     } else {
         // it goes along only a part of the way, so that the whole court stays in sight
-        let aim = kit.vec3(feet.x * 0.46, 0.45, feet.z * 0.42 - 0.95)
+        // and leans a little towards the next pad
+        let next = pad(g.round, g.score)
+        let aim = kit.vec3(feet.x * 0.42 + next.x * 0.07, 0.45, feet.z * 0.34 + next.z * 0.19 - 0.72)
         (aim.plus(kit.vec3(feet.x * 0.06, 6.75, 10.3)), aim, 44.0f32, if s.clock - s.began < 80 { 0.085f32 } else { 0.11 })
     }
     s.from = s.from.mix(from, quick)

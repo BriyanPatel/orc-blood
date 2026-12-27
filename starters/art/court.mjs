@@ -46,7 +46,7 @@ const slab = (r, { dirt = 0.5, moss = 0 } = {}) => {
 const upright = (a, out, up = 0) => ([x, y, z]) => turned([x, up - z, out + y], [0, a, 0]);
 const TEAL = hex(0x128f92), COBALT = hex(0x1c4a9c), IVORY = hex(0xf0e6cc), SAFFRON = hex(0xe2a02c), DEEP = hex(0x0e3157);
 const glaze = (r, c) => { const own = mul(c, r.of(0.72, 1.16)); return ([x, , z], ring) => mul(own, (ring === 0 ? 0.35 : ring === 1 ? 1.15 : 1) * (0.86 + noise(x * 30, 0, z * 30) * 0.28)); };
-const shiny = { rough: 0.13 }, brassy = { color: 0xf2b456, metal: 0.8, rough: 0.34 };
+const shiny = { rough: 0.13 }, brassy = { color: 0xf0aa42, metal: 0.45, rough: 0.33 };
 const old = ([x, y, z], ring) => mul([1, 1, 1], (ring === 0 ? 0.45 : ring === 1 ? 1.15 : 0.92) * (0.72 + billows(x * 5, y * 5, z * 5, 3) * 0.5));
 const tilts = (r, k) => [r.of(-k, k), r.of(-k, k)];
 

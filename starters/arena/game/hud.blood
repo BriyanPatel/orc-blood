@@ -30,10 +30,11 @@ fn hud(mut w: kit.Words, g: Play) {
     if g.state == .Won {
         if since < 50 { return }
         let k = soft(50.0, 85.0, since.to_f32())
-        w.box(.Bottom, 0.0, 4.0, 108.0, 27.0, 3.0, ink.faded(0.66 * k))
-        w.text(.Bottom, 0.0, 19.0, 9.6, gold.faded(k), "THE COURT IS ALIGHT")
-        w.text(.Bottom, 0.0, 12.8, 4.8, pearl.faded(k), if g.falls == 0 { "${time_of(g.total)} seconds, without a fall" } else if g.falls == 1 { "${time_of(g.total)} seconds, one fall" } else { "${time_of(g.total)} seconds, ${g.falls} falls" })
-        w.text(.Bottom, 0.0, 6.6, 4.4, gold.faded(k * (0.86 + 0.14 * (t * 3.2).sin())), "Space to play again")
+        w.box(.BottomLeft, 7.0, 7.0, 94.0, 36.0, 3.0, ink.faded(0.70 * k))
+        w.text(.BottomLeft, 13.0, 29.0, 9.2, gold.faded(k), "THE COURT IS ALIGHT")
+        w.text(.BottomLeft, 13.0, 21.6, 5.0, pearl.faded(k), if g.falls == 0 { "${time_of(g.total)} seconds, without a fall" } else if g.falls == 1 { "${time_of(g.total)} seconds, one fall" } else { "${time_of(g.total)} seconds, ${g.falls} falls" })
+        w.text(.BottomLeft, 13.0, 15.6, 4.2, pearl.faded(k * 0.8), if g.best == g.total { "Your best so far" } else { "Your best: ${time_of(g.best)} seconds" })
+        w.text(.BottomLeft, 13.0, 9.6, 4.4, gold.faded(k * (0.86 + 0.14 * (t * 3.2).sin())), "Space to play again")
         return
     }
     // the round and its four pads
@@ -67,8 +68,8 @@ fn hud(mut w: kit.Words, g: Play) {
         w.text(.Middle, 0.0, -14.0, 5.0, pearl.faded(k), if g.round == 1 { "Round 2 of 3: a second beam from the left" } else { "Round 3 of 3: both beams are faster" })
     } else if g.round == 0 && g.score < 2 && g.ticks < 200 {
         let k = 1.0 - soft(160.0, 200.0, g.ticks.to_f32())
-        w.box(.Top, 0.0, 16.0, 96.0, 10.0, 2.0, ink.faded(0.70 * k))
-        w.text(.Top, 0.0, 18.6, 4.6, pearl.faded(k), "Run to the amber light. Space jumps the beam.")
+        w.box(.Bottom, 0.0, 3.5, 96.0, 10.0, 2.0, ink.faded(0.70 * k))
+        w.text(.Bottom, 0.0, 6.2, 4.6, pearl.faded(k), "Run to the amber light. Space jumps the beam.")
     }
 }
 /// A key as it looks on the keyboard, `x` from the left edge.

@@ -54,10 +54,10 @@ fn pads(mut p: kit.Picture, g: Play) {
         let (color, glow) = if lit { (kit.rgb(MINT).mix(kit.rgb(0xF4FFE8), flash * 0.8), -0.45f32 + flash * 2.2) } else if next { (kit.rgb(AMBER), -0.52f32 + 0.26 * (t * 5.2).sin()) } else { (kit.rgb(0xA9B8B4), -1.0f32) }
         p.add(kit.Thing { shape: .Model(5), at, color, glow, turn: kit.Turn {} })
         if next {
-            let up = at.plus(kit.UP.times(1.42 + 0.10 * (t * 2.6).sin()))
-            p.add(kit.Thing { shape: .Model(6), at: up, turn: about_y(t * 1.7), color: kit.rgb(0xFFC45A), glow: 0.3, size: evenly(1.22) })
+            let up = at.plus(kit.UP.times(1.95 + 0.12 * (t * 2.6).sin()))
+            p.add(kit.Thing { shape: .Model(6), at: up, turn: about_y(0.75 * (t * 1.5).sin()), color: kit.rgb(0xFFC45A), glow: 0.3, size: evenly(1.22) })
             // a shaft of light, so that one finds it from the other end
-            p.sprite(kit.Sprite { look: .Spark, at: at.plus(kit.UP.times(3.4)), tail: at.plus(kit.UP.times(0.3)), size: 1.25, color: kit.rgb(AMBER), bright: 0.55 + 0.10 * (t * 5.2).sin() })
+            p.sprite(kit.Sprite { look: .Spark, at: at.plus(kit.UP.times(4.6)), tail: at.plus(kit.UP.times(2.5)), size: 0.55, color: kit.rgb(AMBER), bright: 0.8 + 0.14 * (t * 5.2).sin() })
             p.stream(g.seed, "rising", at.plus(kit.UP.times(0.1)), kit.Burst { look: .Dust, color: kit.rgb(0xFFCE70), count: 16, size: 0.07, speed: 1.7, life: 1.5, falls: -0.3, spread: 0.42, bright: 4.0 })
         }
         if lit {
@@ -146,7 +146,8 @@ fn rays(mut p: kit.Picture, g: Play) {
             let old = beams(g.round - 1, g.show.stopped)
             at = if n < old.len() { old[n].middle.mix(at, k) } else { at.minus(kit.UP.times(0.75 * (1.0 - k))) }
         }
-        ray(mut p, g, n, at, much)
+        // a beam that is new in this round doesn't go out with the old ones
+        ray(mut p, g, n, at, if n > 0 && g.round == 1 && g.rest > REST - 20 { 0.0 } else { much })
     }
 }
 fn ray(mut p: kit.Picture, g: Play, n: u64, at: kit.Vec3, much: f32) {
