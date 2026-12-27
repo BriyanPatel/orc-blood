@@ -9,6 +9,7 @@ import { CLI } from './browser.mjs';
 import { judge } from './check.mjs';
 import { inLine } from './line.mjs';
 import { NOBODY } from './new.mjs';
+import { oneFile, SIGN } from './onefile.mjs';
 import { filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
 import { options, stopped } from './say.mjs';
 import { uncredited, WHOSE } from './credits.mjs';
@@ -16,13 +17,17 @@ import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
 
 export const help = `orc publish [--out FOLDER] [--json]
+orc publish --one-file [--out FILE.html]     the whole game as one page: publish.html
   Checks the game (all of orc check), puts it into the folder publish/ as plain files, and opens it once like a visitor who
   has never been there. A game with a fault is not published.
   In the folder: the page, the game, its assets, and licences.html with everybody whose work is in it. Write into
   CREDITS.md in the game's folder who made the game and what in assets/ is by others: it comes first on that page.
   Every sound, model, picture and font in assets/ needs a line there, or the game isn't published. One form is read, for a
   file or for a folder below assets/:  - assets/rain.wav: WHO MADE IT, LICENCE
-  Nothing is put online. Upload the folder to any web host that has https; no special settings are needed.`;
+  Nothing is put online. Upload the folder to any web host that has https; no special settings are needed.
+  --one-file   everything in one .html, the licences too: it opens by a double click, without a web host, and can be shown inside
+               another page. Where that page may not hold the mouse, moving it over the picture turns the view. The folder is
+               better for a game of its own on the web: its pieces load one by one and are kept.`;
 
 const html = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const MB = (n) => `${(n / 1e6).toFixed(n < 1e6 ? 2 : 1)} MB`;
@@ -115,16 +120,20 @@ function bringOver(stage, to, files, record) {
 }
 
 export async function publish(argv) {
-  const { named, plain } = options(argv, { out: true });
+  const { named, plain } = options(argv, { out: true, 'one-file': false }), one = named['one-file'];
   if (plain.length) throw stopped(`publish takes no "${plain[0]}"`, 'Another folder: orc publish --out FOLDER');
-  const game = findGame(), to = path.resolve(named.out ?? path.join(game, 'publish')), stage = path.join(game, '.orc/publish'), record = path.join(game, '.orc/published.json');
-  const inside = path.relative(game, to).split(path.sep), name = named.out ?? 'publish/', another = 'Name another one with --out, or leave --out away.';
+  const game = findGame(), to = path.resolve(named.out ?? path.join(game, one ? 'publish.html' : 'publish')), stage = path.join(game, '.orc/publish'), record = path.join(game, '.orc/published.json');
+  const inside = path.relative(game, to).split(path.sep), name = named.out ?? (one ? 'publish.html' : 'publish/'), another = 'Name another one with --out, or leave --out away.';
   if (inside.every((p) => p === '..' || p === '')) throw stopped(`${name} is the game's own folder, or one around it`, another);
   if (inside[0] !== '..' && !path.isAbsolute(inside[0]) && (inside[0].startsWith('.') || ['game', 'engine', 'assets', 'plays'].includes(inside[0].toLowerCase()))) throw stopped(`${name} is a part of the game itself`, another);
   const there = fs.lstatSync(to, { throwIfNoEntry: false });
-  if (there?.isSymbolicLink()) throw stopped(`${name} is a link to somewhere else`, 'Name the folder itself.');
+  if (there?.isSymbolicLink()) throw stopped(`${name} is a link to somewhere else`, `Name the ${one ? 'file' : 'folder'} itself.`);
+  if (one) {
+    if (!/\.html?$/i.test(to)) throw stopped(`${name} is no name for a page`, 'With --one-file, --out names the file: --out my-game.html');
+    if (there && !(there.isFile() && fs.readFileSync(to, 'utf8').slice(0, 2000).includes(SIGN))) throw stopped(`${name} is there and isn't a page that orc publish --one-file wrote`, 'Name another file with --out, or clear it yourself.');
+  }
   // Only a folder of our own is written into.
-  if (there && (!there.isDirectory() || (fs.readdirSync(to).length && !['index.html', 'game.wasm', 'licences.html'].every((f) => fs.existsSync(path.join(to, f)))))) throw stopped(`${name} is there and holds something else`, 'Name another folder with --out, or clear it yourself.');
+  if (!one && there && (!there.isDirectory() || (fs.readdirSync(to).length && !['index.html', 'game.wasm', 'licences.html'].every((f) => fs.existsSync(path.join(to, f)))))) throw stopped(`${name} is there and holds something else`, 'Name another folder with --out, or clear it yourself.');
   return inLine(game, 'orc publish', async () => {
     const { answer, made } = await judge(game, false);
     if (answer.verdict !== 'pass') return { ...answer, lines: [...answer.lines, 'Nothing was published: first the game has to be without a fault.'] };
@@ -134,9 +143,30 @@ export async function publish(argv) {
     const hints = [...(answer.hints ?? []), ...writeFolder(game, stage, made.bytes, about)], files = filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size })), total = files.reduce((n, f) => n + f.bytes, 0);
     const own = privacy(stage), { problems } = own;
     hints.push(...own.hints);
+    const keys = about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8), more = files.some((f) => f.file.startsWith('assets/') && WHOSE.test(f.file)) ? ['whether what CREDITS.md says of the files in assets/ is true, and whether their licences allow this game'] : [];
+    if (one) {
+      // What is private is looked for above, in the folder: packed into the page nobody could read it any more.
+      const alone = path.join(game, '.orc/one-file'), page = path.join(alone, 'index.html'), lines = [...answer.lines];
+      let bytes = 0;
+      try {
+        if (!problems.length) {
+          fs.mkdirSync(alone, { recursive: true });
+          fs.writeFileSync(page, oneFile(stage));
+          problems.push(...(await visit(alone, keys, [], 'index.html')).problems);
+        }
+        if (problems.length) return { verdict: 'fail', checks: answer.checks, problems, hints, lines: [...lines, 'Nothing was published.'] };
+        bytes = fs.statSync(page).size;
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.copyFileSync(page, to);
+      } finally { for (const f of [stage, alone]) fs.rmSync(f, { recursive: true, force: true }); }
+      const shown = named.out ?? short(game, to);
+      if (bytes > 16e6) hints.push({ where: shown, what: `it is ${MB(bytes)}, and all of it has to come before the game begins`, fix: 'Smaller pictures and models help most. Or use the folder: orc publish' });
+      lines.push(`${shown}: the whole game in one file, ${MB(bytes)}; opened by itself, without a web host, it showed its first picture`, 'A double click opens it. Whose work is in it stands in it, too: put #licences behind its address.', 'Nothing is online yet.');
+      return { verdict: 'pass', file: shown, name: about.name, bytes, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'the page or host that will show it: some allow no scripts inside a page'], lines };
+    }
     for (const f of files) if (f.bytes > 25e6) hints.push({ where: f.file, what: `it is ${MB(f.bytes)}`, fix: 'Some hosts take no file over 25 MB. Make it smaller, or ask your host.' });
     if (total > 30e6) hints.push({ where: 'the folder', what: `it is ${MB(total)}`, fix: 'Whoever plays has to wait for it. Smaller pictures and models help most.' });
-    const seen = problems.length ? null : await visit(stage, about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8), sounds.filter((s) => s.file).map((s) => `assets/${s.file}`));
+    const seen = problems.length ? null : await visit(stage, keys, sounds.filter((s) => s.file).map((s) => `assets/${s.file}`));
     if (seen) problems.push(...seen.problems);
     const lines = [...answer.lines];
     if (problems.length) return { verdict: 'fail', checks: answer.checks, problems, hints, lines: [...lines, 'Nothing was published.'] };
@@ -144,6 +174,6 @@ export async function publish(argv) {
     const shown = named.out ?? short(game, to);
     if (kept.length) lines.push(`Left as they were, because orc didn't write them: ${kept.slice(0, 5).join(', ')}${kept.length > 5 ? `, and ${kept.length - 5} more` : ''}`);
     lines.push(`${shown}/: ${files.length} files, ${MB(total)}; a visitor's first visit asks for ${MB(seen.bytes)}, and the first picture was there`, 'Nothing is online yet. Upload this folder to any web host with https; it needs no settings.');
-    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...(files.some((f) => f.file.startsWith('assets/') && WHOSE.test(f.file)) ? ['whether what CREDITS.md says of the files in assets/ is true, and whether their licences allow this game'] : []), 'your web host itself: open the address once when it is there'], lines };
+    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...more, 'your web host itself: open the address once when it is there'], lines };
   });
 }

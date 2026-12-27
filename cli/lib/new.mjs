@@ -80,7 +80,7 @@ export function assemble(from, stage, name) {
   // The game is somebody's own from now on, and orc doesn't guess whose. What the starter brings stays named.
   const credits = path.join(from, 'CREDITS.md'), began = fs.existsSync(credits) ? fs.readFileSync(credits, 'utf8').replace(/^#.*\n+/, '').trim() : 'A starter of the ORC BLOOD engine.';
   write('CREDITS.md', `# Credits of ${name}\n\n## Who made this game\n${NOBODY}\n\n## What is by others\nNothing yet. For each file in \`assets/\` that somebody else made: the file, who made it, where it is from, and its licence. Each sound, model, picture and font needs its line in just this form, also one you made yourself: \`- assets/NAME.glb: WHO MADE IT, LICENCE\`.\n\n## What it began from\nThe starter \`${path.basename(from)}\` of the ORC BLOOD engine. ${began}\n`);
-  write('.gitignore', '/.orc/\n/publish/\n.blood/\n');
+  write('.gitignore', '/.orc/\n/publish/\n/publish.html\n.blood/\n');
   return { names, commit };
 }
 

@@ -10,6 +10,8 @@ const canvas = document.querySelector('canvas'), stopped = document.querySelecto
 const params = new URLSearchParams(location.search), tool = params.has('tool');
 const problems = [];
 let running = true, workers = [], sound = null, maker = null;
+// A page that holds the whole game in one file (orc publish --one-file) hands out its files and workers itself.
+const { get, worker } = globalThis.orcInside ?? { get: (name) => fetch(name), worker: (name) => new Worker(`${name}.js`, { type: 'module' }) };
 
 function note(p) { if (problems.length < 50 && !problems.some((q) => q.kind === p.kind && q.text === p.text && q.line === p.line)) { problems.push(p); if (!tool) console.error(p.text); } }      // a visitor's browser keeps it, and orc publish reads it there
 /** Ends the game with a sentence for whoever plays. */
@@ -33,7 +35,7 @@ async function open() {
   const adapter = await navigator.gpu.requestAdapter(tool ? { forceFallbackAdapter: true } : { powerPreference: 'high-performance' });
   if (!adapter) throw no(`Your browser finds no graphics card that it may use. First: in its settings, turn hardware acceleration (also called graphics acceleration) on, and start it again.${/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? ' On Linux, Chrome also needs this: open chrome://flags, set “Unsafe WebGPU Support” and “Vulkan” to Enabled, and start it again.' : ''} If that doesn’t help, bring the graphics driver up to date.`);
   const device = await adapter.requestDevice();
-  const answer = await fetch('game.wasm'), code = answer.ok ? await pieces('game.wasm', answer) : null;
+  const answer = await get('game.wasm'), code = answer.ok ? await pieces('game.wasm', answer) : null;
   coming.done.add('game.wasm');
   if (!code) throw Object.assign(new Error('The game itself could not be loaded.'), { kind: 'file' });
   const module = await WebAssembly.compile(code);
@@ -70,7 +72,7 @@ async function pieces(name, answer) {
 }
 const address = (path) => `assets/${path.split('/').map(encodeURIComponent).join('/')}`;
 async function file(path) {
-  const name = `assets/${path}`, answer = await fetch(address(path)).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
+  const name = `assets/${path}`, answer = await get(address(path)).catch(() => null), bytes = answer?.ok ? await pieces(name, answer) : null;
   coming.done.add(name);
   coming.heard(name);
   if (bytes) return bytes;
@@ -97,7 +99,7 @@ function sounds({ game, module }) {
   const made = new Map(), order = [], files = game.sounds.filter((s) => s.file).map((s) => s.file), bytes = new Map(), unread = [...files];
   // Files come once the game stands, so that it doesn't wait for them, and are there when the first sound is asked for. The waiting page hears nothing
   // of them.
-  const fetched = (f) => bytes.get(f) ?? bytes.set(f, fetch(address(f)).then((a) => (a.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
+  const fetched = (f) => bytes.get(f) ?? bytes.set(f, get(address(f)).then((a) => (a.ok ? a.arrayBuffer() : null)).catch(() => null).then((b) => { if (!b) note({ kind: 'file', text: `assets/${f} didn't come` }); return b; })).get(f);
   const read = async ({ file: f, loops }) => {
     const b = await fetched(f);
     // as it came it isn't needed any more once every sound of that file has it
@@ -111,7 +113,7 @@ function sounds({ game, module }) {
     made.set(i, done);
     order.push(i);
     if (order.length < game.sounds.length - files.length) return;      // all of them are asked for at once, in the order in which they are wanted
-    const w = maker = new Worker('sound-worker.js', { type: 'module' });
+    const w = maker = worker('sound-worker');
     w.onmessage = ({ data }) => { if (data.done) w.terminate(); else made.get(data.i)(data.samples && { samples: data.samples }); };
     w.onerror = (e) => { e.preventDefault(); w.terminate(); };
     w.postMessage({ module, order });
@@ -158,14 +160,22 @@ function live({ game, host, module, words }, cover) {
   addEventListener('keyup', (e) => up(e.code));
   addEventListener('blur', none);
   addEventListener('pointerup', (e) => up(`Mouse${e.button}`));
+  // Inside somebody else's page the mouse often can't be taken. Then moving it over the picture turns the view, as far as the
+  // picture goes. A page that had the mouse once is only left by Escape, and waits for the next click.
+  let had = false, loose = false, near = false;
+  const refused = () => { loose = !had; };
+  document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { had = true; loose = false; } });
+  document.addEventListener('pointerlockerror', refused);
+  document.documentElement.addEventListener('mouseleave', () => { near = false; });      // the way outside is no turn
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     // The first click only takes the mouse.
-    if (mouse === 'look' && document.pointerLockElement !== canvas) { Promise.resolve(canvas.requestPointerLock()).catch(() => {}); return; }
+    if (mouse === 'look' && document.pointerLockElement !== canvas) { (async () => canvas.requestPointerLock())().catch(refused); if (!loose) return; }
     down(`Mouse${e.button}`);
   });
   addEventListener('mousemove', (e) => {
-    if (document.pointerLockElement === canvas) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
+    if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
+    near = true;
     point[0] = e.clientX / innerWidth * 2 - 1;
     point[1] = 1 - e.clientY / innerHeight * 2;
   });
@@ -174,7 +184,7 @@ function live({ game, host, module, words }, cover) {
   sound = sounds({ game, module });
   const wrong = (e) => { console.error(e); note({ kind: 'game', text: e.message }); stop('The game stopped', `${e.message} Reload the page to start again.`); };
   if (game.i.has('orc_job')) workers = Array.from({ length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
-    const w = new Worker('worker.js', { type: 'module' });
+    const w = worker('worker');
     w.postMessage({ module });
     w.busy = 0;
     w.onmessage = ({ data }) => { w.busy -= 1; coming.news = performance.now(); if (data.error) wrong(Error(data.error)); else if (running) game.jobDone(data.result); };

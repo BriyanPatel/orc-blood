@@ -1,10 +1,12 @@
 // orc publish: what is in the folder, what keeps a game from being published, and what a first visit finds.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
+import { launch } from '../lib/browser.mjs';
 import { NOBODY } from '../lib/new.mjs';
 import { folderOf } from '../lib/tools.mjs';
 import { visit } from '../lib/visit.mjs';
@@ -132,4 +134,52 @@ test('a first visit finds other places, addresses from the top, missing files an
     page('fetch("/top.txt"); fetch("gone.txt"); setTimeout(draw, 500);');
     assert.deepEqual((await visit(at)).problems.map((p) => p.where).sort(), ['/top.txt', 'gone.txt']);
   } finally { fs.rmSync(at, { recursive: true }); }
+});
+
+test('--one-file: the whole game in one page, by a double click and inside somebody else\'s page that can\'t hold the mouse', async () => {
+  const g = game(({ write, swap }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "look"');
+    swap('game/web.blood', '_look_x: f32', 'look_x: f32'); swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    if look_x > 0.0 { g.x += 0.5 }');
+    swap('game/game.blood', '"Test square"', '"Test </script> <!-- square"');
+    write('CREDITS.md', 'Made by <nobody> & friends.\n- assets/a "b" & c.png: Jo Doe, CC0\n'); write('assets/a "b" & c.png', 'x');
+  });
+  let server = null, browser = null;
+  try {
+    const [r, wrong] = await Promise.all([g.orc('publish', '--one-file', '--json'), g.orc('publish', '--one-file', '--out', 'site', '--json')]);
+    assert.equal(r.code, 0, JSON.stringify(r.json.problems)); assert.deepEqual([r.json.file, fs.existsSync(g.file('publish'))], ['publish.html', false]);
+    assert.equal(wrong.code, 2); assert.match(wrong.json.problems[0].what, /no name for a page/);
+    const page = g.read('publish.html').toString();
+    assert.equal(r.json.bytes, Buffer.byteLength(page));
+    // Nothing is asked for beside it, and everybody whose work is in it stands in it in plain words.
+    assert.ok(!/(?:src|href)="(?!#|data:)[^"]*"/.test(page.replace(/<section[\s\S]*?<\/section>/, '')), 'nothing beside it');
+    for (const what of [/Made by &lt;nobody&gt; &amp; friends/, /The engine, ORC BLOOD/, /Apache License/, /Blood 0\.0\.23/, /Unicode/, /<link rel="license" href="#licences">/]) assert.match(page, what);
+    fs.appendFileSync(g.file('mine.html'), 'my own page');
+    const [again, mine] = [await g.orc('publish', '--one-file', '--json'), await g.orc('publish', '--one-file', '--out', 'mine.html', '--json')];
+    assert.equal(again.code, 0, 'its own page is written anew'); assert.equal(mine.code, 2); assert.match(mine.json.problems[0].what, /isn't a page that orc/); assert.equal(g.read('mine.html').toString(), 'my own page');
+
+    server = http.createServer((ask, answer) => { answer.writeHead(200, { 'content-type': 'text/html' }); answer.end(ask.url === '/game' ? page : '<!doctype html><body style="margin:0"><iframe sandbox="allow-scripts" src="/game" style="border:0;width:400px;height:200px"></iframe>'); });
+    await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
+    browser = await launch();
+    const view = await browser.newPage({ viewport: { width: 400, height: 260 } }), asked = [], faults = [];
+    view.on('request', (q) => { if (!/^(?:data|blob):/.test(q.url())) asked.push(new URL(q.url()).pathname); }); view.on('pageerror', (e) => faults.push(e.message));
+    await view.goto(`http://127.0.0.1:${server.address().port}/`);
+    const inner = view.frames().find((f) => f.url().endsWith('/game')), shot = () => view.screenshot(), wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
+    await inner.waitForFunction(() => !document.querySelector('#loading') || !document.querySelector('#stop').hidden, null, { timeout: 60000 });
+    assert.equal(await inner.evaluate(() => document.querySelector('#stop').hidden ? '' : document.querySelector('#stop').innerText), '');
+    await view.mouse.move(100, 100); await view.mouse.move(140, 100); await wait(300);
+    const before = await shot(); await view.mouse.move(180, 100); await wait(300);
+    assert.ok(before.equals(await shot()), 'before the first click the mouse turns nothing');
+    await view.mouse.click(180, 100); await wait(500); await view.mouse.move(200, 100); await wait(500);
+    assert.ok(!before.equals(await shot()), 'after it, moving over the picture turns the view, though the mouse can\'t be held');
+    const there = await shot(); await view.mouse.move(200, 230); await wait(100); await view.mouse.move(380, 230); await wait(100); await view.mouse.move(380, 100); await wait(500);
+    assert.ok(there.equals(await shot()), 'the way outside the picture is no turn');
+    assert.deepEqual([asked.sort(), faults], [['/', '/game'], []]);
+    // The licences, for whoever asks for them.
+    await inner.evaluate(() => { location.hash = '#licences'; }); assert.equal(await inner.evaluate(() => getComputedStyle(document.querySelector('#licences')).display), 'block');
+    // They stay while one goes to a part of them, and the way back leads to the game.
+    const after = (to) => inner.evaluate((to) => { document.querySelector(`#licences a[href="${to}"]`).click(); return new Promise((done) => { setTimeout(() => done([location.hash, getComputedStyle(document.querySelector('#licences')).display]), 100); }); }, to);
+    const part = await inner.evaluate(() => [...document.querySelectorAll('#licences a[href^="#"]')].map((a) => a.getAttribute('href')).find((h) => h.length > 1));
+    assert.deepEqual(await after(part), [part, 'block']); assert.deepEqual(await after('#'), ['', 'none']);
+    assert.ok(!fs.existsSync(g.file('.orc/one-file')) && !fs.existsSync(g.file('.orc/publish')));
+  } finally { await browser?.close(); server?.close(); server?.closeAllConnections(); g.end(); }
 });

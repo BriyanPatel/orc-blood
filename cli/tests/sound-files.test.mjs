@@ -40,6 +40,9 @@ test('sound files are read as the page reads them, and what is wrong with one is
     assert.ok(says(r, /assets\/gate\.wav/, /can't be read/)); assert.ok(!r.hints.some((h) => /neither a \.wav/.test(h.what)), 'once is enough'); assert.ok(r.hints.some((h) => h.where === 'rain' && /doesn't fit/.test(h.what)), JSON.stringify(r.hints)); assert.equal(r.problems.length, 1, JSON.stringify(r.problems));
     r = (await g.orc('check', '--json')).json;
     assert.ok(says(r, /assets\/gate\.wav/, /can't be read/)); assert.equal(r.checks.find((c) => c.name === 'sounds').ok, false);
+    // orc check says the hints themselves, with the sound they are about, and not only how many there are
+    assert.ok(r.hints.some((h) => h.where === 'the sound rain' && /doesn't fit/.test(h.what) && h.fix), JSON.stringify(r.hints));
+    assert.match((await g.orc('check')).text, /LOOK {3}the sound rain: .*doesn't fit.*\n +If it isn't meant so: /);
     // cut off in the middle of a wave, it comes softly; and what nobody names goes online, too
     put('gate.wav', wav(tone(0.5, 0.5, 0).map((v) => v + 0.004))); put('sky/rain.wav', wav(tone(1, 0.5, 0))); put('left/OVER.WAV', wav(tone(0.1)));
     r = (await g.orc('check', '--json')).json;

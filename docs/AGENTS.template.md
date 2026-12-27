@@ -20,6 +20,7 @@ orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
 orc open [--no-browser]                  # for a person: play it in one's own browser, Ctrl+C ends it
+orc publish [--one-file]                 # the finished game: publish/ for a web host, or all of it in one publish.html that opens by a double click
 orc blood guide list                     # list Blood's built-in guide topics (std, language, traps, ...)
 orc blood map --sig 'kit.*'              # list signatures in a package or module
 orc blood show NAME                      # inspect a symbol's docs, signature, or callers
