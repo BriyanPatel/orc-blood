@@ -110,7 +110,7 @@ pub fn Picture.trail(mut p: Picture, points: [Vec3], width: f32, color: Color, b
 /// Little things that float slowly in a box of the size `room` round `middle`. They stay where they are in the world when
 /// the box moves, so it may follow the camera.
 pub fn Picture.motes(mut p: Picture, seed: u64, name: str, middle: Vec3, room: Vec3, count: u32, color: Color, bright: f32) {
-    let room = vec3(room.x.abs().max(0.001), room.y.abs().max(0.001), room.z.abs().max(0.001))
+    let room = a_room(room)
     let r = dice(seed, name)
     for _ in 0..std.num.min(count, MOST) {
         let (a, b, c) = (r.unit_f32(), r.unit_f32(), r.unit_f32())
@@ -123,6 +123,8 @@ pub fn Picture.motes(mut p: Picture, seed: u64, name: str, middle: Vec3, room: V
         p.sprites.push(Sprite { look: .Dust, at, tail: at, size, color, bright, fade, kind: a })
     }
 }
+/// Without a side of 0. One that is no number stays as it is, so that the game hears of it.
+priv fn a_room(r: Vec3) -> Vec3 { if r.is_finite() { vec3(r.x.abs().max(0.001), r.y.abs().max(0.001), r.z.abs().max(0.001)) } else { r } }
 priv fn floats_in(share: f32, gone: f32, middle: f32, room: f32) -> f32 {
     middle - room * 0.5 + std.f32.rem_euclid(share * room + gone - middle + room * 0.5, room)
 }
@@ -131,7 +133,7 @@ priv fn floats_in(share: f32, gone: f32, middle: f32, room: f32) -> f32 {
 /// Like `motes` they stay where they are in the world when the box moves. `small` and `big`: their sizes, in metres.
 /// Thousands of one shape are one draw. They throw no shadow.
 pub fn Picture.debris(mut p: Picture, seed: u64, name: str, shape: Shape, middle: Vec3, room: Vec3, count: u32, small: f32, big: f32, color: Color) {
-    let room = vec3(room.x.abs().max(0.001), room.y.abs().max(0.001), room.z.abs().max(0.001))
+    let room = a_room(room)
     let r = dice(seed, name)
     for _ in 0..std.num.min(count, MOST * 4) {
         let share = vec3(r.unit_f32(), r.unit_f32(), r.unit_f32())

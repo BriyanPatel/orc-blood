@@ -30,7 +30,7 @@ fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4))
   var c = vec3f(0.0);
   for (var y = -1.0; y < 2.0; y += 2.0) {
     for (var x = -1.0; x < 2.0; x += 2.0) {
-      c += tone(max((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0)));
+      c += tone(clamp((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0), vec3f(60000.0)));
     }
   }
   let s = on_screen(clamp(c * 0.25, vec3f(0.0), vec3f(1.0)));

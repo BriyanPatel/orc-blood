@@ -63,9 +63,9 @@ fn puffs(p: vec2f, which: u32) -> f32 {
     // a ball of air: lit from where the sun is
     let n = normalize(frame.right.xyz * p.spot.x + frame.up.xyz * p.spot.y - normalize(p.place) * 0.9);
     let day = sun.sun_light.rgb / PI * (dot(n, sun.to_sun.xyz) * 0.35 + 0.5) + ambient_from(n);
-    return vec4f(add_fog(p.light * day, p.place), cover * 0.85);
+    return vec4f(in_haze(p.light * day, p.place), cover * 0.85);
   }
   // a hot middle and a soft hem
   let core = pow(1.0 - off, select(2.0, 1.4, p.look.x == 0.0));
-  return vec4f(p.light * core * p.look.y * free * (1.0 - fog_amount(p.place)), 0.0);
+  return vec4f(p.light * core * p.look.y * free * (1.0 - haze_at(p.place)), 0.0);
 }

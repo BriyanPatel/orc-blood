@@ -63,7 +63,10 @@ pub fn job<G: kit.Game + std.Storable>(h: u64, mut out: [u8]) -> u32 {
 pub fn run_job(job: [u8], mut out: [u8]) -> u32 { give(mut out, texture.run_job(job)) }
 pub fn job_done<G: kit.Game + std.Storable>(h: u64, result: [u8]) {
     let s = std.hot.box_take<Stage<G>>(h)
-    if !s.painter.picture(result) { s.painter.says("A picture inside one of the models can't be used. It has to be a PNG or a JPEG of at most 8192 by 8192.") }
+    if !s.painter.picture(result) {
+        let whose = if texture.read_head(result) is .Some(head) && head.ticket.to_u64() < s.painter.asked.len() { "the model assets/${s.files[s.painter.asked[head.ticket.to_u64()]]}" } else { "one of the models" }
+        s.painter.says("A picture inside $whose can't be used. It has to be a PNG or a JPEG of at most 8192 by 8192.")
+    }
     std.hot.box_put(h, move s)
 }
 priv fn Stage.file<G: kit.Game>(mut s: Stage<G>, i: u64, ok: bool, bytes: [u8]) {

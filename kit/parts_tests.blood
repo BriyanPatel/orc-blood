@@ -139,3 +139,14 @@ test "a free camera changes the picture and nothing else" {
     r.look_from(.None)
     assert r.picture(1.0).camera != there && r.numbers() == before
 }
+
+test "names of materials tell what they are" {
+    for (name, stuff) in [("Rusty_Iron", Stuff.Rust), ("Stone.Tile", Stuff.Tile), ("SandStone wall", Stuff.Stone), ("beach_sand", Stuff.Sand), ("Material.001", Stuff.Plain), ("", Stuff.Plain), ("STEEL", Stuff.Metal)] {
+        assert Stuff.from_name(name) == stuff
+    }
+    let p = Picture.new()
+    p.of(.Stone)
+    p.box(Vec3 {}, vec3(1.0, 1.0, 1.0), rgb(0x808080))
+    p.of(.Metal)
+    assert p.things.len() == 1 && p.things[0].stuff == .Metal && p.things[0].metal == 1.0
+}

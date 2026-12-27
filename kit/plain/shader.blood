@@ -1,6 +1,16 @@
 /// Made by make-shader.mjs from the .wgsl files. Change those, not this one.
 namespace plain
 
+pub const AIR_WGSL: str = r#"// The air between here and there, instead of the sun package's: squared, so that near things keep all their colour and only
+// the distance fades. Behind frame.wgsl and the sun's functions. After a change: node kit/plain/make-shader.mjs
+
+fn haze_at(place: vec3f) -> f32 {
+  let far = length(place) * frame.more.y;
+  return 1.0 - exp(-far * far);
+}
+fn in_haze(color: vec3f, place: vec3f) -> vec3f { return mix(color, haze_color(normalize(place)), haze_at(place)); }
+"#
+
 pub const AROUND_WGSL: str = r#"// What a mirror sees: the whole sky and the ground in one small square, its middle straight up, its corners straight down.
 // Behind frame.wgsl, the sun's functions and heavens.wgsl. After a change: node kit/plain/make-shader.mjs
 
@@ -19,9 +29,18 @@ struct Spot {
   var way = vec3f(p.x, 1.0 - abs(p.x) - abs(p.y), p.y);
   if (way.y < 0.0) { way = vec3f((1.0 - abs(p.y)) * select(-1.0, 1.0, p.x >= 0.0), way.y, (1.0 - abs(p.x)) * select(-1.0, 1.0, p.y >= 0.0)); }
   way = normalize(way);
-  var light = min(heavens(way, false), vec3f(24.0));
-  // on the ground there is ground below; among the stars there is sky all round
-  if (frame.more.x <= 0.0) { light = mix(light, sun.ambient_down.rgb, smoothstep(0.02, -0.12, way.y)); }
+  var light = min(heavens(way, false), vec3f(4.0));
+  // the sun as a soft window and not as a dot: this is what makes metal look like metal
+  let to_sun = dot(way, sun.to_sun.xyz);
+  light += sun.sun_light.rgb / PI * (3.5 * smoothstep(0.93, 0.975, to_sun) + 0.5 * smoothstep(0.55, 0.95, to_sun));
+  if (frame.more.x <= 0.0) {
+    // on the ground there is ground below, with an edge where it meets the sky
+    light = mix(light, sun.ambient_down.rgb * 0.8, smoothstep(0.015, -0.03, way.y));
+  } else {
+    // in space there would be nothing to mirror but black: a band of light as from a far sun's haze, and dark below it
+    let band = smoothstep(0.10, 0.16, way.y) * smoothstep(0.44, 0.34, way.y);
+    light = light * mix(0.35, 1.2, smoothstep(-0.1, 0.1, way.y)) + (sun.sun_light.rgb / PI * 0.28 + frame.nebula.rgb * 0.25) * band;
+  }
   return vec4f(light, 1.0);
 }
 "#
@@ -75,6 +94,9 @@ struct Spot {
   return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
 }
 
+// How many steps along an edge, each way. The low level puts another number here.
+const LOOKS = 12;
+
 fn bright(uv: vec2f) -> f32 { return textureSampleLevel(picture, smooth_, uv, 0.0).a; }
 
 @fragment fn fs(p: Spot) -> @location(0) vec4f {
@@ -107,7 +129,7 @@ fn bright(uv: vec2f) -> f32 { return textureSampleLevel(picture, smooth_, uv, 0.
     let go = along * select(1.0, -1.0, way == 0);
     var far = 0.0;
     var differs = 0.0;
-    for (var i = 0; i < 12; i++) {
+    for (var i = 0; i < LOOKS; i++) {
       far += select(select(4.0, 1.5, i < 8), 1.0, i < 4);
       differs = bright(line + go * far) - middle;
       if (abs(differs) >= enough) { break; }
@@ -158,7 +180,7 @@ fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4))
   var c = vec3f(0.0);
   for (var y = -1.0; y < 2.0; y += 2.0) {
     for (var x = -1.0; x < 2.0; x += 2.0) {
-      c += tone(max((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0)));
+      c += tone(clamp((textureSampleLevel(light, smooth_, p.uv + apart * vec2f(x, y), 0.0).rgb + around) * gain, vec3f(0.0), vec3f(60000.0)));
     }
   }
   let s = on_screen(clamp(c * 0.25, vec3f(0.0), vec3f(1.0)));
@@ -273,7 +295,9 @@ fn cloudy(p: vec3f) -> f32 {
   return sum;
 }
 // Big shapes with smaller ones on them, 0 to 1.
-fn billows(at: vec3f, layers: i32) -> f32 {
+fn billows(at: vec3f, wanted: i32) -> f32 {
+  // the finest layers are left out on the low level
+  let layers = select(wanted, max(wanted - 2, 2), frame.right.w < 0.5);
   var p = at;
   var sum = 0.0;
   var size = 0.5;
@@ -321,20 +345,40 @@ fn threads(at: vec3f, layers: i32) -> f32 {
 }
 
 fn with_nebula(sky: vec3f, way: vec3f, much: f32) -> vec3f {
+  // it lies in a part of the sky and leaves the rest dark, or nothing would stand out before it
+  let where_ = smoothstep(0.40, 0.68, billows(way * 1.15 + 50.0, 2));
   // bent only a little: more of it smears everything into streaks
-  let bend = vec3f(billows(way * 1.9 + 3.0, 3), billows(way * 1.9 + 11.0, 3), billows(way * 1.9 + 23.0, 3)) - 0.5;
-  let at = way * 2.1 + bend * 0.9;
+  let bend = vec3f(billows(way * 2.3 + 3.0, 3), billows(way * 2.3 + 11.0, 3), billows(way * 2.3 + 23.0, 3)) - 0.5;
+  let at = way * 3.0 + bend * 1.0;
   let gas = billows(at, 7);
-  let veil = billows(way * 3.1 - bend * 0.8 + 31.0, 6);
-  let cloud = pow(smoothstep(0.42, 0.80, gas), 1.5);
-  let thread = threads(at * 1.5 + 13.0, 6) * smoothstep(0.36, 0.66, gas);
+  let veil = billows(way * 5.2 - bend * 0.8 + 31.0, 6);
+  let cloud = pow(smoothstep(0.44, 0.84, gas), 1.7);
+  let thread = threads(at * 2.1 + 13.0, 6) * smoothstep(0.40, 0.66, gas);
   // a second colour next to the first, and dust before both
   let other = frame.nebula.bgr * vec3f(0.55, 0.8, 1.25);
-  let tint = mix(frame.nebula.rgb, other, smoothstep(0.38, 0.64, veil));
-  let dust = 1.0 - 0.85 * smoothstep(0.50, 0.68, veil);
-  let hot = mix(tint, vec3f(1.0, 0.9, 0.82), 0.55);
-  return sky * (1.0 - 0.4 * much * smoothstep(0.52, 0.7, veil))
-    + (tint * cloud * 1.15 + hot * thread * thread * 1.5 + hot * pow(cloud, 5.0) * 0.8) * dust * much;
+  let tint = mix(frame.nebula.rgb, other, smoothstep(0.40, 0.60, veil));
+  let dust = 1.0 - 0.92 * smoothstep(0.48, 0.62, veil);
+  let hot = mix(tint, vec3f(1.0, 0.86, 0.76), 0.22);
+  return sky * 0.6 + (tint * cloud * 0.75 + hot * thread * thread * 2.2 + hot * pow(cloud, 4.0) * 1.2) * dust * where_ * much;
+}
+
+// Stars, on the six sides of a cube so that none is cut off. `many`: rows of cells on one side; each layer is brighter and
+// rarer than the one before.
+fn stars_on(way: vec3f, many: f32, part: f32, bright: f32, which: i32) -> vec3f {
+  let a = abs(way);
+  var p = vec3f(way.xy / a.z, select(0.0, 1.0, way.z > 0.0));
+  if (a.x >= a.y && a.x >= a.z) { p = vec3f(way.yz / a.x, select(2.0, 3.0, way.x > 0.0)); } else if (a.y >= a.z) { p = vec3f(way.xz / a.y, select(4.0, 5.0, way.y > 0.0)); }
+  let grid = p.xy * many * 0.5;
+  let cell = vec3i(vec2i(floor(grid)), i32(p.z) + which * 8);
+  if (chance(cell, 0u) >= part) { return vec3f(0.0); }
+  let off = length(fract(grid) - 0.5 - (vec2f(chance(cell, 3u), chance(cell, 4u)) - 0.5) * 0.6);
+  // a little more than one pixel, however large the picture is: a star has no size
+  let pixel = length(frame.up.xyz) * 2.0 * frame.size.w * many * 0.5;
+  let warm = chance(cell, 6u);
+  let tint = mix(vec3f(0.65, 0.8, 1.35), vec3f(1.35, 0.95, 0.6), warm * warm * warm);
+  let shine = pow(chance(cell, 1u), 3.0);
+  let core = smoothstep(pixel * (1.0 + shine * 0.8), pixel * 0.25, off);
+  return tint * core * bright * (0.25 + shine);
 }
 
 // What one sees that way when nothing is before it. Stars are finer than a mirror shows.
@@ -342,17 +386,8 @@ fn heavens(way: vec3f, with_stars: bool) -> vec3f {
   var light = sky_light(way);
   if (frame.tone.w > 0.0) { light = with_nebula(light, way, frame.tone.w); }
   if (frame.more.x > 0.0 && with_stars) {
-    // two sizes: many small ones, and a few that shine
-    for (var k = 0; k < 2; k++) {
-      let grid = way * select(150.0, 62.0, k == 1);
-      let cell = vec3i(floor(grid)) + k * 1000;
-      if (chance(cell, 0u) < frame.more.x * select(0.045, 0.012, k == 1)) {
-        let off = length(fract(grid) - 0.5 - (vec3f(chance(cell, 3u), chance(cell, 4u), chance(cell, 5u)) - 0.5) * 0.5);
-        let warm = chance(cell, 6u);
-        let tint = mix(vec3f(0.75, 0.85, 1.3), vec3f(1.3, 1.0, 0.7), warm * warm);
-        light += tint * smoothstep(select(0.11, 0.065, k == 1), 0.0, off) * (0.5 + select(2.5, 22.0, k == 1) * pow(chance(cell, 1u), 4.0));
-      }
-    }
+    let part = frame.more.x;
+    light += stars_on(way, 420.0, part * 0.10, 0.35, 0) + stars_on(way, 170.0, part * 0.07, 1.3, 1) + stars_on(way, 48.0, part * 0.035, 7.0, 2);
   }
   if (frame.tone.z > 0.0) { light = with_clouds(light, way, frame.tone.z); }
   return light;
@@ -477,15 +512,180 @@ fn puffs(p: vec2f, which: u32) -> f32 {
     // a ball of air: lit from where the sun is
     let n = normalize(frame.right.xyz * p.spot.x + frame.up.xyz * p.spot.y - normalize(p.place) * 0.9);
     let day = sun.sun_light.rgb / PI * (dot(n, sun.to_sun.xyz) * 0.35 + 0.5) + ambient_from(n);
-    return vec4f(add_fog(p.light * day, p.place), cover * 0.85);
+    return vec4f(in_haze(p.light * day, p.place), cover * 0.85);
   }
   // a hot middle and a soft hem
   let core = pow(1.0 - off, select(2.0, 1.4, p.look.x == 0.0));
-  return vec4f(p.light * core * p.look.y * free * (1.0 - fog_amount(p.place)), 0.0);
+  return vec4f(p.light * core * p.look.y * free * (1.0 - haze_at(p.place)), 0.0);
 }
 "#
 
-pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl and the sun's functions (packages/sun). After a change: node kit/plain/make-shader.mjs
+pub const STUFF_WGSL: str = r#"// What things are made of, worked out from numbers: stone, brick, wood, worn metal. Nothing is stored and nothing repeats.
+// Places are metres from the thing's middle along its own sides, so a pattern moves with the thing. After a change:
+// node kit/plain/make-shader.mjs
+
+fn chance(cell: vec3i) -> f32 {
+  var h = u32(cell.x) * 0xa1c3f8e5u + u32(cell.y) * 0x9b52d74fu + u32(cell.z) * 0xe60d3b29u;
+  h = (h ^ (h >> 13u)) * 0xb3f6a94du;
+  h ^= h >> 16u;
+  return f32(h >> 8u) / 16777216.0;
+}
+// Soft chance between whole numbers, 0 to 1.
+fn cloudy(p: vec3f) -> f32 {
+  let c = vec3i(floor(p));
+  let f = fract(p);
+  let k = f * f * (3.0 - 2.0 * f);
+  var sum = 0.0;
+  for (var i = 0; i < 8; i++) {
+    let o = vec3i(i & 1, (i >> 1) & 1, i >> 2);
+    let w = mix(1.0 - k, k, vec3f(o));
+    sum += chance(c + o) * w.x * w.y * w.z;
+  }
+  return sum;
+}
+
+// Thin lines where the noise goes through its middle: cracks, veins, scratches. 1 on the line.
+fn line(n: f32, wide: f32) -> f32 { return 1.0 - smoothstep(0.0, wide, abs(n - 0.5)); }
+
+// The numbers are those of `kit.Stuff`.
+const STONE = 1u;
+const BRICK = 2u;
+const TILE = 3u;
+const WOOD = 4u;
+const METAL = 5u;
+const RUST = 6u;
+const SAND = 7u;
+const EARTH = 8u;
+const GRASS = 9u;
+const SNOW = 10u;
+const CLOTH = 11u;
+
+struct Made {
+  // times the thing's own colour, and a colour that covers so much of it (w)
+  tint: vec3f,
+  over: vec4f,
+  // added to the roughness; metal is multiplied
+  rough: f32,
+  metal: f32,
+  // metres that the surface stands out
+  high: f32,
+  // how closed in
+  open: f32,
+}
+
+// `side`: its own normal. `long`: which of its own axes the grain of wood runs along. `fine`: 1 near, 0 where a millimetre
+// is smaller than a pixel. `many`: 0 on the low level, which leaves out the finest layers.
+fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, near: f32, fine: f32, many: bool) -> Made {
+  var m = Made(vec3f(1.0), vec4f(0.0), 0.0, 1.0, 0.0, 1.0);
+  let big = cloudy(at * 1.7 + 19.0);
+  let middle = cloudy(at * 6.3 + 5.0);
+  var small = 0.5;
+  if (many && near > 0.0) { small = mix(0.5, cloudy(at * 31.0), near); }
+  let spots = big * 0.5 + middle * 0.35 + small * 0.15 - 0.5;
+  // the two axes that lie in this side
+  let a = abs(side);
+  let flat_ = select(select(at.xy, at.zy, a.x > a.z), at.xz, a.y > max(a.x, a.z));
+  switch kind {
+    case STONE: {
+      let vein = line(cloudy(at * 2.9 + big * 1.5 + 40.0), 0.045) * smoothstep(0.35, 0.65, middle);
+      m.tint = vec3f(1.0 + spots * 0.62) * mix(vec3f(1.0), vec3f(0.96, 0.98, 1.05), big);
+      m.tint *= 1.0 - 0.5 * vein;
+      m.rough = 0.12 + spots * 0.2;
+      m.high = spots * 0.016 + (small - 0.5) * 0.004 - vein * 0.007;
+      m.open = 1.0 - 0.45 * vein;
+    }
+    case BRICK, TILE: {
+      let size = select(vec2f(0.5, 0.5), vec2f(0.25, 0.08), kind == BRICK);
+      var p = flat_ / size;
+      if (kind == BRICK) { p.x += 0.5 * f32(i32(floor(p.y)) & 1); }
+      let cell = floor(p);
+      let from_edge = (0.5 - abs(fract(p) - 0.5)) * size + (middle - 0.5) * select(0.002, 0.006, kind == BRICK);
+      let gap = select(0.005, 0.007, kind == BRICK);
+      // the joint blurs as it gets thinner than a pixel
+      let solid = mix(0.86, smoothstep(gap * 0.6, gap * 1.6, min(from_edge.x, from_edge.y)), fine);
+      let one = chance(vec3i(vec2i(cell), i32(a.y > 0.7) * 7 + 3));
+      m.tint = vec3f((0.82 + 0.36 * one) * (1.0 + spots * 0.4)) * mix(vec3f(1.04, 0.98, 0.94), vec3f(0.96, 1.0, 1.05), chance(vec3i(vec2i(cell), 11)));
+      m.over = vec4f(vec3f(0.42, 0.39, 0.35) * (0.8 + 0.4 * middle), 1.0 - solid);
+      m.rough = select(-0.12, 0.2, kind == BRICK) * solid + 0.3 * (1.0 - solid) + spots * 0.15;
+      m.high = solid * 0.007 + (one - 0.5) * 0.002 * solid + spots * 0.004;
+      m.open = mix(0.55, 1.0, solid);
+    }
+    case WOOD: {
+      let along = dot(at, long);
+      let across = at - long * along;
+      // boards 14 cm wide, each from another tree
+      let board = floor(dot(across, vec3f(1.0, 0.62, 1.0)) / 0.14);
+      let from_edge = abs(fract(dot(across, vec3f(1.0, 0.62, 1.0)) / 0.14) - 0.5);
+      let shift = chance(vec3i(i32(board), 5, 9));
+      let grown = vec3f(across * 9.0 + shift * 40.0) + long * (along * 0.55 + shift * 9.0);
+      let wave = cloudy(grown * 0.6);
+      let rings = 0.5 + 0.5 * sin((wave * 5.0 + dot(across, vec3f(1.0)) * 11.0) * 6.28);
+      let fibre = mix(0.5, cloudy(across * 130.0 + long * along * 5.0), near);
+      let joint = smoothstep(0.5, 0.478, from_edge);
+      m.tint = mix(vec3f(0.62, 0.55, 0.5), vec3f(1.14, 1.08, 1.0), rings * 0.6 + fibre * 0.4) * (0.82 + 0.34 * shift) * mix(0.35, 1.0, joint);
+      m.rough = 0.05 + (0.5 - rings) * 0.12 + (1.0 - joint) * 0.2;
+      m.high = rings * 0.0016 + (fibre - 0.5) * 0.0018 + joint * 0.004;
+      m.open = mix(0.5, 1.0, joint);
+    }
+    case METAL, RUST: {
+      // rolled one way, dented a little, scratched
+      let brushed = mix(0.5, cloudy(vec3f(at.x * 4.0, at.y * 160.0, at.z * 4.0)), near);
+      let scratch = line(cloudy(vec3f(at.x * 7.0 + at.y * 3.0, at.y * 1.3 - at.x * 0.7, at.z * 7.0) + 60.0), 0.012) * step(0.52, middle) * fine;
+      m.tint = vec3f(1.0 + spots * 0.24 + scratch * 0.35);
+      m.rough = spots * 0.35 + (brushed - 0.5) * 0.12 + scratch * 0.15;
+      m.high = (big - 0.5) * 0.006 + (brushed - 0.5) * 0.0004 - scratch * 0.0012;
+      if (kind == RUST) {
+        let eaten = smoothstep(0.50, 0.62, big * 0.55 + middle * 0.35 + small * 0.10);
+        m.over = vec4f(mix(vec3f(0.13, 0.035, 0.012), vec3f(0.42, 0.14, 0.03), small * 0.6 + middle * 0.4), eaten);
+        m.metal = 1.0 - eaten;
+        m.rough += eaten * 0.55;
+        m.high += eaten * (small - 0.3) * 0.004;
+      }
+    }
+    case SAND, SNOW: {
+      let ripple = 0.5 + 0.5 * sin((at.x * 0.6 + at.z + cloudy(at * 1.1) * 1.6) * select(34.0, 9.0, kind == SNOW));
+      m.tint = vec3f(1.0 + spots * select(0.3, 0.1, kind == SNOW)) * mix(vec3f(1.0), select(vec3f(0.9, 0.86, 0.8), vec3f(0.9, 0.95, 1.05), kind == SNOW), 1.0 - ripple);
+      m.rough = select(0.25, 0.1, kind == SNOW) + spots * 0.1;
+      m.high = ripple * select(0.004, 0.012, kind == SNOW) * near + spots * 0.03 + (small - 0.5) * 0.002;
+    }
+    case EARTH, GRASS: {
+      let tuft = mix(0.5, cloudy(vec3f(at.x * 38.0, at.y * 8.0, at.z * 38.0)), near);
+      let dry = smoothstep(0.45, 0.75, big * 0.6 + middle * 0.4);
+      m.tint = vec3f(1.0 + spots * 0.7 + (tuft - 0.5) * 0.5);
+      if (kind == GRASS) { m.tint *= mix(vec3f(0.85, 1.0, 0.8), vec3f(1.35, 1.1, 0.75), dry); }
+      m.rough = 0.3;
+      m.high = tuft * 0.012 + spots * 0.04;
+      m.open = 0.72 + 0.28 * tuft;
+    }
+    case CLOTH: {
+      let thread = flat_ * 420.0;
+      let weave = mix(0.5, 0.5 + 0.25 * (sin(thread.x) + sin(thread.y)), fine);
+      m.tint = vec3f(0.9 + weave * 0.2 + spots * 0.25);
+      m.rough = 0.3;
+      m.high = weave * 0.0006 + (big - 0.5) * 0.02;
+    }
+    default: {
+      // no paint is quite even
+      m.tint = vec3f(1.0 + spots * 0.17);
+      m.rough = spots * 0.2;
+      m.high = (small - 0.5) * 0.0022 + (middle - 0.5) * 0.002;
+    }
+  }
+  return m;
+}
+
+// The normal of a surface that stands out by `high` metres. Only from how it changes from pixel to pixel: one look instead
+// of four (after Mikkelsen, Bump Mapping Unparametrized Surfaces on the GPU, 2010).
+fn bumped(n: vec3f, across: vec3f, down: vec3f, by_x: f32, by_y: f32) -> vec3f {
+  let r1 = cross(down, n);
+  let r2 = cross(n, across);
+  let area = dot(across, r1);
+  let slope = (r1 * by_x + r2 * by_y) * sign(area);
+  return normalize(abs(area) * n - slope);
+}
+"#
+
+pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl, the sun's functions (packages/sun) and stuff.wgsl. After a change: node kit/plain/make-shader.mjs
 
 @group(2) @binding(0) var color_picture: texture_2d<f32>;
 @group(2) @binding(1) var normal_picture: texture_2d<f32>;
@@ -515,7 +715,7 @@ struct Point {
   @location(4) uv: vec2f,
   // how rough, how much metal
   @location(5) surface: vec2f,
-  // metres from its middle, along its own sides; half its size, and which kind it is
+  // metres from its middle, along its own sides; half its size; which kind it is, and what it is made of
   @location(6) within: vec3f,
   @location(7) @interpolate(flat) half_size: vec3f,
   @location(8) @interpolate(flat) kind: vec2u,
@@ -551,7 +751,8 @@ struct Point {
   out.surface = select(vec2f(paint.a, shine.a), surface.xy, plain);
   out.within = corner * long;
   out.half_size = long * 0.5;
-  out.kind = vec2u(u32(surface.z), u32(plain));
+  // a corner without pictures may say what it is made of where its place in them would stand
+  out.kind = vec2u(u32(surface.z), max(u32(surface.w), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)));
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -579,41 +780,27 @@ fn worn(p: Point, n: vec3f) -> vec3f {
   return normalize(mix(n, turned / size, clamp(1.6 - length(p.place) * 0.02, 0.0, 1.0)));
 }
 
-fn chance(cell: vec3i) -> f32 {
-  var h = u32(cell.x) * 0xa1c3f8e5u + u32(cell.y) * 0x9b52d74fu + u32(cell.z) * 0xe60d3b29u;
-  h = (h ^ (h >> 13u)) * 0xb3f6a94du;
-  h ^= h >> 16u;
-  return f32(h >> 8u) / 16777216.0;
-}
-// Soft chance between whole numbers, 0 to 1.
-fn cloudy(p: vec3f) -> f32 {
-  let c = vec3i(floor(p));
-  let f = fract(p);
-  let k = f * f * (3.0 - 2.0 * f);
-  var sum = 0.0;
-  for (var i = 0; i < 8; i++) {
-    let o = vec3i(i & 1, (i >> 1) & 1, i >> 2);
-    let w = mix(1.0 - k, k, vec3f(o));
-    sum += chance(c + o) * w.x * w.y * w.z;
-  }
-  return sum;
-}
-
-// Package sun mirrors only the plain sky. This is what is there besides: nebula, clouds, the sun's glow.
-fn mirrored(s: Surface, view: vec3f) -> vec3f {
+// Light from everywhere. Package sun gives it for the plain sky; here it takes the sky's own colour more, so that shade is
+// cool beside warm sunlight, and what is smooth mirrors all that is really there (around.wgsl).
+fn from_everywhere(s: Surface, view: vec3f) -> vec3f {
+  let bright = dot(frame.sky.rgb, vec3f(0.3, 0.5, 0.2));
+  let cool = mix(vec3f(1.0), frame.sky.rgb / max(bright, 0.004), 0.32);
   let r = reflect(-view, s.normal);
   var q = r.xz / (abs(r.x) + abs(r.y) + abs(r.z));
   if (r.y < 0.0) { q = (1.0 - abs(q.yx)) * select(vec2f(-1.0), vec2f(1.0), q >= vec2f(0.0)); }
-  let there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * 4.5).rgb;
+  let there = textureSampleLevel(around, soft_, q * 0.5 + 0.5, s.roughness * (f32(textureNumLevels(around)) - 1.5)).rgb;
   let known = select(sun.ambient_down.rgb, sky_color(r), r.y > 0.0);
   let f0 = mix(vec3f(0.04), s.albedo, s.metallic);
   let f = f0 + (max(vec3f(1.0 - s.roughness), f0) - f0) * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
-  return (there - known) * f * (1.0 - s.roughness) * (1.0 - 0.5 * s.roughness) * s.occlusion;
+  // the package mixes its mirror with the light around by the roughness; ours stays sharper for longer
+  let rough = s.roughness;
+  let better = there * (1.0 - rough * rough) - known * (1.0 - rough) + ambient_from(s.normal) * (rough * rough - rough);
+  return max(ambient_light(s, view) * cool + better * f * s.occlusion * (1.0 - 0.5 * rough), vec3f(0.0));
 }
 
 // Everything that throws light on it: the sun, the sky and what is in it, the lamps.
 fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
-  var c = max(direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + ambient_light(s, view) + mirrored(s, view), vec3f(0.0));
+  var lamps = vec3f(0.0);
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];
     let way = lamp.xyz - place;
@@ -622,16 +809,17 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
     let left = clamp(1.0 - pow(far / lamp.w, 4.0), 0.0, 1.0);
     let light = frame.lamps[i * 2u + 1u];
     // a big one is never nearer than its own size
-    if (left > 0.0) { c += direct_light(s, view, way / max(far, 0.001), light.rgb * left * left / (far * far + light.w * light.w + 0.15)); }
+    if (left > 0.0) { lamps += direct_light(s, view, way / max(far, 0.001), light.rgb * left * left / (far * far + light.w * light.w + 0.15)); }
   }
-  return c;
+  // close to a lamp an eye gets used to it: a surface keeps its form and its colour, however near the lamp comes
+  lamps /= 1.0 + max(lamps.r, max(lamps.g, lamps.b)) / 1.1;
+  return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view) + lamps;
 }
 
 @fragment fn fs(p: Point) -> @location(0) vec4f {
   let across = dpdx(p.place); let down = dpdy(p.place);
   // what is finer than a pixel would only flicker
   let size_of_pixel = fwidth(p.within);
-  let fine = 1.0 - clamp(length(size_of_pixel) * 14.0, 0.0, 1.0);
   let uv_across = dpdx(p.uv); let uv_down = dpdy(p.uv);
   let paint = textureSample(color_picture, pictures, p.uv);
   let bump = textureSample(normal_picture, pictures, p.uv).xyz * 2.0 - 1.0;
@@ -650,20 +838,24 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
     n = normalize(t * bump.x + b * select(-1.0, 1.0, dot(b, top) > 0.0) * bump.y + n * max(bump.z, 0.05));
   }
   if (p.kind.x != 0u) { n = worn(p, n); }
-  // no real surface is as even as a triangle. What brings no normals of its own gets a fine grain, the rougher the more
-  let own_grain = textureDimensions(normal_picture).x > 1u;
-  let rough = p.surface.x * more.g;
-  let near = 1.0 - clamp(length(size_of_pixel) * 30.0, 0.0, 1.0);
-  if (!own_grain && frame.right.w > 0.0 && near > 0.0 && rough > 0.15) {
-    let q = p.within * 21.0;
-    let here = cloudy(q) + 0.5 * cloudy(q * 2.7 + 9.0);
-    let slope = vec3f(
-      cloudy(q + vec3f(0.3, 0.0, 0.0)) + 0.5 * cloudy((q + vec3f(0.3, 0.0, 0.0)) * 2.7 + 9.0),
-      cloudy(q + vec3f(0.0, 0.3, 0.0)) + 0.5 * cloudy((q + vec3f(0.0, 0.3, 0.0)) * 2.7 + 9.0),
-      cloudy(q + vec3f(0.0, 0.0, 0.3)) + 0.5 * cloudy((q + vec3f(0.0, 0.0, 0.3)) * 2.7 + 9.0)) - here;
-    let way = p.side_x * slope.x + p.side_y * slope.y + p.side_z * slope.z;
-    n = normalize(n - (way - n * dot(way, n)) * (0.5 * rough * near));
-  }
+  // what it is made of. Whatever brings normals of its own has said that already
+  let painted_on = textureDimensions(normal_picture).x > 1u;
+  let side = vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z));
+  let h = p.half_size;
+  // wood grows along the longest side
+  let long = select(select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), h.x > h.z), vec3f(0.0, 1.0, 0.0), h.y >= max(h.x, h.z));
+  let pixel = length(size_of_pixel);
+  let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
+  let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
+  var made = Made(vec3f(1.0), vec4f(0.0), 0.0, 1.0, 0.0, 1.0);
+  if (!painted_on) { made = made_of(p.kind.y, p.within, side, long, near, fine, frame.right.w > 0.0); }
+  // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
+  let most = pixel * 0.7;
+  // smooth paint and glass have no grain to see
+  let much = select(1.0, smoothstep(0.1, 0.5, p.surface.x * more.g), p.kind.y == 0u);
+  let by_x = clamp(dpdx(made.high), -most, most) * much;
+  let by_y = clamp(dpdy(made.high), -most, most) * much;
+  if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }
 
   var s: Surface;
   s.albedo = p.color * paint.rgb;
@@ -672,18 +864,17 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
   s.normal = n;
   let seen = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
   s.occlusion = more.r * seen;
-  if (!own_grain) {
-    // and no paint is quite even
-    let spots = cloudy(p.within * 2.3 + 19.0) * 0.6 + cloudy(p.within * 9.0) * 0.4 * fine + 0.2 * (1.0 - fine) - 0.5;
-    s.albedo *= 1.0 + spots * 0.16 * smoothstep(0.1, 0.5, rough);
-    s.roughness = clamp(s.roughness + spots * 0.3 * rough, 0.045, 1.0);
-  }
+  s.albedo = mix(s.albedo * made.tint, made.over.rgb, made.over.a);
+  s.roughness = clamp(s.roughness + made.rough * smoothstep(0.0, 0.3, s.roughness), 0.045, 1.0);
+  s.metallic = select(s.metallic * made.metal, s.metallic, s.metallic < 0.0);
+  s.occlusion *= made.open;
 
   let view = normalize(-p.place);
   let shine_of_its_own = p.glow * shine.rgb;
   // the way out of the triangle itself, or the bent edges would shade themselves
   let shade = sun_shadow(p.place, normalize(p.normal), p.at.xy);
   if (p.surface.y < 0.0) {
+    // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
     let tint = clamp(-p.surface.y * paint.a, 0.0, 1.0);
     s.metallic = 0.0;
@@ -693,11 +884,12 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
     let bare = lit(s, view, p.place, shade);
     let flat_on = 0.04 + 0.96 * pow(1.0 - saturate(dot(s.normal, view)), 5.0);
     let cover = tint + (1.0 - tint) * flat_on;
-    return vec4f(add_fog((painted * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), cover);
+    return vec4f(min(in_haze((mix(bare, painted, 0.35) * tint + bare * (1.0 - tint)) / cover + shine_of_its_own, p.place), vec3f(20000.0)), cover);
   }
   // in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
   let c = lit(s, view, p.place, shade * mix(1.0, s.occlusion, 0.35));
-  return vec4f(add_fog(c + shine_of_its_own, p.place), 1.0);
+  // brighter than this the card has no number for
+  return vec4f(min(in_haze(c + shine_of_its_own, p.place), vec3f(20000.0)), 1.0);
 }
 "#
 

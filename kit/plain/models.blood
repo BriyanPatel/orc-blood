@@ -23,7 +23,7 @@ fn pieces(m: model.Model) -> Vec<Piece> {
             let k = out.view_of().find_index { p => p.material == shows && p.glass == glass } ?? out.len()
             if k == out.len() { out.push(Piece { material: shows, glass, corners: std.bytes.Bytes.new(), indices: [], count: 0 }) }
             let s = surface(m, part.material)
-            for v in part.first_vertex..part.first_vertex + part.vertex_count { corner(mut out[k].corners, mesh, v, place, s) }
+            for v in part.first_vertex..part.first_vertex + part.vertex_count { corner(mut out[k].corners, mesh, v, place, s, shows.is_some()) }
             for t in 0..part.index_count / 3 {
                 for e in 0..3u64 {
                     // a mirrored part has its triangles the wrong way round
@@ -48,21 +48,23 @@ priv fn is_mirrored(p: model.Affine) -> bool {
 }
 
 @derive(Copy)
-priv struct Surface { color: [f32; 3], rough: f32, shine: [f32; 3], metal: f32 }
+priv struct Surface { stuff: kit.Stuff, color: [f32; 3], rough: f32, shine: [f32; 3], metal: f32 }
 priv fn surface(m: model.Model, material: Option<u64>) -> Surface {
-    let .Some(i) = material else { return Surface { color: [1.0, 1.0, 1.0], rough: 0.6, shine: [0.0, 0.0, 0.0], metal: 0.0 } }
+    let .Some(i) = material else { return Surface { stuff: .Plain, color: [1.0, 1.0, 1.0], rough: 0.6, shine: [0.0, 0.0, 0.0], metal: 0.0 } }
     let s = m.materials[i]
-    Surface { color: [s.base_color[0], s.base_color[1], s.base_color[2]], rough: s.roughness.clamp(0.0, 1.0), shine: s.emissive,
+    Surface { stuff: kit.Stuff.from_name(s.name), color: [s.base_color[0], s.base_color[1], s.base_color[2]], rough: s.roughness.clamp(0.0, 1.0), shine: s.emissive,
         // below 0 it is glass, and this is how much of what is behind it is covered
         metal: if s.alpha == .Blend { -s.base_color[3].clamp(0.02, 1.0) } else { s.metallic.clamp(0.0, 1.0) } }
 }
-priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Affine, s: Surface) {
+priv fn corner(mut b: std.bytes.Bytes, mesh: model.Mesh, k: u64, place: model.Affine, s: Surface, shows: bool) {
     let v = k * model.VERT_FLOATS
     let at = place.point(model.Vec3 { x: mesh.verts[v], y: mesh.verts[v + 1], z: mesh.verts[v + 2] })
     let n = normal(place, [mesh.verts[v + 3], mesh.verts[v + 4], mesh.verts[v + 5]])
     let paint: [f32; 3] = if mesh.colors.is_empty() { [1.0, 1.0, 1.0] } else { [mesh.colors[k * 4], mesh.colors[k * 4 + 1], mesh.colors[k * 4 + 2]] }
+    // without pictures there is room to say what it is made of, both below 0: thing.wgsl reads it
+    let (across, down) = if shows { (mesh.verts[v + 6], mesh.verts[v + 7]) } else { (-1.0 - s.stuff.code().to_f32(), -1.0f32) }
     for x in [
-        at.x, at.y, at.z, n.x, n.y, n.z, mesh.verts[v + 6], mesh.verts[v + 7],
+        at.x, at.y, at.z, n.x, n.y, n.z, across, down,
         s.color[0] * paint[0], s.color[1] * paint[1], s.color[2] * paint[2], s.rough, s.shine[0], s.shine[1], s.shine[2], s.metal,
     ] { b.push_u32_le(x.to_bits()) }
 }
@@ -91,6 +93,8 @@ fn shines_of(m: model.Model) -> Vec<Shine> {
     let all = sparks_of(m)
     if all.is_empty() { return [] }
     let whole = together(all)
+    // a model as large as a world: its light can't be worked out, and it still glows itself
+    if !(whole.at.is_finite() && whole.light.is_finite() && whole.size.is_finite()) { return [] }
     if whole.size < 0.5 { return [whole] }
     // how far it goes along each axis
     let along = kit.Vec3 {}
@@ -135,7 +139,7 @@ priv fn sparks_of(m: model.Model) -> Vec<Spark> {
                 let (a, b, c) = (spot(mesh, place, part.first_index + t * 3), spot(mesh, place, part.first_index + t * 3 + 1), spot(mesh, place, part.first_index + t * 3 + 2))
                 // seen from any side it is about a quarter of its surface
                 let area = b.minus(a).cross(c.minus(a)).length() * 0.5 * 0.25 * share
-                if !(area > 0.0) { continue }
+                if !(area > 0.0 && area < 1.0e12) { continue }
                 out.push(Spark { at: a.plus(b).plus(c).times(1.0 / 3.0), light: kit.vec3(s.shine[0], s.shine[1], s.shine[2]).times(area * MADE_TO_SHINE), weight: area * strong })
             }
         }

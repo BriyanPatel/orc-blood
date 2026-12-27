@@ -22,7 +22,9 @@ fn cloudy(p: vec3f) -> f32 {
   return sum;
 }
 // Big shapes with smaller ones on them, 0 to 1.
-fn billows(at: vec3f, layers: i32) -> f32 {
+fn billows(at: vec3f, wanted: i32) -> f32 {
+  // the finest layers are left out on the low level
+  let layers = select(wanted, max(wanted - 2, 2), frame.right.w < 0.5);
   var p = at;
   var sum = 0.0;
   var size = 0.5;
@@ -70,20 +72,40 @@ fn threads(at: vec3f, layers: i32) -> f32 {
 }
 
 fn with_nebula(sky: vec3f, way: vec3f, much: f32) -> vec3f {
+  // it lies in a part of the sky and leaves the rest dark, or nothing would stand out before it
+  let where_ = smoothstep(0.40, 0.68, billows(way * 1.15 + 50.0, 2));
   // bent only a little: more of it smears everything into streaks
-  let bend = vec3f(billows(way * 1.9 + 3.0, 3), billows(way * 1.9 + 11.0, 3), billows(way * 1.9 + 23.0, 3)) - 0.5;
-  let at = way * 2.1 + bend * 0.9;
+  let bend = vec3f(billows(way * 2.3 + 3.0, 3), billows(way * 2.3 + 11.0, 3), billows(way * 2.3 + 23.0, 3)) - 0.5;
+  let at = way * 3.0 + bend * 1.0;
   let gas = billows(at, 7);
-  let veil = billows(way * 3.1 - bend * 0.8 + 31.0, 6);
-  let cloud = pow(smoothstep(0.42, 0.80, gas), 1.5);
-  let thread = threads(at * 1.5 + 13.0, 6) * smoothstep(0.36, 0.66, gas);
+  let veil = billows(way * 5.2 - bend * 0.8 + 31.0, 6);
+  let cloud = pow(smoothstep(0.44, 0.84, gas), 1.7);
+  let thread = threads(at * 2.1 + 13.0, 6) * smoothstep(0.40, 0.66, gas);
   // a second colour next to the first, and dust before both
   let other = frame.nebula.bgr * vec3f(0.55, 0.8, 1.25);
-  let tint = mix(frame.nebula.rgb, other, smoothstep(0.38, 0.64, veil));
-  let dust = 1.0 - 0.85 * smoothstep(0.50, 0.68, veil);
-  let hot = mix(tint, vec3f(1.0, 0.9, 0.82), 0.55);
-  return sky * (1.0 - 0.4 * much * smoothstep(0.52, 0.7, veil))
-    + (tint * cloud * 1.15 + hot * thread * thread * 1.5 + hot * pow(cloud, 5.0) * 0.8) * dust * much;
+  let tint = mix(frame.nebula.rgb, other, smoothstep(0.40, 0.60, veil));
+  let dust = 1.0 - 0.92 * smoothstep(0.48, 0.62, veil);
+  let hot = mix(tint, vec3f(1.0, 0.86, 0.76), 0.22);
+  return sky * 0.6 + (tint * cloud * 0.75 + hot * thread * thread * 2.2 + hot * pow(cloud, 4.0) * 1.2) * dust * where_ * much;
+}
+
+// Stars, on the six sides of a cube so that none is cut off. `many`: rows of cells on one side; each layer is brighter and
+// rarer than the one before.
+fn stars_on(way: vec3f, many: f32, part: f32, bright: f32, which: i32) -> vec3f {
+  let a = abs(way);
+  var p = vec3f(way.xy / a.z, select(0.0, 1.0, way.z > 0.0));
+  if (a.x >= a.y && a.x >= a.z) { p = vec3f(way.yz / a.x, select(2.0, 3.0, way.x > 0.0)); } else if (a.y >= a.z) { p = vec3f(way.xz / a.y, select(4.0, 5.0, way.y > 0.0)); }
+  let grid = p.xy * many * 0.5;
+  let cell = vec3i(vec2i(floor(grid)), i32(p.z) + which * 8);
+  if (chance(cell, 0u) >= part) { return vec3f(0.0); }
+  let off = length(fract(grid) - 0.5 - (vec2f(chance(cell, 3u), chance(cell, 4u)) - 0.5) * 0.6);
+  // a little more than one pixel, however large the picture is: a star has no size
+  let pixel = length(frame.up.xyz) * 2.0 * frame.size.w * many * 0.5;
+  let warm = chance(cell, 6u);
+  let tint = mix(vec3f(0.65, 0.8, 1.35), vec3f(1.35, 0.95, 0.6), warm * warm * warm);
+  let shine = pow(chance(cell, 1u), 3.0);
+  let core = smoothstep(pixel * (1.0 + shine * 0.8), pixel * 0.25, off);
+  return tint * core * bright * (0.25 + shine);
 }
 
 // What one sees that way when nothing is before it. Stars are finer than a mirror shows.
@@ -91,17 +113,8 @@ fn heavens(way: vec3f, with_stars: bool) -> vec3f {
   var light = sky_light(way);
   if (frame.tone.w > 0.0) { light = with_nebula(light, way, frame.tone.w); }
   if (frame.more.x > 0.0 && with_stars) {
-    // two sizes: many small ones, and a few that shine
-    for (var k = 0; k < 2; k++) {
-      let grid = way * select(150.0, 62.0, k == 1);
-      let cell = vec3i(floor(grid)) + k * 1000;
-      if (chance(cell, 0u) < frame.more.x * select(0.045, 0.012, k == 1)) {
-        let off = length(fract(grid) - 0.5 - (vec3f(chance(cell, 3u), chance(cell, 4u), chance(cell, 5u)) - 0.5) * 0.5);
-        let warm = chance(cell, 6u);
-        let tint = mix(vec3f(0.75, 0.85, 1.3), vec3f(1.3, 1.0, 0.7), warm * warm);
-        light += tint * smoothstep(select(0.11, 0.065, k == 1), 0.0, off) * (0.5 + select(2.5, 22.0, k == 1) * pow(chance(cell, 1u), 4.0));
-      }
-    }
+    let part = frame.more.x;
+    light += stars_on(way, 420.0, part * 0.10, 0.35, 0) + stars_on(way, 170.0, part * 0.07, 1.3, 1) + stars_on(way, 48.0, part * 0.035, 7.0, 2);
   }
   if (frame.tone.z > 0.0) { light = with_clouds(light, way, frame.tone.z); }
   return light;

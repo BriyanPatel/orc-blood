@@ -51,8 +51,9 @@ priv const AROUND: u32 = 96
 /// One for each size of it.
 priv const AROUND_VIEWS: u32 = 100
 priv const AROUND_GROUPS: u32 = 110
-priv const AROUND_SIZE: u32 = 128
-priv const AROUND_SIZES: u32 = 6
+/// How large it is on each level, and how many sizes of it there are: 32 with 4, 64 with 5, 128 with 6.
+priv fn around_size(level: u32) -> u32 { 32 << level }
+priv fn around_sizes(level: u32) -> u32 { 4 + level }
 /// Pictures of models and their groups, one after the other.
 priv const PICTURES: u32 = 100000
 
@@ -103,6 +104,8 @@ struct Painter {
     /// Pictures that somebody still has to decode, and which place in a set each ticket is for.
     jobs: Vec<Vec<u8>>
     tickets: Vec<Vec<(u64, u64)>>
+    /// Which model each ticket is for.
+    asked: Vec<u64>
     wide: u32 = 0
     high: u32 = 0
     /// Sizes of the glow.
@@ -114,15 +117,15 @@ struct Painter {
     /// What the corners and folds see of the sky. Not on the low level.
     seen: Option<lens.Occlusion> = .None
     /// How far its first shadow map reaches, metres. 0: as it was made.
-    near: f32 = 0.0
+    near: f32 = 16.0
     /// Why the picture can't be painted. Empty while it can.
     wrong: str = ""
 }
 fn Painter.new(level: u32) -> Painter {
     let out = render.Commands.new()
-    let light = sun_of(level, 0.0, mut out)
+    let light = sun_of(level, 16.0, mut out)
     let seen: Option<lens.Occlusion> = if level > 0 { .Some(lens.Occlusion.new(LENS, mut out)) } else { .None }
-    Painter { out, level, light, seen, counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [] }
+    Painter { out, level, light, seen, counts: [], models: [], shines: [], sets_of: [], glassy: [], sets: [], jobs: [], tickets: [], asked: [] }
 }
 
 /// The pictures of one material by their numbers, and the group that shows them.
@@ -144,13 +147,13 @@ fn Painter.prepare(mut p: Painter, own: [kit.Mesh]) {
         p.out.write_texture(id, 0, 0, 1, 1, 4, color)
     }
     p.out.layout(SEEN_LAYOUT, [.Texture, .Sampler, .Texture])
-    p.out.texture(AROUND, AROUND_SIZE, AROUND_SIZE, 1, AROUND_SIZES, .Rgba16Float, render.SAMPLED | render.TARGET)
-    for n in 0..AROUND_SIZES {
+    p.out.texture(AROUND, around_size(level), around_size(level), 1, around_sizes(level), .Rgba16Float, render.SAMPLED | render.TARGET)
+    for n in 0..around_sizes(level) {
         p.out.view(AROUND_VIEWS + n, AROUND, n, 0)
         p.out.group(AROUND_GROUPS + n, ONE_LAYOUT, [(.Texture, AROUND_VIEWS + n), (.Sampler, SMOOTH)])
     }
     p.surface_group(NO_PICTURES, [WHITE, STRAIGHT, WHITE, WHITE])
-    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL$FINISH_WGSL"), (EDGES, EDGES_WGSL)] {
+    for (n, wgsl) in [(THING, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$STUFF_WGSL$THING_WGSL"), (SKY, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$SKY_WGSL"), (MIRROR, "$FRAME_WGSL${sun.WGSL}$HEAVENS_WGSL$AROUND_WGSL"), (FORM, "$FRAME_WGSL${lens.NORMAL_WGSL}$FORM_WGSL"), (SHADE, "${sun.CAST_WGSL}$SHADE_WGSL"), (SPARK, "$FRAME_WGSL${sun.WGSL}$AIR_WGSL$SPRITE_WGSL"), (BRIGHT, BRIGHT_WGSL), (SHRINK, SHRINK_WGSL), (GROW, GROW_WGSL), (FINISH, "$FRAME_WGSL$TONE_WGSL$FINISH_WGSL"), (EDGES, EDGES_WGSL.replace("const LOOKS = 12;", if level == 0 { "const LOOKS = 5;" } else { "const LOOKS = 12;" }))] {
         p.out.shader(SHADERS + n, wgsl)
     }
     let corner = render.VertexSlot { stride: CORNER_BYTES, per_instance: false, attrs: [(0, 0, .F32x3), (1, 12, .F32x3), (2, 24, .F32x2), (3, 32, .F32x4), (4, 48, .F32x4)] }
@@ -208,24 +211,32 @@ priv fn Painter.mesh(mut p: Painter, corners: [u8], indices: [u32]) -> u32 {
     n
 }
 
-/// The light is worked out this large for a screen of `n`: on the high level half as large again, for calmer edges.
-fn larger(level: u32, n: u32) -> u32 { if level > 1 { std.num.min(n + n / 2, 8192) } else { n } }
+/// The light is worked out larger than the screen, for calmer edges and thin lines that don't break: half as large again on
+/// the high level. On the medium one too, but only as far as a picture 1080 high, so that a large screen costs no more; on
+/// the low level never.
+fn larger(level: u32, n: u32, high: u32) -> u32 {
+    if level == 0 { return n }
+    let part = if level > 1 { 1.5f32 } else { (1080.0 / high.to_f32()).clamp(1.0, 1.5) }
+    std.num.min((n.to_f32() * part).to_u32(), 8192)
+}
 
 /// What depends on the size of the picture.
 priv fn Painter.resize(mut p: Painter, wide: u32, high: u32) {
     let level = p.level
     if p.wide > 0 {
-        for n in 0..p.glows { p.out.free(GLOW_GROUPS + n) ; p.out.free(GLOW_VIEWS + n) }
+        // groups before what is in them, views before their textures
+        for id in [SEEN_GROUP, DEPTH_GROUP, FINISH_GROUP, COLORS_GROUP, LIGHT_GROUP] { p.out.free(id) }
+        for n in 0..p.glows { p.out.free(GLOW_GROUPS + n) }
+        for n in 0..p.glows { p.out.free(GLOW_VIEWS + n) }
         if p.seen is .Some(o) { let gone = o ; gone.let_go(mut p.out) ; p.seen = .Some(gone) ; p.out.free(NORMALS) }
-        p.out.free(SEEN_GROUP)
-        for id in [DEPTH_GROUP, FINISH_GROUP, COLORS_GROUP, LIGHT_GROUP, GLOW, COLORS, LIGHT, DEPTH] { p.out.free(id) }
+        for id in [GLOW, COLORS, LIGHT, DEPTH] { p.out.free(id) }
     }
     p.wide = wide
     p.high = high
     let use = render.SAMPLED | render.TARGET
     p.out.texture(COLORS, wide, high, 1, 1, .Rgba8, use)
     // from here on the size of the light
-    let (wide, high) = (larger(level, wide), larger(level, high))
+    let (wide, high) = (larger(level, wide, high), larger(level, high, high))
     p.out.texture(DEPTH, wide, high, 1, 1, .Depth32, use)
     p.out.texture(LIGHT, wide, high, 1, 1, .Rgba16Float, use)
     let (w, h) = (std.num.max(wide / 2, 1), std.num.max(high / 2, 1))
@@ -267,8 +278,8 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
     let level = p.level
     while p.models.len() <= n { p.models.push([]) ; p.shines.push([]) }
     p.shines[n] = shines_of(m)
-    // a picture that several materials show is decoded once
-    let tickets: Vec<Option<u64>> = [Option<u64>.None for _ in m.images]
+    // a picture that several materials show in the same way is decoded once: colours, normals, and all the others
+    let tickets: Vec<Option<u64>> = Vec.filled(m.images.len() * 3, Option<u64>.None)
     for piece in pieces(m) {
         let mesh = p.mesh(piece.corners.view_of(), piece.indices)
         p.models[n].push(mesh)
@@ -283,21 +294,36 @@ fn Painter.model(mut p: Painter, n: u64, m: model.Model) {
         let wanted = pictures_of(m, material)
         for place in 0..4u64 {
             let .Some(i) = wanted[place] else { continue }
-            if tickets[i] is .None {
+            let way = if place == 1 { 1u64 } else if place == 2 { 2 } else { 0 }
+            if tickets[i * 3 + way] is .None {
                 let ticket = p.tickets.len()
                 p.tickets.push([])
-                tickets[i] = .Some(ticket)
+                p.asked.push(n)
+                tickets[i * 3 + way] = .Some(ticket)
                 let use_as: texture.Use = if place == 1 { .Normal } else if place == 2 { .Data } else { .Color }
                 p.jobs.push(texture.job(ticket.to_u32(), m.images[i].bytes, use_as, if level == 0 { 512 } else if level == 1 { 1024 } else { 2048 }))
             }
-            if tickets[i] is .Some(t) { p.tickets[t].push((set, place)) }
+            if tickets[i * 3 + way] is .Some(t) { p.tickets[t].push((set, place)) }
         }
     }
 }
-/// A picture is decoded. False: it can't be used.
+/// Whether a result is what it says: every size of the picture is there, and none is empty.
+priv fn is_whole(head: texture.Info, result: [u8]) -> bool {
+    if head.error != texture.FINE || head.levels.is_empty() || head.width == 0 || head.height == 0 || head.width > texture.MAX_SIDE || head.height > texture.MAX_SIDE { return false }
+    if head.levels[0].width != head.width || head.levels[0].height != head.height { return false }
+    for l in head.levels {
+        if l.width == 0 || l.height == 0 || l.width > head.width || l.height > head.height { return false }
+        let bytes = l.width.to_u64() * l.height.to_u64() * 4
+        if l.offset > result.len() || bytes > result.len() - l.offset { return false }
+    }
+    true
+}
+/// A picture is decoded. False: it can't be used. One that nobody waits for any more is passed over.
 fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
     let .Some(head) = texture.read_head(result) else { return false }
-    if head.error != texture.FINE || head.ticket.to_u64() >= p.tickets.len() { return false }
+    if head.ticket.to_u64() >= p.tickets.len() || !is_whole(head, result) { return false }
+    let waiting = std.mem.replace(mut p.tickets[head.ticket.to_u64()], [])
+    if waiting.is_empty() { return true }
     let id = p.next
     p.next += 1
     p.out.texture(id, head.width, head.height, 1, head.levels.len().to_u32(), if head.format == texture.RGBA8_SRGB { .Rgba8Srgb } else { .Rgba8 }, render.SAMPLED)
@@ -305,7 +331,7 @@ fn Painter.picture(mut p: Painter, result: [u8]) -> bool {
         let (from, w, h) = (head.levels[i].offset, head.levels[i].width, head.levels[i].height)
         p.out.write_texture(id, i.to_u32(), 0, w, h, w * 4, result[from..from + w.to_u64() * h.to_u64() * 4])
     }
-    for (set, place) in p.tickets[head.ticket.to_u64()].clone() {
+    for (set, place) in waiting {
         p.sets[set].pictures[place] = id
         let (group, all) = (p.sets[set].group, p.sets[set].pictures)
         p.out.free(group)
@@ -319,12 +345,16 @@ fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) 
     let level = p.level
     if width == 0 || height == 0 { return }
     let frame = std.bytes.Bytes.with_capacity(FRAME_BYTES)
+    for i in 0..picture.lamps.len() {
+        let l = picture.lamps[i]
+        if !(l.at.is_finite() && l.reach.is_finite() && l.bright.is_finite()) { p.says("Lamp number $i of the picture has a place, reach or brightness that is infinite or none at all (NaN). Something was divided by 0.") }
+    }
     let lamps = nearest_lamps(picture, p.shines, if level == 0 { 4 } else if level == 1 { 12 } else { LAMPS })
-    if !frame_bytes(mut frame, picture, level, p.glows, lamps, larger(level, width).to_f32(), larger(level, height).to_f32()) {
+    if !frame_bytes(mut frame, picture, level, p.glows, lamps, width.to_f32() / height.to_f32(), larger(level, width, height).to_f32(), larger(level, height, height).to_f32()) {
         p.says("The camera, the light or a setting of the picture is infinite or none at all (NaN). Something was divided by 0 in `draw` or in what it reads.")
         return
     }
-    if width != p.wide || height != p.high { p.resize(width, height) ; frame.clear() ; let _ = frame_bytes(mut frame, picture, level, p.glows, lamps, larger(level, width).to_f32(), larger(level, height).to_f32()) }
+    if width != p.wide || height != p.high { p.resize(width, height) ; frame.clear() ; let _ = frame_bytes(mut frame, picture, level, p.glows, lamps, width.to_f32() / height.to_f32(), larger(level, width, height).to_f32(), larger(level, height, height).to_f32()) }
 
     // things of one shape stand together, so each shape is one draw
     let sorted: Vec<Vec<u64>> = []
@@ -402,7 +432,7 @@ fn Painter.paint(mut p: Painter, picture: kit.Picture, width: u32, height: u32) 
     p.out.use_group(1, p.light.group())
     p.out.draw(3, 1, 0, 0)
     p.out.end_pass()
-    for n in 1..AROUND_SIZES { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
+    for n in 1..around_sizes(level) { p.over(SHRINK, AROUND, n, AROUND_GROUPS + n - 1, black) }
 
     p.out.pass(1, [render.ColorTarget { texture: LIGHT, clear: black }], .Some(render.DepthTarget { texture: DEPTH, clear: if p.seen.is_some() { .None } else { .Some(0.0) } }))
     p.out.use_group(0, FRAME_GROUP)
@@ -468,6 +498,10 @@ priv fn Painter.sprites(mut p: Painter, picture: kit.Picture) -> (u32, u32) {
     let sparks: Vec<u64> = []
     for i in 0..std.num.min(picture.sprites.len(), MOST_SPRITES) {
         let s = picture.sprites[i]
+        if !(s.at.is_finite() && s.tail.is_finite() && s.size.is_finite() && s.fade.is_finite() && s.bright.is_finite() && s.kind.is_finite()) {
+            p.says("Sprite number $i of the picture has a place, size, brightness or fade that is infinite or none at all (NaN). Something was divided by 0.")
+            continue
+        }
         if !(s.fade > 0.0 && s.size > 0.0) { continue }
         if s.look == .Smoke { smoke.push((s.at.minus(picture.camera.at).dot(picture.camera.ahead), i)) } else { sparks.push(i) }
     }
@@ -502,10 +536,11 @@ priv fn put(mut b: std.bytes.Bytes, floats: [f32]) -> bool {
 }
 priv fn r3(v: kit.Vec3) -> render.Vec3 { render.Vec3 { x: v.x, y: v.y, z: v.z } }
 priv fn day(p: kit.Picture) -> sun.Day {
-    sun.Day { to_sun: r3(p.sun.unit_or(kit.UP)), light: r3(p.sun_color.light()), sky: r3(p.sky.light()), horizon: r3(p.horizon.light()), shade: p.shade.clamp(0.0, 1.0), haze: p.haze }
+    // shade is darker than one thinks beside sunlight, about a fifth; under a closed sky all light is shade
+    let shade = p.shade.clamp(0.0, 1.0)
+    sun.Day { to_sun: r3(p.sun.unit_or(kit.UP)), light: r3(p.sun_color.light()), sky: r3(p.sky.light()), horizon: r3(p.horizon.light()), shade: shade * (0.42 + 0.58 * shade * shade), haze: 0.0 }
 }
-/// The sun for a level. `near`: how far its first shadow map reaches, each further one four times as far; 0 leaves it as
-/// package sun has it.
+/// The sun for a level. `near`: how far its first shadow map reaches, each further one four times as far.
 priv fn sun_of(level: u32, near: f32, mut c: render.Commands) -> sun.Sun {
     let (l, looks) = if level == 0 { (sun.Level.Low, 4u32) } else if level == 1 { (sun.Level.Medium, 8u32) } else { (sun.Level.High, 12u32) }
     let maps = sun.Maps.of(l)
@@ -529,12 +564,12 @@ fn reach(p: kit.Picture) -> f32 {
         // what is in the picture, and not the big ground under everything
         if way.dot(p.camera.ahead) > d * 0.75 && t.size.length() < d { far.push(d) }
     }
-    if far.is_empty() { return 12.0 }
+    if far.is_empty() { return 16.0 }
     far.sort_by { (a: f32, b: f32) -> std.Ordering => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
     // the nearest third of it
     let wanted = far[far.len() / 3] * 1.1
     let near: f32 = 8.0
-    while near < wanted && near < 60.0 { near = near * 1.5 }
+    while near < wanted && near < 60.0 { near = near * 2.0 }
     near
 }
 /// Place and size, where it was, its light, its look: as sprite.wgsl reads them.
@@ -544,11 +579,10 @@ fn sprite_bytes(mut b: std.bytes.Bytes, s: kit.Sprite, eye: kit.Vec3) -> bool {
         match s.look { .Spark => 0.0, .Smoke => 1.0, .Dust => 2.0 }, s.fade.clamp(0.0, 1.0), s.kind.clamp(0.0, 1.0), s.size])
 }
 /// The struct `Frame` of the shaders.
-fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, level: u32, glows: u32, lamps: [f32], wide: f32, high: f32) -> bool {
+fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, level: u32, glows: u32, lamps: [f32], aspect: f32, wide: f32, high: f32) -> bool {
     let c = p.camera
     // what follows would hide some of these
     if !(c.at.is_finite() && c.lens.is_finite() && p.sun.is_finite() && p.haze.is_finite() && p.bloom.is_finite() && p.stars.is_finite() && p.time.is_finite()) { return false }
-    let aspect = wide / high
     let edge = (c.lens * 0.5).tan()
     let (r, u) = (c.right().times(edge * aspect), c.up.times(edge))
     let (sun, tint, sky, horizon, nebula) = (p.sun.unit_or(kit.UP), p.sun_color.light(), p.sky.light(), p.horizon.light(), p.nebula_color.light())
@@ -556,7 +590,7 @@ fn frame_bytes(mut b: std.bytes.Bytes, p: kit.Picture, level: u32, glows: u32, l
     // a twentieth of the colour is left at that distance
     let haze = if p.haze > 0.0 { 1.7320508 / p.haze } else { 0.0 }
     // each size of the glow adds its own; together they count the same on every level
-    let glow = 0.55 * p.bloom.clamp(0.0, 4.0) / glows.to_f32().max(1.0)
+    let glow = 0.42 * p.bloom.clamp(0.0, 4.0) / glows.to_f32().max(1.0)
     put(mut b, c.matrix(aspect)) && put(mut b, [
         r.x, r.y, r.z, level.to_f32(), u.x, u.y, u.z, 0.0, c.ahead.x, c.ahead.y, c.ahead.z, 0.0,
         sun.x, sun.y, sun.z, 0.0, tint.x, tint.y, tint.z, 0.0, sky.x, sky.y, sky.z, 0.0, horizon.x, horizon.y, horizon.z, 0.0,
@@ -572,7 +606,7 @@ priv struct Light { at: kit.Vec3, reach: f32, light: kit.Vec3, size: f32 }
 /// lamp too, whether the game says so or not.
 fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> {
     let all: Vec<Light> = []
-    for l in p.lamps { if l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0 }) } }
+    for l in p.lamps { if l.at.is_finite() && l.reach.is_finite() && l.reach > 0.0 && l.bright > 0.0 { all.push(Light { at: l.at, reach: l.reach, light: l.color.light().times(l.bright.min(1000.0) * LAMP_LIGHT), size: 0.0 }) } }
     for t in p.things { glowing(t, shines, mut all) }
     let weighed: Vec<(f32, u64)> = []
     for i in 0..all.len() {
@@ -594,6 +628,8 @@ fn nearest_lamps(p: kit.Picture, shines: [Vec<Shine>], most: u64) -> Vec<f32> {
 }
 /// Adds the lights that a glowing thing throws on what is near it.
 priv fn glowing(t: kit.Thing, shines: [Vec<Shine>], mut all: Vec<Light>) {
+    // it is told of where the things are written
+    if !(t.at.is_finite() && t.size.is_finite() && t.glow.is_finite() && t.turn.apply(t.size).is_finite()) { return }
     if t.shape is .Model(n) {
         if n.to_u64() >= shines.len() { return }
         let big = (t.size.x.abs() + t.size.y.abs() + t.size.z.abs()) / 3.0
@@ -609,10 +645,14 @@ priv fn glowing(t: kit.Thing, shines: [Vec<Shine>], mut all: Vec<Light>) {
 /// One light, unless it is too weak to be seen. It reaches as far as it adds a tenth of white.
 priv fn shine(at: kit.Vec3, light: kit.Vec3, size: f32, mut all: Vec<Light>) {
     let strong = light.x.max(light.y).max(light.z)
-    if strong > 0.02 && strong.is_finite() { all.push(Light { at, reach: ((strong / 0.1).sqrt() + size).clamp(0.5, 60.0), light, size }) }
+    if !(strong > 0.02 && strong.is_finite() && size.is_finite() && at.is_finite()) { return }
+    // brighter than this is only a larger number, and too large for the card
+    let less = (BRIGHTEST / strong).min(1.0)
+    all.push(Light { at, reach: ((strong * less / 0.1).sqrt() + size).clamp(0.5, 60.0), light: light.times(less), size })
 }
 /// What brightness 1 is: a white wall one metre away is twice as bright as in the sun.
 priv const LAMP_LIGHT: f32 = 7.0
+priv const BRIGHTEST: f32 = 2000.0
 /// Three rows that take a corner to its place seen from the camera, its colour as light with the glow, its surface.
 fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
     // nothing is quite flat, or its normals would have no length
@@ -624,5 +664,5 @@ fn thing_bytes(mut b: std.bytes.Bytes, t: kit.Thing, eye: kit.Vec3) -> bool {
     // `max` would hide a size that is none
     if !(t.size.is_finite() && t.turn.x.is_finite() && t.turn.y.is_finite() && t.turn.z.is_finite() && t.turn.w.is_finite()) { return false }
     put(mut b, [x.x, y.x, z.x, at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z, color.x, color.y, color.z, t.glow.clamp(-1.0, 1000.0),
-        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0, .Cylinder => 2.0, _ => 0.0 }, 0.0])
+        t.rough.clamp(0.0, 1.0), t.metal.clamp(0.0, 1.0), match t.shape { .Box => 1.0, .Cylinder => 2.0, _ => 0.0 }, t.stuff.code().to_f32()])
 }

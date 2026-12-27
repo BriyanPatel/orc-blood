@@ -20,6 +20,27 @@ pub enum Shape {
     Model(u32)
 }
 
+/// What a thing is made of. The pattern is worked out from numbers, in metres, so it is as large on a small thing as on a
+/// big one. `color` stays its colour: a grey `Stone`, a brown `Wood`. `Plain` is paint.
+@derive(Copy, Eq, Show)
+pub enum Stuff { Plain, Stone, Brick, Tile, Wood, Metal, Rust, Sand, Earth, Grass, Snow, Cloth }
+/// Its number for a shader.
+pub fn Stuff.code(s: Stuff) -> u32 {
+    match s { .Plain => 0, .Stone => 1, .Brick => 2, .Tile => 3, .Wood => 4, .Metal => 5, .Rust => 6, .Sand => 7, .Earth => 8, .Grass => 9, .Snow => 10, .Cloth => 11 }
+}
+/// By a name that somebody gave a material, such as `oak_wood.002`. `Plain` if nothing in it tells.
+pub fn Stuff.from_name(name: str) -> Stuff {
+    let low = ""
+    for c in name.chars() { std.text.push_scalar(mut low, if c >= 65 && c <= 90 { c + 32 } else { c }) }
+    // the more special ones first: a rusty metal is rust, a stone tile is a tile
+    for (word, stuff) in [
+        ("rust", Stuff.Rust), ("brick", Stuff.Brick), ("tile", Stuff.Tile), ("wood", Stuff.Wood), ("plank", Stuff.Wood), ("bark", Stuff.Wood), ("timber", Stuff.Wood),
+        ("sandstone", Stuff.Stone), ("stone", Stuff.Stone), ("rock", Stuff.Stone), ("marble", Stuff.Stone), ("concrete", Stuff.Stone), ("metal", Stuff.Metal), ("steel", Stuff.Metal), ("iron", Stuff.Metal), ("brass", Stuff.Metal), ("copper", Stuff.Metal),
+        ("sand", Stuff.Sand), ("earth", Stuff.Earth), ("soil", Stuff.Earth), ("dirt", Stuff.Earth), ("grass", Stuff.Grass), ("moss", Stuff.Grass), ("snow", Stuff.Snow), ("cloth", Stuff.Cloth), ("fabric", Stuff.Cloth), ("linen", Stuff.Cloth),
+    ] { if low.contains(word) { return stuff } }
+    .Plain
+}
+
 /// Something in the picture.
 @derive(Copy, Eq, Show)
 pub struct Thing {
@@ -38,6 +59,8 @@ pub struct Thing {
     pub rough: f32 = 0.6
     /// 1 for bare metal, 0 for everything else.
     pub metal: f32 = 0.0
+    /// What it is made of. A model says that by the names of its materials.
+    pub stuff: Stuff = Stuff.Plain
     /// Whether it throws a shadow. Not for flames, or for rocks far out in space.
     pub casts: bool = true
 }
@@ -85,6 +108,13 @@ pub fn Picture.new() -> Picture { Picture { things: [], lamps: [], sprites: [], 
 pub fn Picture.lamp(mut p: Picture, at: Vec3, color: Color, reach: f32, bright: f32) { p.lamps.push(Lamp { at, color, reach, bright }) }
 
 pub fn Picture.add(mut p: Picture, thing: Thing) { p.things.push(thing) }
+/// What the last thing is made of: `p.solid(wall, kit.rgb(0x9A8F80)) ; p.of(.Stone)`. Metal is shiny too.
+pub fn Picture.of(mut p: Picture, stuff: Stuff) {
+    if p.things.is_empty() { return }
+    let last = p.things.len() - 1
+    p.things[last].stuff = stuff
+    if stuff == .Metal || stuff == .Rust { p.things[last].metal = 1.0 ; p.things[last].rough = 0.38 }
+}
 pub fn Picture.box(mut p: Picture, middle: Vec3, size: Vec3, color: Color) { p.add(Thing { shape: .Box, at: middle, size, color }) }
 pub fn Picture.ball(mut p: Picture, middle: Vec3, radius: f32, color: Color) {
     p.add(Thing { shape: .Ball, at: middle, size: vec3(radius * 2.0, radius * 2.0, radius * 2.0), color })

@@ -16,6 +16,9 @@ struct Spot {
   return Spot(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y));
 }
 
+// How many steps along an edge, each way. The low level puts another number here.
+const LOOKS = 12;
+
 fn bright(uv: vec2f) -> f32 { return textureSampleLevel(picture, smooth_, uv, 0.0).a; }
 
 @fragment fn fs(p: Spot) -> @location(0) vec4f {
@@ -48,7 +51,7 @@ fn bright(uv: vec2f) -> f32 { return textureSampleLevel(picture, smooth_, uv, 0.
     let go = along * select(1.0, -1.0, way == 0);
     var far = 0.0;
     var differs = 0.0;
-    for (var i = 0; i < 12; i++) {
+    for (var i = 0; i < LOOKS; i++) {
       far += select(select(4.0, 1.5, i < 8), 1.0, i < 4);
       differs = bright(line + go * far) - middle;
       if (abs(differs) >= enough) { break; }
