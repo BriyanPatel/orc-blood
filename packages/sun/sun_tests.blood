@@ -108,3 +108,21 @@ test "what it made it frees, each thing once" {
     freed.sort()
     assert made == freed && made.len() == 22 && made[0] == 900 && made[21] < 900 + OBJECTS
 }
+
+test "another reach is there in the next picture, with nothing made anew" {
+    let c = render.Commands.new()
+    let s = Sun.with(900, Maps { count: 3, pixels: 1024, reach: [10.0, 40.0, 160.0, 0.0], every: [1, 4, 8, 1] }, 4, mut c)
+    let day = Day { to_sun: render.vec3(1.0, 1.0, 0.0) }
+    for n in 0..20u32 { let _ = s.step(day, render.vec3(0.0, 2.0, 0.0), render.vec3(0.0, 0.0, -1.0), 0.0, n, 1, mut c) }
+    s.reach_to([10.0, 40.0, 160.0, 0.0])
+    // the same is no change: the far maps go on in parts
+    assert s.step(day, render.vec3(0.0, 2.0, 0.0), render.vec3(0.0, 0.0, -1.0), 0.0, 21, 1, mut c).len() < 4 && s.reach()[0] == 10.0
+    c.clear()
+    s.reach_to([50.0, 100.0, std.f32.NAN, 0.0])
+    let out = s.step(day, render.vec3(0.0, 2.0, 0.0), render.vec3(0.0, 0.0, -1.0), 0.0, 22, 1, mut c)
+    assert out.len() == 3 && s.reach()[2] == 400.0
+    for t in out { assert t.is_first() && t.is_last() && t.from.covers(render.vec3(0.0, 0.0, -60.0), 0.1) }
+    // nothing but the uniform was written
+    let r = std.bytes.Reader.new(c.bytes())
+    assert r.u32_le() == .Some(3) && r.u32_le() == .Some((SUN_BYTES / 4 + 3).to_u32()) && r.u32_le() == .Some(900) && r.remaining() == SUN_BYTES + 8
+}

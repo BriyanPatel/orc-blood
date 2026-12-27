@@ -95,6 +95,20 @@ pub fn Sun.with(first: u32, wanted: Maps, samples: u32, mut c: render.Commands) 
     }
     s
 }
+/// How far each map reaches from now on, metres, as in `Maps.reach`. Textures, layouts and groups stay as they are, so pipelines made with
+/// them go on. The next `step` draws every map whole. Change it in steps, at a cut or when the camera goes to another distance: a reach
+/// that changes in every picture makes the edges of shadows crawl.
+pub fn Sun.reach_to(mut s: Sun, reach: [f32; 4]) {
+    let wanted = s.maps
+    wanted.reach = reach
+    let m = wanted.mended()
+    if m.reach == s.maps.reach { return }
+    s.maps = m
+    s.shades = Shades {}
+}
+/// How far each map reaches now.
+pub fn Sun.reach(s: Sun) -> [f32; 4] { s.maps.reach }
+
 /// Frees everything it made. Free your groups with it before, and don't use it afterwards.
 pub fn Sun.free(s: Sun, mut c: render.Commands) {
     for i in 0..SLOTS { c.free(s.first + 6 + SLOTS + i) }
