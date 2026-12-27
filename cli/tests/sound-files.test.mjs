@@ -120,4 +120,8 @@ test('only the part is measured; a file that ends too soon and one that goes on 
   assert.match(partOf([whole(0)], { from: 0.02, long: 2 }).hints[0].what, /more before the part/); assert.match(partOf([whole(0)], { from: 0.22, long: 2 }).hints[0].what, /more behind the part/);
   assert.match(partOf([whole(0)], { from: 0.12, long: 2.0016 }).hints[0].what, /before it isn't what it ends with, and what lies behind it isn't/);
   const { m } = measureAll([whole(0)], true); assert.ok(judged('a', m, true, 'a.mp3').hints.some((h) => /gap/.test(h.what))); assert.ok(!judged('a', m, true, 'a.mp3', true).hints.some((h) => /gap/.test(h.what)));
+  // a bass whose part is 1 ms too short: the pieces around it still look alike, and the jump leads to the numbers and not to a .wav
+  const bass = Float32Array.from({ length: Math.round(RATE * 2.24) }, (_, i) => Math.sin(2 * Math.PI * 60 * (i / RATE - 0.12)) * 0.5), p = partOf([bass], { from: 0.12, long: 1.999 });
+  assert.deepEqual(p.hints, []); const told = judged('a', measureAll(p.channels, true).m, true, 'a.mp3', true).hints.find((h) => /doesn't fit/.test(h.what)); assert.match(told.fix, /two numbers in \.loop_part/); assert.doesNotMatch(told.fix, /\.wav/);
+  assert.match(partOf([whole(0)], { from: 0.02, long: 2 }).hints[0].fix, /-ss 1\.88 -t 2\.24 /);
 });

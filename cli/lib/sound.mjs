@@ -91,7 +91,7 @@ export function judged(name, m, loops, file = null, part = false) {
     if (m.clipped && file) look(`${m.clipped} samples are at the very top: it may be cut off there, and that crackles`, 'Many finished recordings touch the top, and most of them sound fine. If somebody hears it crackle, take one that is less loud.');
     else if (m.clipped) wrong(`${m.clipped} samples are at the very top: it is clipped, and that crackles`, 'Make it less loud. `kit.Tone` never does that; a sound of your own has to stay below 1.');
     if (!loops && (m.begins > 0.02 || m.ends > 0.02)) wrong(`it ${m.begins > 0.02 ? 'begins' : 'ends'} in the middle of a wave (${Math.max(m.begins, m.ends)}), and that is a tick`, 'Let it come and go within a few thousandths of a second.');
-    if (loops && m.seam > m.step * 1.5 + 0.002) (file ? look : wrong)(`its end doesn't fit its beginning: a jump of ${m.seam}, and the biggest one inside is ${m.step}`, file && /\.mp3$/i.test(file) ? 'Make a .wav of it: an .mp3 often gets a short silence at its beginning.' : 'Lay what comes after the end softly over the beginning.');
+    if (loops && m.seam > m.step * 1.5 + 0.002) (file ? look : wrong)(`its end doesn't fit its beginning: a jump of ${m.seam}, and the biggest one inside is ${m.step}`, part ? 'Look at the two numbers in .loop_part: the part has to end just where it begins again. A thousandth of a second is heard.' : file && /\.mp3$/i.test(file) ? 'Make a .wav of it: an .mp3 often gets a short silence at its beginning.' : 'Lay what comes after the end softly over the beginning.');
     if (m.offset > 0.02) (file ? look : wrong)(`it lies ${m.offset} beside the middle, and that is a knock when it begins and ends`, `Take what is below 20 Hz out of it.${file ? ' With ffmpeg: -af highpass=f=20' : ''}`);
     if (m.one > 92 && m.tones[0] > 250) look(`${m.one} % of it is one tone of ${m.tones[0]} Hz: that is a beep`, file ? OTHER : 'Give it more body and more rough, or build it on another `like`.');
     if (m.carried < 25 && m.low > 50) look(`only ${m.carried} % of it lies between 150 and 1500 Hz and ${m.low} % below 250 Hz: the small speakers of a laptop hardly play it`, file ? 'Play it with a higher pitch in `kit.How`, or take one with more in the middle.' : 'More rough or bright, less body, or a higher pitch.');
@@ -139,17 +139,18 @@ export function measureAll(channels, loops) {
 
 /** So much more of the same a file needs on both sides of the part that goes round, in seconds: some browsers move an .mp3 by up to 0.05. */
 const SPARE = 0.1;
+const MAKE = (long) => `From a loop of ${long} s ffmpeg makes such a file: ffmpeg -stream_loop 2 -i loop.wav -ss ${round(long - 0.12, 6)} -t ${round(long + 0.24, 6)} -c:a libmp3lame -q:a 2 music.mp3, and its part is 0.12, ${long}.`;
 /** The part of a file that goes round: { channels, hints } or { wrong }. */
 export function partOf(channels, { from, long }) {
   const at = Math.round(from * RATE), n = Math.round(long * RATE), spare = Math.round(SPARE * RATE), has = channels[0].length, hints = [], s = (v) => round(v, 3);
   if (at + n > has) return { wrong: { what: `its part begins at ${s(from)} s and is ${s(long)} s long, and the file ends at ${s(has / RATE)} s`, fix: 'Look at the two numbers in .loop_part. While they don\'t fit, the page lets the whole file go round.' } };
   // 2 ms less are no fault: an encoder counts in blocks
   const short = [at < spare - 96 && 'before', has - at - n < spare - 96 && 'behind'].filter(Boolean);
-  if (short.length) hints.push({ what: `it has less than ${SPARE} s more ${short.join(' and ')} the part that goes round, and some browsers move an .mp3 by half of that`, fix: 'Put what the part ends with before it, and what it begins with behind it, a tenth of a second each.' });
+  if (short.length) hints.push({ what: `it has less than ${SPARE} s more ${short.join(' and ')} the part that goes round, and some browsers move an .mp3 by half of that`, fix: 'Put what the part ends with before it, and what it begins with behind it, a tenth of a second each. ' + MAKE(round(long, 6)) });
   // By the loudness of the difference, for the packing changes a little everywhere. Two pieces that have nothing in common give 1.
   const differs = (a, b, m) => { let off = 0, all = 0; for (const x of channels) for (let i = 0; i < m; i++) { off += (x[a + i] - x[b + i]) ** 2; all += x[a + i] ** 2 + x[b + i] ** 2; } return all > 1e-9 && off / all > 0.5; };
   const before = Math.min(spare, at), behind = Math.min(spare, has - at - n), other = [differs(at - before, at + n - before, before) && 'before it isn\'t what it ends with', differs(at, at + n, behind) && 'behind it isn\'t what it begins with'].filter(Boolean);
-  if (other.length) hints.push({ what: `what lies ${other.join(', and what lies ')}, so one may hear where the part begins again`, fix: `Look at its two numbers: from ${s(from)} s on, ${s(long)} s long.` });
+  if (other.length) hints.push({ what: `what lies ${other.join(', and what lies ')}, so one may hear where the part begins again`, fix: `Look at its two numbers: from ${s(from)} s on, ${s(long)} s long. ${MAKE(round(long, 6))}` });
   return { channels: channels.map((x) => x.subarray(at, at + n)), hints };
 }
 
