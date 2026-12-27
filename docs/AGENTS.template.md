@@ -13,8 +13,10 @@ orc doctor [--install]                   # check or install Blood 0.0.23, clang,
 orc check [--quick] [--json]             # full check, or --quick (types and rules in 1-2 s)
 orc see [play] [--strip 12] [--json]     # shot, strip, or --film -> .orc/see/
 orc see --from 0,20,30 --to 0,0,0        # free camera shot (never changes game numbers)
-orc play win [--watch score,ship.x]      # run plays/win.play, check expects, watch numbers
+orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
+orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides -> .orc/see/
+orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
 orc open [--no-browser]                  # for a person: play it in one's own browser, Ctrl+C ends it
 orc blood guide list                     # list Blood's built-in guide topics (std, language, traps, ...)
 orc blood map --sig 'kit.*'              # list signatures in a package or module

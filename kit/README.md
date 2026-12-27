@@ -19,6 +19,7 @@ Everything in `kit` is plain numbers: no graphics, files or network (`caps: []`)
 | `camera.blood` | A camera that stands, and one that follows | `kit.follow(hero.at, level)`, `eye.step(hero.at, i.now.look_x, i.now.look_y, level)` |
 | `mesh.blood` | Box, ball, cylinder, plane, and own shapes, as triangles | `m.quad(a, b, c, d)` |
 | `picture.blood` | What one picture shows | `p.solid(level[0], kit.rgb(0x6F9A57))` |
+| `actor.blood` | A figure with a skeleton, a person or a fox: what it does in every step | `g.fox.play("Walk")`, `g.fox.step(at, way)`, `p.actor(g.fox)` |
 | `words.blood` | Text, boxes and bars fixed to corners, never to pixels | `p.words.text(.TopLeft, 3.0, 3.0, 5.0, white, "Coins 2")` |
 | `sound.blood`, `tone.blood` | What is heard: once, or for as long as a step says it | `s.play(.Hit, kit.How {})`, `s.hold(.Engine, kit.How { pitch: 1.2 })` |
 | `color.blood`, `dice.blood` | Colours, chance with a name | `kit.rgb(0xFFC928)`, `kit.dice(seed, "stones")` |
@@ -46,6 +47,55 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 ## Not in it
 Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch, music.
 
+## Figures
+Models with a skeleton that move: a person, a fox. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:
+```blood
+// in `impl kit.Game for Play`; the files lie in assets/
+fn figures() -> Vec<str> { ["fox.glb"] }
+
+// in the struct `fox: kit.Actor`, and in `start`: 0.7 m tall, whatever the file's units are, with its feet at `place`
+fox: kit.actor("fox.glb", 0.7, place),
+
+// in EVERY `step`, after the game's own rules, also when it is won or lost: who isn't stepped stands frozen
+g.fox.play(if g.fast { "Run" } else { "Walk" })              // the same clip goes on, another fades in
+if near { g.fox.look("neck", g.ball) } else { g.fox.look_away("neck") }
+g.fox.step(g.at, g.way)                                      // last: where its feet are, and which way it goes
+
+// in `draw`
+p.actor(g.fox)
+p.held(g.man, "hand.R", kit.Thing { shape: .Model(0), at: kit.vec3(0.0, -0.1, 0.0) })    // a sword: it turns with the hand
+p.hangs(g.man, "hand.L", kit.Thing { shape: .Model(1), at: kit.vec3(0.0, -0.2, 0.0) })   // a lantern: it stays upright
+```
+- **`orc model assets/fox.glb` first:** it draws the figure and tells the names of its clips and joints. A name that isn't in the file stops the game at the next picture, with those that are: so draw every actor with `p.actor`, also one that lives for a moment, and run `orc play`.
+- **Tell it once in `start` as well,** `play` and `step` with a way: until its first step an actor stands as the file has it at rest, often with its arms out, and looks ahead. A game that begins again with `g = Play.start(..)` shows that for a picture, too.
+- `play` goes on where a clip was while that is still fading out, and else begins at its start.
+- With no way at all, `kit.Vec3 {}`, it stays turned as it is. It turns round by itself, not at once.
+- **Feet that keep up with the ground:** `g.fox.pace = speed / (1.54 * 0.7)`. The 1.54 is how fast the clip's feet go, in heights a second: `orc model` tells it for each clip. The 0.7 is how tall the actor is; with 0, which leaves it as large as in its file, take the height there. It is near for a walk and rougher for a run: look from the side at a play that walks at once, `orc see walk --strip 12 --for 1s --from 0,1,5 --to 0,0.5,0 --lens 25`: the foot that is down has to stay at one place. `pace` counts only for `play`.
+- A file without a clip for standing: `stay("Walk", 0.85)` stands as the clip has it at that second. Take one at which both feet are down. Many walks have none; then take a file that has a clip for standing.
+- `play_once("Jump")` plays one time and stays at its end: call it in every step while the jump lasts. After a pause it begins anew; `again("Jump")` begins anew in the middle of it, so call that in one step only.
+- **Only an arm, over what the rest does:** `play_on("shoulder.R", "Carry")` until `stop_on("shoulder.R")`. `play_on_once("shoulder.R", "Wave")` goes by itself, and one call is enough. It is that joint and all that hangs on it: take one that the clip moves, for the left arm stands still in a wave of the right. `orc model` tells the uppermost joints that a clip moves; what hangs on them goes along, and may move by itself, too.
+- **What is held** is any thing; `.Model(0)` is the first `.model(..)` of `about`, for figures have a list of their own. It has its place in metres from the joint, by the figure's axes: ahead is -z, its right +x, up +y. With `p.held` these turn with the joint from how it is at rest, so in a figure that rests with its arms out they lean when the arms hang down. With `p.hangs` they turn only as the figure does.
+- Somewhere else at once, after a fall or at the start of a round: `g.fox.jump_to(place)`. If the very next `step` has a way, it looks there at once, too; else it turns round as ever when it goes.
+- **How long a jump or a blow lasts is the game's own rule,** a number of steps, never the file's: the game doesn't know the file, and goes the same way before it has come. Nor does it know where a hand is. Let shots start from places of its own, and touch things with a `Walker` or a solid of its own, which the figure only follows.
+- Not in it: faces that change (morph targets), an arm that points.
+
+## Sound
+`step` has a third argument, `mut s: kit.Sound`. One line where it happens:
+```blood
+s.play(.Pass, kit.How {})                                           // once, in the step in which it begins
+s.play(.Hit, kit.How { loud: 0.8, at: .Some(rock), reach: 200.0 })  // at a place in the world, heard 200 m far
+s.hold(.Engine, kit.How { loud: 0.5, pitch: 0.7 + speed / 60.0 })   // a loop: in EVERY step in which it is to be heard
+```
+- Once: `Boost`, `Pass`, `Near` (something just missed), `Hit`, `Break`, `Win`, `Lose`, `Step`, `Jump`, `Land`, `Click`. Loops: `Engine`, `Wind`, `Sea`.
+- **`play` belongs behind a condition that is true for one step**: `if hero.steer.jumped { .. }`, a count that has just grown, or for a landing `if !stood && hero.on_ground() { .. }` with `let stood = hero.on_ground()` before `hero.step`. Without one it sounds sixty times a second.
+- Footsteps: a figure can't tell the game when its foot comes down. Count the steps or the metres walked, and `s.play(.Step, kit.How { at: .Some(hero.at) })` when a foot is due.
+- Several loops of one name: hold them in the same order each step, the lasting ones first. The page tells them apart by it.
+- The same sound twice in a step is heard once, the louder one. More than 64 in a step is a fault.
+- Hand it on as `mut s` where a part of the game asks by itself. It never changes a play.
+- `about` changes one, `.retune(.Hit, kit.Tone { like: .Hit, pitch: 0.8, body: 0.9 })`, or adds one, `.sound("gate", kit.Tone { like: .Pass, bright: 0.8 })`, which is then `.Own(0)`. `like` has to be said each time, and a loop stays a loop. A `Tone` has `pitch`, `long`, `bright`, `body`, `rough`, `room` and `seed`.
+- The page sees to the rest: sound begins with the first key or click, a hidden page is silent, M mutes once the game has asked for a sound, unless it uses M itself.
+- **You can't hear it, so measure it:** `orc sound` lists every sound with its length, loudness and tones and finds faults, `orc sound hit` also draws it, and `orc check` makes them all once. In a play: `expect sound.hit >= 1`.
+
 ## Checks
 ```sh
 node tools/test-packages.mjs kit plain # with the pinned compiler
@@ -59,13 +109,20 @@ node kit/example/play.mjs              # after it: plays it without a screen, an
 A game fills `kit.Picture` and never paints. What it gets without asking: sunlight with soft shadows (`packages/sun`), the sky mirrored in what is smooth, light that may be brighter than white with a tone curve that brings it to the screen, glow around whatever is bright, clouds, worn edges on boxes and cylinders, a little unevenness in every plain colour, smooth edges. So leave out painted shadows and stand-in lights, and don't fill large surfaces with full-strength or pure white colours: `0xE9E4D8` looks better than `0xFFFFFF`.
 
 **Models.** Name them in `about`: `kit.about("Moon Race").model("ship.glb").model("ring.glb")`, files below `assets/`, and draw them with `p.add(kit.Thing { shape: .Model(0), at, turn })`. `color` tints a model, `size` stretches it. A file that is missing or broken stops the game with its name.
-- Metres, +y up, **front to -z**, the origin where the game puts it: the feet of a figure, the middle of a ship. glTF 2.0 in one `.glb`, triangles with indices and normals.
-- One file is one stiff thing. What moves by itself, such as a wheel, is a file of its own with its pivot in the origin.
+- Metres, +y up, **front to -z**, the origin where the game puts it: the foot of a tree, the middle of a ship. glTF 2.0 in one `.glb`, triangles with indices and normals.
+- One file is one stiff thing, except a figure. What moves by itself, such as a wheel, is a file of its own with its pivot in the origin.
 - Materials with colour, metal, roughness and emission; colours in the corners multiply the material's. Emission 1 in the file is 4 here, so it glows.
 - Pictures inside the file, PNG or JPEG: colour, normal, roughness and metal (closed-in places in red), emission. Up to 512, 1024 and 2048 a side are shown on low, medium and high. Closed-in places are read from that same picture, not from one of their own. They are decoded on another thread; until then the material's plain colour stands there.
-- Refused with a reason: node matrices, compressed meshes, cameras, lights, every extension but `KHR_materials_specular`. Bones and clips are read and not used.
+- Refused with a reason: node matrices, compressed meshes, cameras, lights, every extension but `KHR_materials_specular`. A file with bones stands stiff as a model; what is to move with them is a figure.
 - **Glass:** a material with `alphaMode` `BLEND`; its alpha says how much it covers, 0.15 for clear glass and 0.6 for dark. One sees what is behind it, and it mirrors the sky, most at a flat angle. One thin layer that looks outwards, roughness near 0.05. `MASK` is painted solid, and only the front of a triangle is drawn, whatever `doubleSided` says.
 - As a rule up to 15,000 triangles for the hero, 3,000 for a thing, 500 for what stands there a hundred times, 150,000 in a picture. All copies of one model are one draw for each material with pictures, and one for all the others together.
+
+**Figures** (how to move one stands above) have the same light, shadows and materials as models, with these differences:
+- Files of others do as they are: any units, for `tall` in metres sets the size, and the feet stand on the actor's place. The front in the file is +z, as glTF has it, and not -z as for a model; `front` on the actor is for files made another way: `orc model` reads it from the feet and gives the line to write, for example `fox.front = kit.vec3(0.0, 0.0, -1.0)`. Without it such a figure walks backwards.
+- No glass: `BLEND` is painted solid, so hair and lashes made of see-through cards look better as real shapes. Both sides of every triangle are drawn.
+- `color` tints the whole figure, `glow` is for its glowing parts as in a model, and what glows lights what is near it.
+- What a hand holds is a thing like any other, with its own size in metres.
+- However many figures there are of one file, each of its parts, a mesh with one material, is one draw. Each figure is posed anew in every picture, so a crowd costs the processor and not only the graphics card.
 
 **Surfaces** of a thing without a file: `rough` (0 a mirror, 1 chalk), `metal`, and `glow` (1 is as bright as white in the sun, from 3 on it spills over). In a model `glow` is for its glowing parts: 0 as made, 1 twice as bright, -1 off. `casts: false` for what throws no shadow, such as a flame.
 
@@ -77,7 +134,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. They don't mirror other things.
 
-**Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow.
+**Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. The light grows with the size of what glows: a small lantern that is to light the ground needs a `p.lamp` beside it. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow.
 
 **Sparks, smoke, dust, trails:** `p.burst`, `p.stream`, `p.trail`, `p.ring`, `p.motes`, and `p.debris` for thousands of tumbling pieces of one shape, all in `effects.blood`. They are worked out from an age or from `p.time` and a named seed, so there is nothing to keep, and the rules can't depend on them.
 

@@ -23,7 +23,8 @@ priv struct Glance { joint: str, yaw: f32, tilt: f32, far: f32, was: Vec3, now: 
 pub struct Actor {
     /// So long a clip takes to fade into the next, seconds.
     pub fade: f32 = 0.2
-    /// How fast the clips of `play` go, for feet that keep up with the ground: `speed / 1.4` if the clip was made for 1.4 m/s.
+    /// How fast the clips of `play` go, for feet that keep up with the ground: `speed / (goes * tall)`, where
+    /// `goes` is what `orc model` tells of the clip: how many heights a second its feet go.
     pub pace: f32 = 1.0
     /// Radians a second at most when it turns round. 0: at once.
     pub nimble: f32 = 12.0
@@ -108,7 +109,7 @@ priv fn around(way: Vec3) -> (f32, f32, f32) {
     (yaw_of(way), std.f32.asin((way.y / far).clamp(-1.0, 1.0)), far)
 }
 
-/// Somewhere else at once: after a fall, at the start of a round. Its next way it takes at once too.
+/// Somewhere else at once: after a fall, at the start of a round. The way of the very next step it takes at once too; if that has none, it turns to the next one as ever.
 pub fn Actor.jump_to(mut a: Actor, place: Vec3) {
     a.at = place
     a.was_at = place
