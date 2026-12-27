@@ -28,10 +28,10 @@ Write a list of what fills the picture most and longest: what the player steers,
 | A thing beside the way | 1,000 to 3,000 | 512, or 1024 if one stands close to it |
 | What stands there a hundred times | 300 | 512 |
 
-Nearly all the weight of a model is its pictures: about 1.3 MB with 1024. Stay below 20 MB for the whole game, for people wait while it loads. That court has 33 models with 106,000 triangles, no picture above 1024, and just these 20 MB; with larger pictures it was 57. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh had 18,600 triangles, its frame and one baluster drawn 51 times 4,320.
+Nearly all the weight of a model is its pictures: about 1.3 MB with 1024. Stay below 20 MB for the whole game, for people wait while it loads. That court has 33 models with 106,000 triangles, no picture above 1024, and 21 MB; with larger pictures it was 60. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh weighed 2.7 MB, its frame and one baluster drawn 51 times 1.8 MB. That saves loading, not triangles in the picture.
 
 ## 2. Sculpt and bake
-Shapes from code (`kit.Mesh`) can't carry pictures. `engine/art/sculpt.mjs` makes shapes from formulas and bakes colour, relief, roughness, metal and dirt into pictures inside one `.glb`. It needs only Node and takes seconds. `engine/art/milestone.mjs` is a whole example: `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb`. Delete that file again if your game doesn't use it.
+Shapes from code (`kit.Mesh`) can't carry pictures. `engine/art/sculpt.mjs` makes shapes from formulas and bakes colour, relief, roughness, metal and dirt into pictures inside one `.glb`. It needs only Node and takes seconds. The court's own models were made with a larger tool, Bloodshot: sculpted with very many triangles, reduced, and the fine shape baked into the pictures. Here all fine shape has to come from `look`, above all from `h`, so compare, and don't take the first try. `engine/art/milestone.mjs` is a whole example: `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb`. Delete that file again if your game doesn't use it.
 
 1. Write `art/NAME.mjs` in your game and take what you need from `'../engine/art/sculpt.mjs'`.
 2. Shapes are functions of `u` and `v` from 0 to 1: `loft` along a line, `lathe`, `ball`, or your own. Metres, +y up, front to -z.
@@ -51,15 +51,15 @@ Shapes from code (`kit.Mesh`) can't carry pictures. `engine/art/sculpt.mjs` make
 Write each material once, as a function of `p` and `n`, in one file beside your models, and use it in all of them. Three or four materials for the whole game hold it together. Two models from different hands beside each other look wrong, even when each is good; a `color` on the thing tints one towards the other.
 
 `kit.Mesh` and boxes stay for small parts and for what is far away. Give them a `stuff`, never only a colour:
-- `.Limestone` for pale stone, and with `old: true` on the thing it has stood outside for long: rain streaks, lichen, moss on top. `.Limestone` and `.Leaves` are real pictures that the engine brings; `seed: 1`, `seed: 2` and so on let equal things look different.
+- `.Limestone` for pale stone, and with `old: true` on the thing it has stood outside for long: rain streaks, lichen, moss on top. Give the clean colour as a number, and bring models that came out browner or greyer together with the `color` on the thing (0xFFEFD6, 0xD6CBB6). `.Limestone` and `.Leaves` are real pictures that the engine brings; `seed: 1`, `seed: 2` and so on let equal things look different.
 - Old brass: `color` 0xA57F45, `rough` 0.5, `metal` 1, `.Metal`. Bright, smooth brass everywhere looks like plastic.
 - An own shape can have a colour in each corner, `m.painted(..)`: darker below and in corners, paler on top.
 
 ## 3. The ground, and where things meet it
-- The joints of a floor are deep and uneven, with dirt and grass in them. Some slabs are cracked, some lie lower.
+- **A floor is one model with its real layout,** not loose slabs: those don't fit, and each file brings its own picture. Joints 2 to 5 cm wide and uneven, the earth in them 3 cm lower. Moss grows from the joints outwards, never as blots in the middle of a slab. Tufts of grass 4 to 24 cm high stand in the joints, more towards the edge and none in the middle. Some slabs are cracked.
 - Where a wall, a rock or a post meets the ground, put something small: grass, leaves, chips, a dark rim of earth. No seam stays bare.
 - What is there more than once gets another turn, another size (0.85 to 1.15) and a slightly different `color`. A few are broken. Choose the variant by the place, never by the time, or it changes before one's eyes.
-- **Plants are leaves, not green boxes.** Make a rough dark body and let leaves grow on it, `kit.leaves_on(..)`, ivy along walls and arches, `kit.ivy_along(..)`, and grass in the joints, `kit.tuft(..)`: "Plants" in `engine/kit/README.md` says how. For what is far away make a second mesh with few, large leaves, and leave out what is behind the camera.
+- **Plants are leaves, not green boxes.** Make a rough body, nearly black green (0x22361B), and let leaves grow on it, `kit.leaves_on(..)`, ivy along walls and arches, `kit.ivy_along(..)`, and grass in the joints, `kit.tuft(..)`: "Plants" in `engine/kit/README.md` says how. Make them larger, brighter and further out than you think: 5 cm out they still looked like a pattern, 0.17 to 0.25 m long and 0.17 m out they break the outline. Their green is 0x6F9440, and 0x35542A deep inside. For what is far away make a second mesh with few, large leaves, and leave out what is behind the camera.
 - Behind the scene stands something tall and uneven that ends the view: trees, rocks, a wall with growth on it.
 
 ## 4. Light and air
@@ -80,8 +80,8 @@ Take the column that is nearest, look, and change one number at a time.
 | `stars` | | | 0.8 | 1.0 |
 
 - **A low sun behind the player's shoulder,** to one side: then the front of the opponent and the back of what the player steers are both in the light, and each thing still has a dark side and a shadow that one sees.
-- **Little haze.** The court had 120 m with a pink horizon at first, and everything behind the middle was one colour. With 210 m and a greyer horizon stone, green and sky came apart. What is to look misty gets **low mist** instead: `mist`, `mist_level` on the lowest ground one sees, `mist_high` 1.5 to 2. Smoke sprites as mist look like blobs.
-- **`vivid`** gives darker darks and fuller colours. Shade gets darker and bluer with it, and dark brown nearly black, so raise `shade` by about 0.1 and take a less blue `sky`, as the garden has it. The other three columns were made without it.
+- **Little haze.** The court had 120 m with a pink horizon at first, and everything behind the middle was one colour. With 210 m and a greyer horizon stone, green and sky came apart. What is to look misty gets **low mist** instead: `mist` 0.55, `mist_high` 1.5, and `mist_level` below the floor one plays on, at the court 2.2 m. So it hides the feet of what stands behind, and the floor stays clear. Smoke sprites as mist look like blobs, unless they are very thin (`fade` about 0.1).
+- **`vivid`** gives darker darks and fuller colours. Shade gets darker and bluer with it, and dark brown nearly black, so raise `shade` by about 0.1 and take a less blue `sky`, as the garden has it. The garden's `shade` and `exposure` were found together with `vivid`, so take all of them or none. The other three columns were made without it.
 - **What is in the shade still shows its colour.** If it is black, raise `shade`. If it is blue, make `sky` less blue, for the sky lights the shade.
 - **One strong colour,** and only on what matters in play: the way, the danger, the goal. The place itself stays quiet.
 - Nothing large is pure white or full strength.
@@ -94,7 +94,7 @@ Take the column that is nearest, look, and change one number at a time.
 
 ## 6. Look, and mend
 1. **Each model alone, before it goes into the scene:** `orc model assets/NAME.glb`. Beside it look at the best one of the starter (`arena` has `head.glb`, `space` has `kestrel.glb`; also in the engine's repo, if you have deleted them). Can one name the material? Does it read as balls and pipes? Then **make it anew**; touching it up doesn't help. Mend what `orc model` calls a hole where a player can see it.
-2. **The scene in five pictures:** title, play, the worst moment of the fight or the ride, win, lose. In one run, large: `orc see win --at 2s --at 9s --at 16s --size 1440x810`. Add one from close by with `--from` and `--to`, for that is where weak surfaces show. Small pictures and strips hide them: smooth stone looks like a style when it is small. **Keep the same cameras** each time, or you see progress that isn't there.
+2. **The scene in five pictures:** title, play, the worst moment of the fight or the ride, win, lose. In one run, large: `orc see win --at 2s --at 9s --at 16s --size 1440x810`. Add one from close by with `--from` and `--to`, for that is where weak surfaces show. Small pictures and strips hide them: smooth stone looks like a style when it is small. Look at what the player steers first of all from the game's own camera, so mostly from behind. **Keep the same cameras** each time, or you see progress that isn't there.
 3. **For each picture write down the three things that look most like a beginner's work,** by the list at the top. Mend the worst first. A new look at light, camera and haze is quick and tempting; if the list says surfaces or shapes, that is the work.
 4. **Look again, and go on until you find nothing there that a player would notice.** A number of rounds is no goal.
 5. **If you can start a second agent, let it judge.** Give it only the pictures and the list at the top, not what you meant, and ask for a number from 0 to 10 beside a finished game that people pay for, and for the three worst things. Mend those and ask again: at the court that was worth most. Whoever built it sees what was meant and not what is there.
