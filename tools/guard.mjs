@@ -15,7 +15,7 @@
 // `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
 // A grant is for a page of ours that has to say one of those words, and never for this repo. It stands in a private file of its own,
-// ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json, and nothing uses it that doesn't name it:
+// ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json (chmod 600, or it is refused), and nothing uses it that doesn't name it:
 //   { "NAME": { "folder": "/the/one/folder", "texts": { "index.html": { "Zorb Quest": 3, "https://zorb.example/": 1 } }, "names": ["pictures/zorb.webp"] } }
 // `texts`: in exactly this file exactly this text, letter for letter, whole, and no more often than the number says. `names`: a file
 // that may be called so; what is in it is looked at as always. Another folder, file or way to write it stays refused, and so do
@@ -231,6 +231,8 @@ function grantFor(folder) {
   if (['--grant', '--built'].some((n) => args.indexOf(n) !== args.lastIndexOf(n))) stop('one --built and one --grant, not more');
   const at = path.join(os.homedir(), '.config/orc-blood/grants.json'), name = after('--grant');
   let all = null;
+  // Whoever could write into it could let anything through.
+  if (process.env.ORC_BLOOD_GRANTS === undefined) { const s = fs.lstatSync(at, { throwIfNoEntry: false }); if (s && (!s.isFile() || s.uid !== os.userInfo().uid || s.mode & 0o077)) stop('~/.config/orc-blood/grants.json has to be a file of your own that nobody else can read or write: chmod 600'); }
   try { all = JSON.parse(process.env.ORC_BLOOD_GRANTS ?? fs.readFileSync(at, 'utf8')); } catch { stop('there are no grants that can be read. They stand in ~/.config/orc-blood/grants.json; the head of tools/guard.mjs says how.'); }
   const g = name && Object.hasOwn(all ?? {}, name) ? all[name] : null, object = (x) => x && typeof x === 'object' && !Array.isArray(x);
   // Written as it stands in the file: nothing in it means another letter.
