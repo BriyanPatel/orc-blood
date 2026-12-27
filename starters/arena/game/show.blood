@@ -102,7 +102,7 @@ fn look(mut g: Play) {
     s.now.give += ((if landed < 7 { 1.0f32 } else { 0.0 }) - s.now.give) * if landed < 7 { 0.36 } else { 0.17 }
 
     // the light goes on while the court rests
-    let hour = if g.state == .Won { 2.15f32 } else if g.rest > 0 { between(g.round.to_f32(), g.round.to_f32() - 1.0, soft(10.0, REST.to_f32(), g.rest.to_f32())) } else { g.round.to_f32() }
+    let hour = if g.state == .Won { 2.03f32 } else if g.rest > 0 { between(g.round.to_f32(), g.round.to_f32() - 1.0, soft(10.0, REST.to_f32(), g.rest.to_f32())) } else { g.round.to_f32() }
     s.day += (hour - s.day) * if g.state == .Won { 0.022 } else { 0.06 }
 
     let t = s.clock.to_f32() * kit.STEP

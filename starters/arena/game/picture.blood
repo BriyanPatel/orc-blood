@@ -18,10 +18,11 @@ const HEAT: u32 = 0xFF3A0C
 
 fn court(mut p: kit.Picture, g: Play) {
     let day = g.show.day
-    // at half past dusk there is hardly any light: then the moon takes the sun's place
+    // the sun fades to nothing by half past dusk, and only then the moon takes its place: nobody sees the shadows turn
     let moon = day > 2.5
     p.sun = if moon { kit.vec3(0.46, 0.66, 0.40) } else { kit.vec3(hours(day, -0.62, -0.80, -0.93, -0.96), hours(day, 0.70, 0.50, 0.30, 0.10), hours(day, 0.44, 0.30, 0.10, 0.05)) }
-    p.sun_color = if moon { kit.rgb(0x10131E).mix(kit.rgb(0x6C8AD2), (day - 2.5) * 2.0) } else { hour(day, 0xFFE9C6, 0xFFD898, 0xFFA45E, 0x000000) }
+    let dark = kit.rgb(0x000000)
+    p.sun_color = if moon { dark.mix(kit.rgb(0x6C8AD2), (day - 2.5) * 2.0) } else if day > 2.0 { kit.rgb(0xFFA45E).mix(dark, (day - 2.0) * 2.0) } else { hour(day, 0xFFE9C6, 0xFFD898, 0xFFA45E, 0xFFA45E) }
     p.sky = hour(day, 0x306CBC, 0x3578B8, 0x35509A, 0x070E26)
     p.horizon = hour(day, 0xB8D2E2, 0xEBDDBE, 0xFFB585, 0x1C2F58)
     p.shade = hours(day, 0.37, 0.37, 0.42, 0.34)
