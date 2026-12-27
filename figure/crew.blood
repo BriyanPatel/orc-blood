@@ -248,7 +248,7 @@ pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure, number: u32) -> bool
         let all: Vec<(u64, f32)> = []
         for t in 0..face.targets { let x = f.pose.morphs[b.model.nodes[face.node].first_morph + t] ; if x.abs() > 0.0005 { all.push((t, x)) } }
         if all.is_empty() { w.shapes.push(.None) ; continue }
-        all.sort_by { (p: (u64, f32), q: (u64, f32)) -> std.Ordering => if p.1.abs() > q.1.abs() { .Less } else if p.1.abs() < q.1.abs() { .Greater } else if p.0 < q.0 { .Less } else { .Greater } }
+        all.sort_by { (p: (u64, f32), q: (u64, f32)) -> std.Ordering => if p.1.abs() > q.1.abs() { .Less } else if p.1.abs() < q.1.abs() { .Greater } else if p.0 < q.0 { .Less } else if p.0 > q.0 { .Greater } else { .Equal } }
         w.shapes.push(.Some((w.rows.len() / 4).to_u32()))
         let many = std.num.min(all.len(), MOST_SHAPES)
         let own: [f32; 36] = [0.0; 36]

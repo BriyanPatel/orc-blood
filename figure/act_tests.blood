@@ -1,0 +1,93 @@
+namespace figure
+
+test "an act gives the same pose whatever was before, and the same as playing does" {
+    let b = of(heron(crooked()))?
+    let played = Figure.new(b)
+    let _ = played.play(b, "sway", 0.0)
+    for _ in 0..20 { played.step(b, DT) }
+    let once = Figure.new(b)
+    let act = Act { cues: [Cue { clip: "sway", at: 20.0 / 60.0 }] }
+    once.act(b, act)
+    assert close(spot(once.place(j(3))), spot(played.place(j(3))))
+    let busy = Figure.new(b)
+    let _ = busy.play(b, "bow", 0.0)
+    busy.look(j(4), v3(5.0, 1.0, 0.0), 1.0)
+    for _ in 0..50 { busy.step(b, DT) }
+    busy.act(b, Act { cues: [Cue { clip: "lift", at: 0.4 }], gazes: [Gaze { joint: "lamp", way: v3(1.0, 0.0, 0.0) }] })
+    busy.act(b, act)
+    for k in 0..6u64 { assert busy.place(j(k)).m == once.place(j(k)).m }
+}
+
+test "a cue repeats or stays at its end, and one that plays once over a joint comes and goes" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let at: Vec<model.Vec3> = []
+    // "lift" takes a second: its end, long after its end, and repeated
+    for (t, once) in [(0.9999f64, true), (77.0f64, true), (std.f64.INFINITY, true), (3.25f64, false), (0.25f64, false), (-1.0f64, false), (std.f64.NAN, false)] {
+        f.act(b, Act { cues: [Cue { clip: "lift", at: t, once }] })
+        at.push(spot(f.place(j(3))))
+    }
+    assert close(at[0], at[1]) && close(at[1], at[2]) && close(at[3], at[4]) && close(at[5], v3(0.0, 2.0, 1.0)) && close(at[6], at[5]) && !close(at[0], at[5])
+    let last = v3(0.0, 2.0, 1.0)
+    let most: f32 = 0.0
+    for k in 0..80u32 {
+        f.act(b, Act { cues: [], over: [Over { from: "boom", cues: [Cue { clip: "lift", at: k.to_f64() / 60.0, once: true }] }] })
+        let now = spot(f.place(j(3)))
+        assert now.minus(last).length() < 0.3
+        most = std.f32.max(most, now.y)
+        last = now
+    }
+    assert most > 2.5 && close(last, v3(0.0, 2.0, 1.0))
+}
+
+test "a gaze is a direction, and only as much of it as is asked for" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    f.at = v3(30.0, 0.0, 9.0)
+    f.size = 0.01
+    for (much, want) in [(0.0f32, 1.0f32), (0.5f32, 0.87758f32), (1.0f32, 0.5403f32), (std.f32.NAN, 1.0f32)] {
+        f.act(b, Act { cues: [], gazes: [Gaze { joint: "lamp", way: v3(-7.0, 0.0, 0.0), much, most: 1.0 }] })
+        assert (front(f, b, 4).z - want).abs() < 0.003
+    }
+    // something half a right angle away: half of the way is a quarter of it, though the limit is far
+    f.act(b, Act { cues: [], gazes: [Gaze { joint: "lamp", way: v3(1.0, 0.0, 1.0), much: 0.5, most: 3.0 }] })
+    assert (front(f, b, 4).z - 0.92388).abs() < 0.003
+}
+
+test "names that aren't there are told with those that are, and nothing else happens" {
+    let b = of(heron(crooked()))?
+    let f = Figure.new(b)
+    let act = Act { cues: [Cue { clip: "fly", at: 1.0 }], over: [Over { from: "tail", cues: [Cue { clip: "sway", at: 1.0 }] }], gazes: [Gaze { joint: "eye", way: v3(1.0, 0.0, 0.0) }] }
+    f.act(b, act)
+    assert close(spot(f.place(j(3))), v3(0.0, 2.0, 1.0))
+    let .Some(t) = b.lacks(act, "heron.glb") else { assert false; return }
+    assert t.what == "heron.glb has no clip called \"fly\"." && t.fix == "It has: sway, bow, lift."
+    let .Some(u) = b.lacks(Act { cues: [Cue { clip: "sway", at: 0.0 }], gazes: [Gaze { joint: "eye", way: v3(1.0, 0.0, 0.0) }] }, "heron.glb") else { assert false; return }
+    assert u.what.contains("joint called \"eye\"") && u.fix.contains("claw, lamp")
+    assert b.lacks(Act { cues: [Cue { clip: "sway", at: 0.0 }], gazes: [Gaze { joint: "lamp", way: v3(1.0, 0.0, 0.0) }] }, "x").is_none() && b.lacks_joint("claw", "x").is_none() && b.lacks_joint("paw", "x").is_some()
+}
+
+test "how tall it is comes from its corners, and what glows hangs on its joint" {
+    let m = heron(crooked())
+    m.materials = [model.Material { name: "ember", base_color: [1.0, 1.0, 1.0, 1.0], base_texture: .None, metallic: 0.0, roughness: 1.0, metal_rough_texture: .None, normal_texture: .None, normal_scale: 1.0, occlusion_texture: .None, occlusion_strength: 1.0, emissive: [1.0, 0.5, 0.0], emissive_texture: .None, specular: 1.0, alpha: .Opaque, double_sided: false, extras: "" }]
+    // a small glowing triangle, all of it on the lamp
+    let lamp = m.meshes[0].clone()
+    lamp.verts = []
+    for p in [v3(0.1, 2.5, 0.0), v3(-0.1, 2.5, 0.0), v3(0.0, 2.8, 0.0)] { for x in [p.x, p.y, p.z, 0.0f32, 0.0, 1.0, 0.0, 0.0] { lamp.verts.push(x) } }
+    lamp.skin = []
+    for _ in 0..3 { for x in [0u8, 4, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0] { lamp.skin.push(x) } }
+    lamp.primitives[0].material = .Some(0)
+    m.meshes.push(move lamp)
+    m.nodes.push(model.Node { name: "glass", parent: .None, rest: model.Trs {}, mesh: .Some(1), skin: .Some(0), first_morph: 0, extras: "" })
+    let b = of(move m)?
+    let box = b.at_rest()
+    assert close(box.lo, v3(-0.1, 0.0, 0.0)) && close(box.hi, v3(0.1, 2.8, 1.0))
+    let all = b.glows()
+    assert all.len() == 1 && all[0].joint == j(4) && (all[0].area - 0.03).abs() < 0.0001 && all[0].light == [1.0, 0.5, 0.0] && all[0].reach < 0.25
+    let f = Figure.new(b)
+    assert close(f.glows_at(all[0]), v3(0.0, 2.6, 0.0))
+    f.at = v3(5.0, 0.0, 0.0)
+    f.bend(j(1), about_y(0.41421356))
+    f.act(b, Act { cues: [] })
+    assert close(f.glows_at(all[0]), v3(5.0, 2.6, 0.0)) && of(heron(STRAIGHT))?.glows().is_empty() && f.around(b).is_empty()
+}

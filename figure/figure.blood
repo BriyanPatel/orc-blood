@@ -191,7 +191,7 @@ pub fn Figure.point(mut f: Figure, joint: Joint, next: Joint, to: model.Vec3, mo
 /// Back to what the clip does.
 pub fn Figure.look_away(mut f: Figure, joint: Joint) { for i in 0..f.aims.len() { if f.aims[i].joint == joint.node { f.aims[i].to = .None } } }
 
-priv fn Figure.aim(mut f: Figure, wanted: Aim) {
+fn Figure.aim(mut f: Figure, wanted: Aim) {
     if wanted.joint >= f.pose.local.len() { return }
     let a = wanted
     a.most = if a.most > 0.0 { std.f32.min(a.most, 3.1415927) } else { 0.0 }
@@ -269,7 +269,7 @@ priv fn Figure.stand(mut f: Figure, b: Body, dt: f64) {
     f.lay_out(b, false)
     f.aims.retain { a => a.to.is_some() || a.now.w.abs() < 0.999999 }
 }
-priv fn Figure.lay_out(mut f: Figure, b: Body, ask: bool) {
+fn Figure.lay_out(mut f: Figure, b: Body, ask: bool) {
     f.places.clear()
     for i in 0..b.model.nodes.len() {
         let above = if b.model.nodes[i].parent is .Some(p) { f.places[p] } else { model.Affine.identity() }
@@ -311,8 +311,8 @@ priv fn Figure.wish(f: Figure, b: Body, a: Aim, own: model.Trs, above: model.Aff
 // --- places ---
 
 /// Its size, place and turn as they can be used, whatever was written there.
-priv fn Figure.sized(f: Figure) -> f32 { if f.size > 0.0 && f.size < 1000000.0 { f.size } else { 0.0 } }
-priv fn Figure.stood(f: Figure) -> model.Vec3 { if f.at.x.is_finite() && f.at.y.is_finite() && f.at.z.is_finite() { f.at } else { model.Vec3 {} } }
+fn Figure.sized(f: Figure) -> f32 { if f.size > 0.0 && f.size < 1000000.0 { f.size } else { 0.0 } }
+fn Figure.stood(f: Figure) -> model.Vec3 { if f.at.x.is_finite() && f.at.y.is_finite() && f.at.z.is_finite() { f.at } else { model.Vec3 {} } }
 priv fn Figure.turned(f: Figure) -> model.Quat { let l = f.turn.dot(f.turn) ; if l > 0.000001 && l < 1000000.0 { f.turn.normalized() } else { model.Quat {} } }
 
 /// The figure in the world.
