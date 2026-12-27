@@ -82,6 +82,10 @@ pub fn Body.lacks(b: Body, a: Act, file: str) -> Option<Trouble> {
     let joints: Vec<str> = []
     for o in a.over { joints.push(o.from.clone()) ; for q in o.cues { clips.push(q.clip.clone()) } }
     for g in a.gazes { joints.push(g.joint.clone()) }
+    b.lacks_names(clips, joints, file)
+}
+/// The same for names alone: all that a game ever asked for, for example.
+pub fn Body.lacks_names(b: Body, clips: [str], joints: [str], file: str) -> Option<Trouble> {
     for n in clips { if b.model.find_clip(n).is_none() { return .Some(missing("clip", n, file, b.clips())) } }
     for n in joints { if b.model.find_node(n).is_none() { return .Some(missing("joint", n, file, b.joints())) } }
     .None
@@ -99,8 +103,13 @@ priv fn missing(what: str, name: str, file: str, have: [str]) -> Trouble {
 
 /// The box round the whole body at rest, by its real corners, in the units of the file: how tall it is, and how far below its origin its feet are.
 pub fn Body.at_rest(b: Body) -> model.Box3 {
-    let f = Figure.new(b)
     let out = model.Box3 {}
+    for p in b.corners_at_rest() { out.add(p) }
+    out
+}
+fn Body.corners_at_rest(b: Body) -> Vec<model.Vec3> {
+    let f = Figure.new(b)
+    let out: Vec<model.Vec3> = []
     let (palette, corners): (Vec<f32>, Vec<f32>) = ([], [])
     for i in 0..b.model.nodes.len() {
         let .Some(which) = b.model.nodes[i].mesh else { continue }
@@ -109,13 +118,13 @@ pub fn Body.at_rest(b: Body) -> model.Box3 {
             palette.clear()
             let _ = b.model.add_palette(s, f.places, mut palette)
             mesh.skinned(palette, [m.weight for m in mesh.morphs], mut corners)
-            for v in 0..corners.len() / 6 { out.add(model.Vec3 { x: corners[v * 6], y: corners[v * 6 + 1], z: corners[v * 6 + 2] }) }
-        } else { 
+            for v in 0..corners.len() / 6 { out.push(model.Vec3 { x: corners[v * 6], y: corners[v * 6 + 1], z: corners[v * 6 + 2] }) }
+        } else {
             for v in 0..mesh.verts.len() / model.VERT_FLOATS {
                 let k = v * model.VERT_FLOATS
                 let p = model.Vec3 { x: mesh.verts[k], y: mesh.verts[k + 1], z: mesh.verts[k + 2] }
                 for m in mesh.morphs { if m.weight != 0.0 { p = p.plus(model.Vec3 { x: m.positions[v * 3], y: m.positions[v * 3 + 1], z: m.positions[v * 3 + 2] }.times(m.weight)) } }
-                out.add(f.places[i].point(p))
+                out.push(f.places[i].point(p))
             }
         }
     }

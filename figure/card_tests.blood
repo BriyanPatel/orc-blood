@@ -1,0 +1,37 @@
+namespace figure
+
+test "a card has what a game has to spell, and says nothing about the front when it can't be told" {
+    let b = of(heron(crooked()))?
+    let c = b.card()
+    let doc = std.json.Doc.parse(c) catch { _ => { assert false; return } }
+    let r = doc.root()
+    let (.Some(clips), .Some(joints), .Some(tall), .Some(faces)) = (r.get("clips"), r.get("joints"), r.get("tall"), r.get("faces")) else { assert false; return }
+    assert clips.len() == 3 && joints.len() == 6 && tall.as_str() == .Some("2.5") && faces.as_str() == .Some("") && b.resting() == ""
+    let named = heron(STRAIGHT)
+    named.clips[1].name = "Hero_STANDING_v2"
+    assert of(move named)?.card().contains("\"resting\":\"Hero_STANDING_v2\"")
+    assert c.contains("\"sway\"") && c.contains("\"seconds\":\"2\"")
+    let .Some(t) = b.lacks_names(["sway", "swy"], ["claw"], "heron.glb") else { assert false; return }
+    assert t.what.contains("\"swy\"") && b.lacks_names(["sway"], ["claw", "lamp"], "heron.glb").is_none()
+}
+
+test "feet that reach ahead of the shins say where the front is" {
+    for (way, says) in [(v3(0.0, 0.0, 1.0), "+z"), (v3(0.0, 0.0, -1.0), "-z"), (v3(1.0, 0.0, 0.0), "+x"), (v3(-1.0, 0.0, 0.0), "-x")] {
+        let m = heron(STRAIGHT)
+        // two feet and two shins on the foot joint, and a top
+        let places: Vec<model.Vec3> = []
+        for side in [-1.0f32, 1.0] {
+            let out = v3(way.z, 0.0, way.x).times(side * 0.15)
+            for p in [out.plus(way.times(0.2)), out.plus(way.times(-0.05)), out.plus(v3(0.0, 0.3, 0.0))] { places.push(p) }
+        }
+        for p in [v3(0.0, 2.0, 0.0), v3(0.1, 2.0, 0.0), v3(0.0, 1.9, 0.1)] { places.push(p) }
+        m.meshes[0].verts = []
+        m.meshes[0].skin = []
+        for p in places { for x in [p.x, p.y, p.z, 0.0f32, 1.0, 0.0, 0.0, 0.0] { m.meshes[0].verts.push(x) } ; for x in [0u8, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0] { m.meshes[0].skin.push(x) } }
+        m.meshes[0].indices = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        m.meshes[0].primitives[0].index_count = 9
+        m.meshes[0].primitives[0].vertex_count = 9
+        let b = of(move m)?
+        assert b.card().contains("\"faces\":\"$says\"")
+    }
+}

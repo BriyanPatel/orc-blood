@@ -8,6 +8,7 @@
     "addresses": ["ian@cygnus.com", "kpdecker@gmail.com"]
   },
   "cli/web/letters.ttf": { "from": "The Barlow Project Authors, github.com/jpt/barlow (Barlow Semi Condensed SemiBold)", "licence": "OFL-1.1" },
+  "figure/files/strider.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/arena/assets/arch.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/arena/assets/beam.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/arena/assets/boot.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
