@@ -8,6 +8,9 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### New
+- What Blood keeps of its builds stays below 5 GB, or what `ORC_CACHE_GB` or `~/.config/orc-blood/cache-gb` says: after a build, `orc` removes what belongs to deleted folders and then what was not used for longest. `orc doctor` says how much it is, and `orc doctor --clean` clears it. What 0.1.0 has left there counts only from the next build of its game on, and what belongs to games you have deleted since stays. To be rid of that, delete the folder `cache` in `~/.local/share/orc-blood` once, while no `orc` runs: the next build of each game makes its part anew and takes longer.
+
 ### Mended
 - `AGENTS.md` of a game says how a win is recorded with `auto()`, and what to tell a person who has never used a terminal.
 

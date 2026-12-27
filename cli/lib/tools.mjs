@@ -8,8 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { afterBuild, working } from './cache.mjs';
 import { inLine } from './line.mjs';
-import { mayWrite, stopped } from './say.mjs';
+import { mayWrite, stopped, tell } from './say.mjs';
 import { unzip } from './unzip.mjs';
 
 export const BLOOD = '0.0.23';
@@ -195,7 +196,8 @@ export function bloodEnv({ wasm = false } = {}, from = process.env) {
     BLOOD_CACHE_DIR: path.join(HOME, `cache/blood-${BLOOD}`),
     // Not inside the other one: Blood throws old things out there, and a game's fetched packages would go with them.
     BLOOD_PKG_CACHE: path.join(HOME, `packages/blood-${BLOOD}`),
-    BLOOD_CACHE_MAX_GB: from.BLOOD_CACHE_MAX_GB || '2',      // it never tidies up without a limit
+    // Only for what all folders share. The whole cache has its ceiling in cache.mjs.
+    BLOOD_CACHE_MAX_GB: from.BLOOD_CACHE_MAX_GB || '2',
     BLOOD_TOOLCHAIN: 'local',
     BLOOD_CALLS: 'off',
   });
@@ -209,14 +211,18 @@ export function bloodEnv({ wasm = false } = {}, from = process.env) {
   return env;
 }
 
+const KEEPS = ['build', 'test', 'check'];      // what fills the cache
 /** Runs Blood in a folder: { code, out, err }. */
-export function runBlood(args, { cwd, wasm = false } = {}) {
+export async function runBlood(args, { cwd = process.cwd(), wasm = false } = {}) {
   if (!pins) throw stopped(`orc knows no Blood for ${systemName}`, 'Use Linux on x86-64 or a Mac with Apple silicon.', 'system');
   for (const part of wasm ? ['blood', 'llvm'] : ['blood']) { const w = wrong(part); if (w) throw stopped(`${PARTS[part].name} ${w}`, 'Run: orc doctor --install', part); }
   const env = bloodEnv({ wasm });
   mayWrite(env.BLOOD_CACHE_DIR);
-  return new Promise((done, fail) => {
+  // So that nobody who tidies the cache takes this folder's store away meanwhile.
+  const mark = await working(cwd, env.BLOOD_CACHE_DIR).catch((e) => { tell(`Blood's cache can't be marked as in use: ${e.message}`); return { runs() {}, ends() {} }; });
+  const answer = await new Promise((done, fail) => {
     const child = spawn(programOf('blood'), args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    if (child.pid) mark.runs(child.pid);
     const parts = { out: [], err: [] };
     child.stdout.on('data', (d) => parts.out.push(d));
     child.stderr.on('data', (d) => parts.err.push(d));
@@ -227,7 +233,9 @@ export function runBlood(args, { cwd, wasm = false } = {}) {
       process.off('exit', end);
       done({ code: code ?? 1, signal, out: Buffer.concat(parts.out).toString(), err: Buffer.concat(parts.err).toString() });
     });
-  });
+  }).finally(mark.ends);
+  if (KEEPS.includes(args.find((a) => !a.startsWith('-')))) afterBuild(cwd, env.BLOOD_CACHE_DIR);
+  return answer;
 }
 
 /** The version of the system's clang, or 0. Only `blood test` needs it: tests run as a program of this computer. */

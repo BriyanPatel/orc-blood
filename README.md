@@ -80,7 +80,7 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences. Asks whose each model, picture, sound and font is. You put it online yourself |
-| `doctor` | What is missing on this computer, and brings it |
+| `doctor` | What is missing on this computer, and brings it. How much disk the builds take, and clears it |
 | `blood` | The guide to the language, for your agent |
 
 Games have models, figures that move by the clips in their file, light and shadows, sounds, text and bars on the screen, walking and jumping, a camera that follows, and simple solids to bump into. The kit makes fourteen sounds by numbers, and a game can bring files of its own, `.wav` or `.mp3`, also for music. Both starters have sounds and music, and M mutes them. `orc help` says more about each command.
