@@ -93,7 +93,8 @@ priv fn close_by(a: [f32; 3], b: [f32; 3]) -> bool {
 }
 
 /// How fast a clip's feet go over the ground, in its own heights a second: a sole that is down goes back as fast as the body has to go ahead. 0 when they
-/// stand, or when it has no feet that tell. Near enough for an actor's `pace`, not exact: 0.56 for a walk is 1 m/s at 1.8 m.
+/// stand, or when it has no feet that tell. Near enough for an actor's `pace` in a walk, less so in a run, whose feet are down
+/// only for moments. 0.56 is 1 m/s at 1.8 m.
 pub fn Body.goes(b: Body, clip: str) -> f32 {
     let (.Some(c), rest) = (b.model.find_clip(clip), b.at_rest()) else { return 0.0 }
     let (tall, long) = (rest.hi.y - rest.lo.y, b.model.clips[c].length)
@@ -180,7 +181,8 @@ pub fn Body.card(b: Body) -> str {
         w.begin_object()
         w.key("name") ; w.str(c.name)
         w.key("seconds") ; w.str(short(c.length.to_f32()))
-        w.key("goes") ; w.str(if b.goes(c.name) > 0.0 { short(b.goes(c.name)) } else { "" })
+        let goes = b.goes(c.name)
+        w.key("goes") ; w.str(if goes > 0.0 { short(goes) } else { "" })
         w.key("moves")
         w.begin_array()
         for n in b.moves(c.name) { w.str(n) }

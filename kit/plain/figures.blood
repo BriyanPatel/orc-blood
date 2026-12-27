@@ -157,7 +157,8 @@ fn Cast.pose(mut c: Cast, mut picture: kit.Picture, mut p: Painter) {
         if !joint.is_there() { continue }
         let m = g.figure.holds(g.body, joint).m
         // the hand's axes are the figure's at rest; ahead is -z in the kit, and the file's front there
-        let turn = file_way(h.by.front).then(turn_of(m))
+        // what hangs has the figure's way and is upright
+        let turn = if h.hangs { kit.turn_about(kit.UP, h.by.seen(picture.between).yaw) } else { file_way(h.by.front).then(turn_of(m)) }
         let t = h.thing
         t.at = kit.vec3(m[3], m[7], m[11]).plus(turn.apply(h.thing.at))
         t.turn = h.thing.turn.then(turn)

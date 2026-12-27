@@ -43,6 +43,7 @@ fn Set2.shows(mut s: Set2, move picture: kit.Picture) -> Vec<Command> {
 /// Where a point on a joint is in the world.
 fn Set2.spot(s: Set2, role: u64, joint: str, at: model.Vec3) -> kit.Vec3 { let g = s.cast.roles[role].guest[0] ; let p = g.figure.place(g.body.joint(joint)).point(at) ; kit.vec3(p.x, p.y, p.z) }
 fn Set2.held(mut s: Set2, who: kit.Actor, thing: kit.Thing) -> kit.Thing { let q = kit.Picture.new() ; q.held(who, "hand", thing) ; s.cast.pose(mut q, mut s.p) ; q.things[0] }
+fn Set2.hung(mut s: Set2, who: kit.Actor, thing: kit.Thing) -> kit.Thing { let q = kit.Picture.new() ; q.hangs(who, "hand", thing) ; s.cast.pose(mut q, mut s.p) ; q.things[0] }
 fn close_to(a: kit.Vec3, b: kit.Vec3) -> bool { a.minus(b).length() < 0.0005 }
 fn post(tall: f32, at: kit.Vec3) -> kit.Actor { kit.actor("post.glb", tall, at) }
 
@@ -120,6 +121,39 @@ test "what a hand holds goes with it, in metres, and its front is the figure's" 
     assert close_to(v.at, kit.vec3(0.1, 1.6, 0.0)) && close_to(v.turn.apply(kit.AHEAD), kit.RIGHT) && v.turn.apply(kit.UP).y.abs() < 0.001
     assert s.p.wrong.is_empty()
 }
+test "what hangs stays upright below the hand while the arm goes up, whichever front the file has" {
+    for (front, side) in [(kit.vec3(0.0, 0.0, 1.0), 0.5f32), (kit.vec3(0.0, 0.0, -1.0), -0.5)] {
+        let s = a_stage(0)
+        let place = kit.Vec3 {}
+        let a = post(2.0, place)
+        a.front = front
+        a.step(place, kit.AHEAD)
+        // 20 cm below and 10 cm ahead, itself leaning a little
+        let lean = kit.turn_about(kit.AHEAD, 0.3)
+        let thing = kit.Thing { shape: .Box, at: kit.vec3(0.0, -0.2, -0.1), turn: lean }
+        let t = s.hung(a, thing)
+        assert close_to(t.at, kit.vec3(side, 0.9, -0.1)) && close_to(t.turn.apply(kit.UP), lean.apply(kit.UP))
+        // the arm is up: the hand is above its shoulder
+        a.play_once("Raise")
+        a.step(place, kit.AHEAD)
+        for _ in 0..90u32 { a.play_once("Raise") ; a.step(place, kit.AHEAD) }
+        let u = s.hung(a, thing)
+        assert close_to(u.at, kit.vec3(0.0, 1.4, -0.1)) && close_to(u.turn.apply(kit.UP), lean.apply(kit.UP))
+        // it goes round with the figure
+        a.jump_to(place)
+        a.play_once("Raise")
+        a.step(place, kit.RIGHT)
+        let w = s.hung(a, thing)
+        assert close_to(w.at.minus(kit.vec3(0.0, w.at.y, 0.0)), kit.vec3(0.1, 0.0, 0.0)) && close_to(w.turn.apply(kit.AHEAD), kit.RIGHT)
+        // between two steps it has the way that the figure has there
+        a.step(place, kit.AHEAD)
+        let (q, now) = (kit.Picture.new(), a.seen(0.5).yaw)
+        q.between = 0.5
+        q.hangs(a, "hand", thing)
+        s.cast.pose(mut q, mut s.p)
+        assert close_to(q.things[0].turn.apply(kit.AHEAD), kit.way_of(now, 0.0)) && s.p.wrong.is_empty()
+    }
+}
 test "what is held keeps its front and its up, whichever front the file has" {
     // the hand is at -x in the file: on the right of a front at +z, on the left of one at -z, ahead of one at -x, behind one at +x
     for (front, hand) in [(kit.vec3(0.0, 0.0, 1.0), kit.vec3(0.5, 1.1, 0.0)), (kit.vec3(0.0, 0.0, -1.0), kit.vec3(-0.5, 1.1, 0.0)), (kit.vec3(-1.0, 0.0, 0.0), kit.vec3(0.0, 1.1, -0.5)), (kit.vec3(1.0, 0.0, 0.0), kit.vec3(0.0, 1.1, 0.5))] {
@@ -166,6 +200,7 @@ test "a name that the file doesn't have is told with those that are there, also 
     let joint = told({ q => let a = post(1.0, kit.Vec3 {}) ; a.look("nose", kit.UP) ; q.actor(a) })
     assert joint.contains("\"nose\"") && joint.contains("hand")
     assert told({ q => q.held(post(1.0, kit.Vec3 {}), "hnad", kit.Thing { shape: .Box, at: kit.Vec3 {} }) }).contains("\"hnad\"")
+    assert told({ q => q.hangs(post(1.0, kit.Vec3 {}), "hnad", kit.Thing { shape: .Box, at: kit.Vec3 {} }) }).contains("\"hnad\"")
     assert told({ q => q.actor(kit.actor("other.glb", 1.0, kit.Vec3 {})) }).contains("`figures`")
     // holding a limb still with a clip that doesn't move it is no mistake
     assert told({ q => let a = post(1.0, kit.Vec3 {}) ; a.play_on("hat", "Raise") ; q.actor(a) }).is_empty()

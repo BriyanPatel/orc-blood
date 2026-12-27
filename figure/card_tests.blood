@@ -33,6 +33,18 @@ test "a card says which joints a clip moves, and not those that only stand in it
     assert b.card().contains("\"moves\":[\"boom\",\"lamp\"]")
 }
 
+test "a card says how fast a clip's feet go, in heights a second" {
+    let m = heron(STRAIGHT)
+    // down and back for half a second, a metre, then up and ahead again; it is 2.5 m tall
+    let (times, values) = (m.clips[0].times.len(), m.clips[0].values.len())
+    for t in [0.0f32, 0.5, 0.75, 1.0] { m.clips[0].times.push(t) }
+    for x in [0.0f32, 0.0, 0.5, 0.0, 0.0, -0.5, 0.0, 0.5, 0.0, 0.0, 0.0, 0.5] { m.clips[0].values.push(x) }
+    m.clips[0].tracks.push(model.Track { node: 0, path: .Move, step: false, first_key: times, keys: 4, first_value: values })
+    let b = of(move m)?
+    assert (b.goes("sway") - 0.8).abs() < 0.01 && b.goes("bow") == 0.0 && b.goes("fly") == 0.0
+    assert b.card().contains("\"goes\":\"0.8") && b.card().contains("\"goes\":\"\"")
+}
+
 test "feet that reach ahead of the shins say where the front is" {
     for (way, says) in [(v3(0.0, 0.0, 1.0), "+z"), (v3(0.0, 0.0, -1.0), "-z"), (v3(1.0, 0.0, 0.0), "+x"), (v3(-1.0, 0.0, 0.0), "-x")] {
         let m = heron(STRAIGHT)
