@@ -11,6 +11,7 @@ import { inLine } from './line.mjs';
 import { NOBODY } from './new.mjs';
 import { filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
 import { options, stopped } from './say.mjs';
+import { uncredited } from './sound.mjs';
 import { BLOOD, folderOf } from './tools.mjs';
 import { visit } from './visit.mjs';
 
@@ -19,6 +20,7 @@ export const help = `orc publish [--out FOLDER] [--json]
   has never been there. A game with a fault is not published.
   In the folder: the page, the game, its assets, and licences.html with everybody whose work is in it. Write into
   CREDITS.md in the game's folder who made the game and what in assets/ is by others: it comes first on that page.
+  Every .wav and .mp3 in assets/ needs a line there that says whose it is, or the game isn't published.
   Nothing is put online. Upload the folder to any web host that has https; no special settings are needed.`;
 
 const html = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -93,7 +95,7 @@ function privacy(folder) {
     const texts = readable(fs.readFileSync(path.join(folder, f)));
     for (const [what, re] of PRIVATE) if (texts.some((t) => re.test(t) || (re === PRIVATE[0][1] && home.length > 4 && t.includes(home)))) problems.push({ where: f, what: `${what} stands in it`, fix: 'Everybody who plays could read it. Take it out of the game, or export the file anew without it.' });
     // On the page of licences addresses belong to the notices.
-    if (f !== 'licences.html' && MAIL.test(texts[0]) && !/\.(png|jpe?g|glb|wasm|ttf|woff2?)$/i.test(f)) hints.push({ where: f, what: 'there is a mail address in it', fix: 'Everybody who plays can read it. Take it out.' });
+    if (f !== 'licences.html' && MAIL.test(texts[0]) && !/\.(png|jpe?g|glb|wav|mp3|wasm|ttf|woff2?)$/i.test(f)) hints.push({ where: f, what: 'there is a mail address in it', fix: 'Everybody who plays can read it. Take it out.' });
   }
   return { problems, hints };
 }
@@ -125,14 +127,15 @@ export async function publish(argv) {
   return inLine(game, 'orc publish', async () => {
     const { answer, made } = await judge(game, false);
     if (answer.verdict !== 'pass') return { ...answer, lines: [...answer.lines, 'Nothing was published: first the game has to be without a fault.'] };
-    const { about } = new Game(made.module);
+    const { about, sounds } = new Game(made.module), whose = uncredited(game);
+    if (whose.length) return { ...answer, verdict: 'fail', problems: whose, lines: [...answer.lines, 'Nothing was published: first CREDITS.md has to say whose the sounds are.'] };
     fs.rmSync(stage, { recursive: true, force: true });
     const hints = writeFolder(game, stage, made.bytes, about), files = filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size })), total = files.reduce((n, f) => n + f.bytes, 0);
     const own = privacy(stage), { problems } = own;
     hints.push(...own.hints);
     for (const f of files) if (f.bytes > 25e6) hints.push({ where: f.file, what: `it is ${MB(f.bytes)}`, fix: 'Some hosts take no file over 25 MB. Make it smaller, or ask your host.' });
     if (total > 30e6) hints.push({ where: 'the folder', what: `it is ${MB(total)}`, fix: 'Whoever plays has to wait for it. Smaller pictures and models help most.' });
-    const seen = problems.length ? null : await visit(stage, about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8));
+    const seen = problems.length ? null : await visit(stage, about.actions.flatMap((a) => a.keys.slice(0, 1)).slice(0, 8), sounds.filter((s) => s.file).map((s) => `assets/${s.file}`));
     if (seen) problems.push(...seen.problems);
     const lines = [...answer.lines];
     if (problems.length) return { verdict: 'fail', checks: answer.checks, problems, hints, lines: [...lines, 'Nothing was published.'] };
@@ -140,6 +143,6 @@ export async function publish(argv) {
     const shown = named.out ?? short(game, to);
     if (kept.length) lines.push(`Left as they were, because orc didn't write them: ${kept.slice(0, 5).join(', ')}${kept.length > 5 ? `, and ${kept.length - 5} more` : ''}`);
     lines.push(`${shown}/: ${files.length} files, ${MB(total)}; a visitor's first visit asks for ${MB(seen.bytes)}, and the first picture was there`, 'Nothing is online yet. Upload this folder to any web host with https; it needs no settings.');
-    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, 'your web host itself: open the address once when it is there'], lines };
+    return { verdict: 'pass', folder: shown, name: about.name, files, bytes: total, ...(kept.length && { leftAlone: kept }), firstVisit: { bytes: seen.bytes, files: seen.asked }, checks: answer.checks, problems: [], hints, unchecked: [...answer.unchecked, ...(files.some((f) => /\.(wav|mp3)$/i.test(f.file)) ? ['whether what CREDITS.md says of the sounds is true, and whether their licences allow this game'] : []), 'your web host itself: open the address once when it is there'], lines };
   });
 }

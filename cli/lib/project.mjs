@@ -123,6 +123,7 @@ export function reader(game) {
         // One of the folders on the way may be the link, and not the file itself.
         const parts = ['assets', ...name.split('/')], link = parts.some((_, i) => fs.lstatSync(path.join(game, ...parts.slice(0, i + 1)), { throwIfNoEntry: false })?.isSymbolicLink());
         if (link) return { where: `assets/${name}`, what: 'the game asks for this file, and it lies behind a link', fix: 'Put the file itself there. Links are not followed, because what they lead to is not a part of the game.' };
+        if (name.startsWith('assets/') && names.has(name.slice(7))) return { where: name, what: 'the game asks for it as if there were a second folder assets/ in assets/', fix: `Names begin below assets/: write "${name.slice(7)}".` };
         const near = [...names].find((n) => n.toLowerCase() === name.toLowerCase()) ?? [...names].find((n) => path.posix.basename(n) === path.posix.basename(name));
         return { where: `assets/${name}`, what: 'the game asks for this file, and it is not there', fix: near ? `There is assets/${near}. Give both the same name.` : 'Put the file there, or take its name out of the game.' };
       });

@@ -9,7 +9,7 @@ import { bringPackages, build, filesIn, findGame, fromBlood, isGameError, short,
 import { runPlay } from './run.mjs';
 import { options, stopped } from './say.mjs';
 import { emptiness } from './see.mjs';
-import { heardOf } from './sound.mjs';
+import { heardOf, uncredited } from './sound.mjs';
 import { Stage } from './stage.mjs';
 import { BLOOD, runBlood, systemClang } from './tools.mjs';
 
@@ -121,7 +121,7 @@ export async function judge(game, quick) {
   if (!made.module) return answer(rest('the game doesn\'t build yet'));
 
   let heard;
-  try { heard = heardOf(made.module); } catch (e) {
+  try { heard = await heardOf(game, made.module); } catch (e) {
     if (!isGameError(e)) throw e;
     // Nothing that runs the game gets past this: said once is enough.
     problems.push({ where: 'the sounds', what: e.message, fix: e.fix });
@@ -129,7 +129,8 @@ export async function judge(game, quick) {
     return answer(rest('the game doesn\'t start with such sounds'));
   }
   problems.push(...heard.problems);
-  if (heard.list.length) add('sounds', heard.problems, 'each made once and measured: not empty, not clipped, no tick at an end');
+  if (heard.list.length) add('sounds', heard.problems, 'each made or read once and measured: not empty, not clipped, no tick at an end');
+  notes.push(...heard.unchecked, ...uncredited(game).map((u) => `whose a sound is: ${u.what}, and orc publish asks for it. ${u.fix}`));
   if (heard.hints.length) notes.push(`how the sounds are: orc sound has ${heard.hints.length} ${heard.hints.length === 1 ? 'hint' : 'hints'}`);
 
   // These three don't touch each other's files, so they go side by side.

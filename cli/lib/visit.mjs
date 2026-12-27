@@ -9,12 +9,12 @@ import { stopped } from './say.mjs';
 import { Stage } from './stage.mjs';
 
 // What every web host knows. It doesn't know .wasm, .glb and the like, and the page has to live with that.
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.txt': 'text/plain' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain' };
 const PLACE = '/somebody/games/this-one/', PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
 const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 
-/** `keys`: browser names of keys to try. { problems, seconds, asked, bytes } */
-export async function visit(folder, keys = []) {
+/** `keys`: browser names of keys to try. `later`: files that the page asks for once the game stands, and that belong to a first visit. { problems, seconds, asked, bytes } */
+export async function visit(folder, keys = [], later = []) {
   const there = new Set(filesIn(folder)), asked = new Set(), problems = [], wrong = (where, what, fix) => { if (!problems.some((p) => p.where === where && p.what === what)) problems.push({ where, what, fix }); };
   let bytes = 0;
   const server = http.createServer((ask, answer) => {
@@ -51,6 +51,8 @@ export async function visit(folder, keys = []) {
       if (keys.length) await page.mouse.click(320, 180);
       for (const k of keys) { await (k.startsWith('Mouse') ? page.mouse.down() : page.keyboard.down(k)); await wait(120); await (k.startsWith('Mouse') ? page.mouse.up() : page.keyboard.up(k)); }
       await wait(300);
+      // no longer than a quick page needs, for one that never asks has nothing wrong in it
+      for (let i = 0; i < 100 && !later.every((f) => asked.has(f) || problems.some((p) => p.where === f)); i++) await wait(100);
       const why = await stopped();
       if (why) wrong('the page', `the game stops while somebody plays: ${why.replaceAll('\n', ' ')}`, 'Play the same with: orc play');
       return seconds;

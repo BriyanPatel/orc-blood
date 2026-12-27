@@ -3,10 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Instance, makeSound, readSounds } from '../web/game.js';
-import { RATE } from '../web/sound.js';
+import { RATE, decoded, softened } from '../web/sound.js';
+import { launch } from './browser.mjs';
 import { inLine } from './line.mjs';
 import { png } from './png.mjs';
-import { build, findGame, isGameError, short } from './project.mjs';
+import { build, filesIn, findGame, isGameError, reader, short } from './project.mjs';
 import { options, stopped } from './say.mjs';
 
 export const help = `orc sound [NAME...] [--json]
@@ -14,6 +15,8 @@ export const help = `orc sound [NAME...] [--json]
   low (below 250 Hz), middle and high (above 2000 Hz), how much a laptop's small speakers carry well (150 to 1500 Hz),
   and its strongest tones. It finds what is clipped, silent, ticks at
   an end, or beeps, and loops whose end doesn't fit their beginning.
+  Files of the game's own (.sound_file, .loop_file in its about) are read by the browser and measured like the others, and
+  CREDITS.md has to say whose each is before orc publish takes the game: - assets/rain.wav: WHO MADE IT, WHERE FROM, LICENCE
   With names it also writes, for each, .orc/sound/NAME.png (above the wave, below the tones over time, 20 Hz at the bottom
   and 20,000 Hz at the top, brighter is louder) and .orc/sound/NAME.wav to listen to.
   Which sounds a play asks for: orc play win --watch sound.pass, or in the play: expect sound.pass >= 3`;
@@ -77,41 +80,111 @@ export function measure(x, loops = false) {
   };
 }
 
-/** { problems, hints } of one sound. */
-export function judged(name, m, loops) {
+const OTHER = 'Play it with another pitch in `kit.How`, or take another file.';
+/** { problems, hints } of one sound. Of a file less is a fault: whoever has a finished recording can't always mend it. */
+export function judged(name, m, loops, file = null) {
   const problems = [], hints = [], wrong = (what, fix) => problems.push({ where: name, what, fix }), look = (what, fix) => hints.push({ where: name, what, fix });
   if (m.odd) wrong(`${m.odd} of its samples are infinite or no number`, 'Something is divided by 0 where it is made.');
-  else if (!m.samples || m.peak < 0.01) wrong('nothing is to be heard of it', 'Give it a `like` that makes a sound, and look at its numbers.');
+  else if (!m.samples || m.peak < 0.01) wrong('nothing is to be heard of it', file ? 'The file is empty or almost silent. Take another one.' : 'Give it a `like` that makes a sound, and look at its numbers.');
   else {
-    if (m.clipped) wrong(`${m.clipped} samples are at the very top: it is clipped, and that crackles`, 'Make it less loud. `kit.Tone` never does that; a sound of your own has to stay below 1.');
+    if (m.clipped && file) look(`${m.clipped} samples are at the very top: it may be cut off there, and that crackles`, 'Many finished recordings touch the top, and most of them sound fine. If somebody hears it crackle, take one that is less loud.');
+    else if (m.clipped) wrong(`${m.clipped} samples are at the very top: it is clipped, and that crackles`, 'Make it less loud. `kit.Tone` never does that; a sound of your own has to stay below 1.');
     if (!loops && (m.begins > 0.02 || m.ends > 0.02)) wrong(`it ${m.begins > 0.02 ? 'begins' : 'ends'} in the middle of a wave (${Math.max(m.begins, m.ends)}), and that is a tick`, 'Let it come and go within a few thousandths of a second.');
-    if (loops && m.seam > m.step * 1.5 + 0.002) wrong(`its end doesn't fit its beginning: a jump of ${m.seam}, and the biggest one inside is ${m.step}`, 'Lay what comes after the end softly over the beginning.');
-    if (m.offset > 0.02) wrong(`it lies ${m.offset} beside the middle, and that is a knock when it begins and ends`, 'Take what is below 20 Hz out of it.');
-    if (m.one > 92 && m.tones[0] > 250) look(`${m.one} % of it is one tone of ${m.tones[0]} Hz: that is a beep`, 'Give it more body and more rough, or build it on another `like`.');
-    if (m.carried < 25 && m.low > 50) look(`only ${m.carried} % of it lies between 150 and 1500 Hz and ${m.low} % below 250 Hz: the small speakers of a laptop hardly play it`, 'More rough or bright, less body, or a higher pitch.');
-    if (m.high > 85) look(`${m.high} % of it lies above 2000 Hz: that is thin and sharp`, 'More body, less bright.');
+    if (loops && m.seam > m.step * 1.5 + 0.002) (file ? look : wrong)(`its end doesn't fit its beginning: a jump of ${m.seam}, and the biggest one inside is ${m.step}`, file && /\.mp3$/i.test(file) ? 'Make a .wav of it: an .mp3 often gets a short silence at its beginning.' : 'Lay what comes after the end softly over the beginning.');
+    if (m.offset > 0.02) (file ? look : wrong)(`it lies ${m.offset} beside the middle, and that is a knock when it begins and ends`, `Take what is below 20 Hz out of it.${file ? ' With ffmpeg: -af highpass=f=20' : ''}`);
+    if (m.one > 92 && m.tones[0] > 250) look(`${m.one} % of it is one tone of ${m.tones[0]} Hz: that is a beep`, file ? OTHER : 'Give it more body and more rough, or build it on another `like`.');
+    if (m.carried < 25 && m.low > 50) look(`only ${m.carried} % of it lies between 150 and 1500 Hz and ${m.low} % below 250 Hz: the small speakers of a laptop hardly play it`, file ? 'Play it with a higher pitch in `kit.How`, or take one with more in the middle.' : 'More rough or bright, less body, or a higher pitch.');
+    if (file && loops && /\.mp3$/i.test(file)) look('a loop from an .mp3 may have a gap where it begins again, and not in every browser', 'Take a .wav for loops.');
+    if (m.seconds > 120) look(`it is ${Math.round(m.seconds / 60)} minutes long, and takes ${Math.round(m.samples * 4 * (m.channels ?? 1) / 1e6)} MB of the player's memory`, 'Make it shorter, if it can be.');
+    if (m.high > 85) look(`${m.high} % of it lies above 2000 Hz: that is thin and sharp`, file ? OTHER : 'More body, less bright.');
   }
   return { problems, hints };
 }
 
-/** All of a module's sounds, made and measured: { list, problems, hints }, and `each(sound, samples, measured)` on the way. */
-export function heardOf(module, only = [], each = () => {}) {
+/** Longer than this no file may be, in seconds: whole and unpacked, five minutes in stereo are 115 MB. */
+const LONGEST = 300;
+const FORM = 'WHO MADE IT, WHERE FROM, LICENCE';
+/** Those of these files of which CREDITS.md doesn't say whose they are: a line with the path, or with that of a folder below assets/, and words behind
+ *  it. One that still has the words of the form to fill in says nothing. */
+export function nameless(credits, files) {
+  const lines = (credits ?? '').split('\n').filter((l) => !/WHO MADE IT|WHERE FROM|(^|[,:]\s*)LICENCE\s*$/.test(l));
+  const says = (line, name, end) => {
+    for (let at = -1; (at = line.indexOf(name, at + 1)) >= 0;) { const rest = line.slice(at + name.length); if (!/[\w./-]/.test(line[at - 1] ?? ' ') && !end.test(rest) && /[\p{L}\p{N}]{2}/u.test(rest)) return true; }
+    return false;
+  };
+  return files.filter((f) => {
+    const parts = f.split('/'), folders = parts.slice(1).map((_, i) => `assets/${parts.slice(0, i + 1).join('/')}/`);
+    return !lines.some((l) => says(l, `assets/${f}`, /^[\w-]|^\.\w/) || folders.some((d) => says(l, d, /^[\w.-]/)));
+  });
+}
+/** All sound files in assets/, for all of them go online, and not only those that the game names. */
+export function uncredited(game) {
+  const files = filesIn(path.join(game, 'assets')).filter((f) => /\.(wav|mp3)$/i.test(f));
+  let credits = null;
+  try { credits = fs.readFileSync(path.join(game, 'CREDITS.md'), 'utf8'); } catch { /* then nothing stands there */ }
+  return nameless(credits, files).map((f) => ({ where: 'CREDITS.md', what: `it doesn't say whose assets/${f} is`, fix: `Write a line: - assets/${f}: ${FORM}. If you don't know, don't guess: ask whoever brought the file, or take it out.` }));
+}
+/** Sound files as the page would play them, from { key: { bytes, once } }: { key: { channels: [samples] } or { wrong } }. */
+async function unpack(files) {
+  const out = {}, browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.addScriptTag({ content: `const RATE = ${RATE}; let reader = null, last; ${softened} ${decoded}` });
+    for (const [name, { bytes, once }] of Object.entries(files)) {
+      const r = await page.evaluate(async ([b64, once]) => { try { last = await decoded(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), once); return { long: last.duration, channels: last.numberOfChannels }; } catch { return null; } }, [Buffer.from(bytes).toString('base64'), once]);
+      if (!r) out[name] = { wrong: { what: 'it can\'t be read as a sound', fix: 'Save it again as a .wav with 16 bits or as an .mp3. Another ending doesn\'t make another file of it.' } };
+      else if (r.long > LONGEST) out[name] = { wrong: { what: `it is ${(r.long / 60).toFixed(1)} minutes long`, fix: `At most ${LONGEST / 60} minutes: it lies whole in the player's memory.` } };
+      else {
+        out[name] = { channels: [] };
+        // One channel at a time and not as a list of numbers: two minutes of those are 60 MB of text.
+        for (let c = 0; c < r.channels; c++) {
+          const b = Buffer.from(await page.evaluate((c) => { const raw = new Uint8Array(last.getChannelData(c).slice().buffer); let text = ''; for (let i = 0; i < raw.length; i += 32766) text += btoa(String.fromCharCode(...raw.subarray(i, i + 32766))); return text; }, c), 'base64'), x = new Float32Array(b.length / 4);
+          new Uint8Array(x.buffer).set(b);
+          out[name].channels.push(x);
+        }
+      }
+    }
+  } finally { await browser.close(); }
+  return out;
+}
+/** A sound with several channels: its tones and loudness are those of the loudest one, and what is wrong in any of them counts. */
+export function measureAll(channels, loops) {
+  const all = channels.map((x) => measure(x, loops)), loudest = all.reduce((a, m) => (m.loud > a.loud ? m : a)), most = (k) => Math.max(...all.map((m) => m[k]));
+  const seam = all.reduce((a, m) => (m.seam - m.step * 1.5 > a.seam - a.step * 1.5 ? m : a));
+  return { x: channels[all.indexOf(loudest)], m: { ...loudest, ...Object.fromEntries(['peak', 'clipped', 'odd', 'offset', 'begins', 'ends'].map((k) => [k, most(k)])), ...(loops && { seam: seam.seam, step: seam.step }), channels: channels.length } };
+}
+
+/** All of a game's sounds, made or read, and measured: { list, problems, hints, unchecked }, and `each(sound, samples, measured)` on the way. */
+export async function heardOf(game, module, only = [], each = () => {}) {
   let instance = new Instance(module);
-  const list = readSounds(instance), hints = [], problems = list.odd.filter((s) => !only.length || only.includes(s.name)).map(({ name, wrong }) => ({ where: name, ...(wrong === 'own'
-    ? { what: '`about` retunes a sound of the game\'s own, and that does nothing', fix: 'Write the numbers into its `.sound(..)`.' }
+  const list = readSounds(instance), asked = list.filter((s) => !only.length || only.includes(s.name)), of = (name) => list.find((s) => s.name === name), hints = [], unchecked = [];
+  const problems = list.odd.filter((s) => !only.length || only.includes(s.name)).map(({ name, wrong }) => ({ where: name, ...(wrong === 'own'
+    ? { what: '`about` retunes a sound of the game\'s own, and that does nothing', fix: of(name)?.file ? 'It is a file: change the file, or its loudness and pitch in `kit.How`.' : 'Write the numbers into its `.sound(..)`.' }
     : wrong === 'like' ? { what: 'its `like` is one of the game\'s own sounds, and it is made from a click instead', fix: 'Take one of the kit\'s own as `like`: .Pass, .Hit, .Engine, ...' }
-    : { what: '`about` retunes it with a `like` that ' + (list.find((s) => s.name === name)?.loops ? 'sounds once, and this one is a loop' : 'is a loop, and this one sounds once') + ': it stays as the kit made it', fix: 'Take a `like` of the same kind, or add a sound of your own with `.sound(..)`.' }) }));
-  for (const [i, s] of list.entries()) {
-    if (only.length && !only.includes(s.name)) continue;
-    let x;
+    : { what: '`about` retunes it with a `like` that ' + (of(name)?.loops ? 'sounds once, and this one is a loop' : 'is a loop, and this one sounds once') + ': it stays as the kit made it', fix: 'Take a `like` of the same kind, or add a sound of your own with `.sound(..)`.' }) }));
+  const from = reader(game), there = {}, key = (s) => `${s.loops ? 'loop' : 'once'} ${s.file}`;
+  let files = {};
+  for (const s of asked) if (s.file) { const bytes = from.read(s.file); if (bytes) there[key(s)] = { bytes, once: !s.loops }; }
+  problems.push(...from.problems());
+  // Without the browser everything else can still be told.
+  if (Object.keys(there).length) try { files = await unpack(there); } catch (e) { if (e.name !== 'Stopped') throw e; unchecked.push(`the sound files ${[...new Set(asked.filter((s) => there[key(s)]).map((s) => `assets/${s.file}`))].join(', ')}: ${e.message}. ${e.fix}`); }
+  const wrong = new Set();
+  for (const s of asked) {
+    const one = s.file && files[key(s)];
+    let x, m;
+    if (s.file) {
+      if (one?.wrong && !wrong.has(s.file)) { wrong.add(s.file); problems.push({ where: `assets/${s.file}`, ...one.wrong }); }
+      if (!one?.channels) continue;
+      ({ x, m } = measureAll(one.channels, s.loops));
     // After a trap nothing works in that instance any more, and the other sounds are still to be judged.
-    try { x = makeSound(instance, i); } catch (e) { if (!isGameError(e)) throw e; problems.push({ where: s.name, what: e.message, fix: e.fix }); instance = new Instance(module); continue; }
-    const m = measure(x, s.loops), j = judged(s.name, m, s.loops);
+    } else try { x = makeSound(instance, list.indexOf(s)); } catch (e) { if (!isGameError(e)) throw e; problems.push({ where: s.name, what: e.message, fix: e.fix }); instance = new Instance(module); continue; }
+    m ??= measure(x, s.loops);
+    const j = judged(s.name, m, s.loops, s.file);
     problems.push(...j.problems);
     hints.push(...j.hints);
     each(s, x, m);
   }
-  return { list, problems, hints };
+  return { list, problems, hints, unchecked };
 }
 
 export function wav(x) {
@@ -146,16 +219,18 @@ export async function sound(argv) {
       const none = plain.find((p) => !list.some((s) => s.name === p));
       if (none) throw stopped(`there is no sound ${none}`, `There are: ${list.map((s) => s.name).join(', ')}.`);
       const lines = ['  name        length  peak   loud     low mid high  laptop  strongest tones'], sounds = [];
-      const { problems: wrong, hints } = heardOf(module, plain, (s, x, m) => {
+      const { problems: wrong, hints, unchecked } = await heardOf(game, module, plain, (s, x, m) => {
         const files = {};
         if (plain.length) {
           fs.mkdirSync(out, { recursive: true });
-          for (const [kind, make] of [['png', picture], ['wav', wav]]) { const f = path.join(out, `${s.name}.${kind}`); fs.writeFileSync(f, make(x)); files[kind] = short(game, f); }
+          // a file is there to listen to already
+          for (const [kind, make] of [['png', picture], ...(s.file ? [] : [['wav', wav]])]) { const f = path.join(out, `${s.name}.${kind}`); fs.writeFileSync(f, make(x)); files[kind] = short(game, f); }
         }
-        sounds.push({ name: s.name, loops: s.loops, ...m, ...files });
-        lines.push(`  ${s.name.padEnd(10)} ${m.seconds.toFixed(2).padStart(5)}s  ${m.peak.toFixed(2)}  ${m.loud.toFixed(1).padStart(5)} dB  ${[m.low, m.middle, m.high].map((v) => String(v).padStart(3)).join(' ')}  ${String(m.carried).padStart(4)} %  ${m.tones.map((t) => `${t} Hz`).join(', ')}${s.loops ? '  (loop)' : ''}${files.png ? `\n             ${files.png}, ${files.wav}` : ''}`);
+        sounds.push({ name: s.name, loops: s.loops, ...(s.file && { file: `assets/${s.file}` }), ...m, ...files });
+        lines.push(`  ${s.name.padEnd(10)} ${m.seconds.toFixed(2).padStart(5)}s  ${m.peak.toFixed(2)}  ${m.loud.toFixed(1).padStart(5)} dB  ${[m.low, m.middle, m.high].map((v) => String(v).padStart(3)).join(' ')}  ${String(m.carried).padStart(4)} %  ${m.tones.map((t) => `${t} Hz`).join(', ')}${s.loops ? '  (loop)' : ''}${s.file ? `  (assets/${s.file})` : ''}${files.png ? `\n             ${[files.png, files.wav].filter(Boolean).join(', ')}` : ''}`);
       });
-      return { verdict: wrong.length ? 'fail' : 'pass', problems: wrong, hints, sounds, lines, unchecked: ['whether it is beautiful and fits the game: somebody has to listen', 'how all of them sound together', 'whether the game asks for them at the right moment: orc play FILE --watch sound.NAME'] };
+      if (!plain.length) hints.push(...uncredited(game));
+      return { verdict: wrong.length ? 'fail' : 'pass', problems: wrong, hints, sounds, lines, unchecked: [...unchecked, 'whether it is beautiful and fits the game: somebody has to listen', 'how all of them sound together', 'whether the game asks for them at the right moment: orc play FILE --watch sound.NAME'] };
     } catch (e) {
       if (!isGameError(e)) throw e;
       return { verdict: 'fail', problems: [{ where: 'the sounds', what: e.message, fix: e.fix }], lines: [] };
