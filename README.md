@@ -25,9 +25,10 @@ Then start your agent in `my-game` and tell it what the game should become. It f
 | | |
 |---|---|
 | `orc new` | Begins a game from a starter: `space`, a ship that flies through gates, or `arena`, a court with a moving beam |
-| `orc check` | Types, files, shaders, unit tests, and every play that passed once. Says what to do about each mistake, and what it did not check |
+| `orc check` | Types, files, shaders, sounds, unit tests, and every play that passed once. Says what to do about each mistake, and what it did not check |
 | `orc see` | A picture, a strip of pictures or a film, without a window or a graphics card |
 | `orc play` | Plays written input, the same every time, and says whether what you expect came true |
+| `orc sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `orc open` | The game in your own browser, built again when a file changes |
 | `orc model` | Measures a `.glb` model, finds its faults, and shows it from eight sides |
 | `orc publish` | The finished game as a plain folder with its licences. You put it online yourself |
@@ -38,7 +39,8 @@ Games have models, light and shadows, text and bars on the screen, walking and j
 - **How far an agent gets alone, from one sentence to a good game, isn't shown yet.**
 - **Speed is not measured.** Our tests draw in software and say nothing about it.
 - **It has run on one Mac only**, with an Apple M4 and macOS 26. Windows isn't supported.
-- There is no sound, no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
+- **The starters are silent.** The kit makes fourteen sounds by numbers, and a game asks for them by name. A program can measure them, but whether they are beautiful takes ears.
+- There is no music, no sound from files, no gamepad, no touch, no saved games, no open landscape, and nothing that falls and stacks.
 - Everything may still change, and Blood itself is young.
 
 ## Where to read on
