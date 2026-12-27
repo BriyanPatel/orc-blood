@@ -72,13 +72,13 @@ async function download(url, file, sha, tell, patience, name) {
     moves();
     const ask = (from) => fetch(url, { redirect: 'follow', signal: stop.signal, headers: { 'accept-encoding': 'identity', ...(from && { range: `bytes=${from}-` }) } });
     let answer = await ask(got);
-    if (got && answer.status === 416) answer = await ask(0);      // more is there than the file has
+    if (got && answer.status === 416) { await answer.body?.cancel(); answer = await ask(0); }      // more is there than the file has
     if (!answer.ok) throw stopped(`${url} answered ${answer.status}`, 'Try again later. If it stays so, the file was taken away at its source.');
     const goesOn = got > 0 && answer.status === 206 && (answer.headers.get('content-range') ?? '').startsWith(`bytes ${got}-`);
     if (!goesOn) { got = 0; sum = crypto.createHash('sha256'); }
-    const size = got + Number(answer.headers.get('content-length')) || 0;
+    const rest = Number(answer.headers.get('content-length')) || 0, size = rest && got + rest;      // 0: the server doesn't say it
     let told = Math.floor(got / size * 4) / 4 || 0, spoke = Date.now();
-    if (goesOn) tell(`  ${name}: goes on at ${Math.floor(got / size * 100)}%`);
+    if (goesOn) tell(size ? `  ${name}: goes on at ${Math.floor(got / size * 100)}%` : `  ${name}: goes on where it stopped`);
     await pipeline(Readable.fromWeb(answer.body), new Transform({
       transform(bytes, _, next) {
         moves();
