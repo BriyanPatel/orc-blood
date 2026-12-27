@@ -78,9 +78,12 @@ pub fn Pace.took(mut p: Pace, between: f32, work: f32) -> bool {
             p.rest = p.patience
             p.patience = std.num.min(p.patience * 4, 200000)
         }
+        // one stutter that goes on is not a second step that was too much
+        p.up_since = 1000000
         p.go(if hurry && p.step > 1 { p.step - 2 } else { p.step - 1 })
         return true
     }
+    if p.costs.len() < 2 { return false }
     let most = (p.costs.len() - 1).to_u32()
     if p.rest == 0 { p.ceiling = most }
     if p.step >= p.ceiling || late > LATE_MS { p.good = 0 ; return false }

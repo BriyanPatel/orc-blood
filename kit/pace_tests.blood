@@ -31,6 +31,25 @@ test "one that shows two pictures a second gets help within six seconds" {
     while p.step > 0 { let _ = p.took(500.0, 480.0) ; took += 500.0 }
     assert took < 6100.0
 }
+test "one stutter just after a step up doesn't hold a fast computer down" {
+    let p = pace(2, COSTS)
+    while p.step == 2 { let _ = p.took(16.667, 1.0) }
+    // three seconds in which something else has the card
+    for _ in 0..30u64 { let _ = p.took(100.0, 90.0) }
+    assert p.step == 0
+    let pictures = 0u32
+    while p.step < 5 && pictures < 100000 { let _ = p.took(16.667, 0.5 * COSTS[p.step.to_u64()]) ; pictures += 1 }
+    // the step it had just taken is left alone for half a minute, the ones below it are not
+    assert pictures < 3600
+}
+test "no steps at all, or a single one, is no reason to stop" {
+    for costs in [Vec.new<f32>(), [1.0f32]] {
+        let p = pace(0, costs)
+        for _ in 0..200u64 { assert !p.took(16.667, 1.0) }
+        for _ in 0..200u64 { assert !p.took(66.0, 60.0) }
+        assert p.step == 0
+    }
+}
 test "single long pictures, as at the start, change nothing" {
     let p = pace(2, COSTS)
     for i in 0..3000u64 { if i % 25 == 3 { let _ = p.took(900.0, 850.0) } else { let _ = p.took(16.667, 7.0) } ; assert p.step >= 2 }
