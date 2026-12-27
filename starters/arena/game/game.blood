@@ -1,4 +1,8 @@
-/// Sun Court. Light the four pads in order. A moving beam sweeps the court every 144 steps.
+/// Sun Court. A courier lights four pads in order and jumps the beams that sweep the court. Three rounds: morning,
+/// afternoon and dusk. Nothing moves before the first key. Who is hit begins the same round again.
+///
+/// The rules are here; show.blood keeps what only the picture needs, picture.blood shows the court, runner.blood the
+/// courier, hud.blood the words.
 namespace game
 
 const LEFT: u32 = 0
@@ -7,111 +11,198 @@ const AHEAD: u32 = 2
 const BACK: u32 = 3
 const JUMP: u32 = 4
 const RESTART: u32 = 5
+const BEGIN: u32 = 6
+/// Steps for one round.
 const LIMIT: u32 = 720
 const PADS: u32 = 4
+const ROUNDS: u32 = 3
+/// Steps without beams between two rounds.
+const REST: u32 = 120
 
 pub struct Play {
-    // The seed varies pillar heights. The beam pattern stays fixed for practice.
+    /// The seed varies the islands and the sparks. The beams are always the same, for practice.
     seed: u64
+    detail: u32
+    /// False on the title, until somebody presses a key.
+    begun: bool = false
+    /// From 0.
+    round: u32 = 0
+    rest: u32 = 0
+    /// Steps of this round, and of all rounds that were played.
+    ticks: u32 = 0
+    total: u32 = 0
+    falls: u32 = 0
+    score: u32 = 0
     hero: kit.Walker
-    before: kit.Vec3
-    eye: kit.Follow
     room: Vec<kit.Solid>
     struck: bool = false
-    ticks: u32 = 0
-    score: u32 = 0
-    yaw: f32 = 0.0
-    stride: f32 = 0.0
-    state: kit.State = .Playing
+    state: kit.State = .Menu
+    /// What was held in the last step, for the player of its own.
+    held: u32 = 0
+    show: Stage
 }
 
-fn pad(k: u32) -> kit.Vec3 {
-    kit.vec3(if k < 2 { -4.0 } else { 4.0 }, 0.0, if k == 1 || k == 2 { -4.0 } else { 4.0 })
+/// The corners: near left, far left, far right, near right.
+fn corner(c: u32) -> kit.Vec3 {
+    kit.vec3(if c < 2 { -4.0 } else { 4.0 }, 0.0, if c == 1 || c == 2 { -4.0 } else { 4.0 })
+}
+/// Which corner is the pad number `k` of a round.
+fn order(round: u32, k: u32) -> u32 {
+    let all: [u32; 4] = if round == 0 { [0, 1, 2, 3] } else if round == 1 { [2, 0, 1, 3] } else { [1, 2, 0, 3] }
+    all[std.num.min(k, PADS - 1).to_u64()]
+}
+fn pad(round: u32, k: u32) -> kit.Vec3 { corner(order(round, k)) }
+
+/// Back and forth between -6 and 6; one metre takes `slow` steps.
+fn sweep(ticks: u32, slow: u32) -> f32 {
+    6.0 - ((ticks % (slow * 24)).to_f32() - (slow * 12).to_f32()).abs() / slow.to_f32()
+}
+/// The first beam lies across the court and comes from the far side; the second, from the second round on, comes from the
+/// left.
+fn beams(round: u32, ticks: u32) -> Vec<kit.Solid> {
+    let first = kit.block(kit.vec3(0.0, 0.2, sweep(ticks, if round < 2 { 12 } else { 10 })), kit.vec3(13.0, 0.25, 0.28))
+    if round == 0 { return [first] }
+    [first, kit.block(kit.vec3(sweep(ticks, if round < 2 { 18 } else { 14 }), 0.2, 0.0), kit.vec3(0.28, 0.25, 13.0))]
 }
 
-fn beam(ticks: u32) -> kit.Solid {
-    let z = 6.0 - ((ticks % 288).to_f32() - 144.0).abs() / 12.0
-    kit.block(kit.vec3(0.0, 0.2, z), kit.vec3(13.0, 0.25, 0.28))
+fn begins(seed: u64, detail: u32, round: u32) -> Play {
+    let start = if round == 0 { kit.vec3(0.0, 0.0, 4.0) } else { corner(3) }
+    let room = kit.room(13.0, 13.0, 2.4, 0.3)
+    let hero = kit.walker(start)
+    hero.step(kit.Vec3 {}, false, false, room)
+    Play { seed, detail, round, hero, room, show: Stage.new(start) }
 }
 
 impl kit.Game for Play {
     fn about() -> kit.About {
         kit.about("Sun Court")
+            .model("terrace.glb").model("plinth.glb").model("sun.glb").model("sunfire.glb")
+            .model("pad.glb").model("padlight.glb").model("marker.glb")
+            .model("beam.glb").model("coil.glb").model("emitter.glb")
+            .model("column.glb").model("ruin.glb").model("arch.glb").model("brazier.glb")
+            .model("isle.glb").model("trunk.glb").model("frond.glb").model("stack.glb").model("reef.glb").model("seabed.glb").model("dhow.glb")
+            .model("head.glb").model("coat.glb").model("scarf.glb").model("tail1.glb").model("tail2.glb").model("tail3.glb")
+            .model("sleeve.glb").model("glove.glb").model("thigh.glb").model("boot.glb")
             .action("left", ["KeyA", "ArrowLeft"])
             .action("right", ["KeyD", "ArrowRight"])
             .action("ahead", ["KeyW", "ArrowUp"])
             .action("back", ["KeyS", "ArrowDown"])
             .action("jump", ["Space"])
             .action("restart", ["KeyR"])
+            .action("begin", ["Enter"])
     }
 
     fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
-    fn start(seed: u64, _level: u32) -> Self {
-        let start = kit.vec3(0.0, 0.0, 4.0)
-        let room = kit.room(13.0, 13.0, 2.4, 0.3)
-        let eye = kit.follow(start, room)
-        eye.away = 16.3
-        eye.above = 0.4
-        eye.tilt = -0.86
-        eye.jump_to(start.times(0.2), room)
-        let hero = kit.walker(start)
-        hero.step(kit.Vec3 {}, false, false, room)
-        Play { seed, hero, before: start, eye, room }
-    }
+    fn start(seed: u64, level: u32) -> Self { begins(seed, level, 0) }
 
     fn step(mut g: Self, i: kit.Input) {
-        if i.pressed(RESTART) {
-            g = Play.start(g.seed, 0)
+        let over = g.state == .Won || g.state == .Lost
+        if i.pressed(RESTART) || (over && g.show.since(g.show.ended) > 24 && (i.pressed(JUMP) || i.pressed(BEGIN))) {
+            // the same round once more; after the last one, or from the title, a new game
+            let won = g.state == .Won
+            let next = begins(g.seed, g.detail, if won { 0 } else { g.round })
+            next.begun = true
+            next.state = .Playing
+            next.held = i.now.held
+            if !won { next.total = g.total ; next.falls = g.falls }
+            next.show.taken_over(g.show)
+            g = next
             return
         }
-        if g.state != .Playing { return }
-        g.ticks += 1
-        g.before = g.hero.at
-        let wish = kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), g.eye.yaw)
-        g.hero.step(wish, i.pressed(JUMP), i.holds(JUMP), g.room)
-        if wish.length() > 0.0 { g.yaw = kit.turn_towards(g.yaw, kit.yaw_of(wish), 0.32) }
-        g.stride += g.hero.at.minus(g.before).level().length() * 4.0
-        // Follow a little, so even the far edge and the next pad stay in view.
-        g.eye.step(g.hero.at.level().times(0.2), 0.0, 0.0, g.room)
-        g.struck = beam(g.ticks).touches(g.hero.body())
-        if g.struck {
-            g.state = .Lost
-            return
+        g.held = i.now.held
+        if !g.begun && i.now.held != 0 {
+            g.begun = true
+            g.state = .Playing
+            g.show.began = g.show.clock
         }
-        if g.hero.on_ground() && kit.cylinder(pad(g.score), 1.0, 0.04).holds(g.hero.at) {
-            g.score += 1
-        }
-        if g.score == PADS { g.state = .Won } else if g.ticks >= LIMIT { g.state = .Lost }
+        if g.state == .Playing { play(mut g, i) }
+        look(mut g)
     }
 
     fn state(g: Self) -> kit.State { g.state }
     fn numbers(g: Self, mut n: kit.Numbers) {
         n.place("hero", g.hero.at)
+        n.count("round", g.round.to_i64() + 1)
         n.count("score", g.score.to_i64())
         n.count("remaining", (PADS - g.score).to_i64())
         n.number("seconds", (LIMIT - g.ticks).to_f32() * kit.STEP)
-        n.number("beam.z", beam(g.ticks).middle.z)
+        let all = beams(g.round, g.ticks)
+        n.number("beam.z", all[0].middle.z)
+        n.number("beam.x", if all.len() > 1 { all[1].middle.x } else { 0.0 })
+        n.count("falls", g.falls.to_i64())
+        n.flag("resting", g.rest > 0)
         n.flag("struck", g.struck)
         n.flag("grounded", g.hero.on_ground())
     }
 
-    /// Aim for the next pad. Hold jump until clear of the beam.
+    /// Tries out what a few ways of holding the keys lead to, and takes the one that comes nearest to the pad alive.
     fn auto(g: Self) -> Option<kit.Moves> {
-        if g.state != .Playing { return .Some(kit.Moves {}) }
-        let d = pad(g.score).minus(g.hero.at)
-        let held: u32 = 0
-        if d.x.abs() > 0.35 { held |= kit.holding([if d.x < 0.0 { LEFT } else { RIGHT }]) }
-        if d.z.abs() > 0.35 { held |= kit.holding([if d.z < 0.0 { AHEAD } else { BACK }]) }
-        if (beam(g.ticks).middle.z - g.hero.at.z).abs() < 2.2 { held |= kit.holding([JUMP]) }
-        .Some(kit.Moves { held })
+        if (g.state != .Playing && g.begun) || g.rest > 0 { return .Some(kit.Moves {}) }
+        let goal = pad(g.round, g.score)
+        let d = goal.minus(g.hero.at)
+        let to: u32 = 0
+        if d.x.abs() > 0.3 { to |= kit.holding([if d.x < 0.0 { LEFT } else { RIGHT }]) }
+        if d.z.abs() > 0.3 { to |= kit.holding([if d.z < 0.0 { AHEAD } else { BACK }]) }
+        let jump = kit.holding([JUMP])
+        let ways: Vec<u32> = [to, to | jump, 0, jump]
+        for one in [LEFT, RIGHT, AHEAD, BACK] { ways.push(kit.holding([one])) ; ways.push(kit.holding([one, JUMP])) }
+        let best = to
+        let least: f32 = 1.0e9
+        for held in ways {
+            let trial = g.clone()
+            let before = g.held
+            let cost: f32 = if held & jump != 0 { 0.4 } else { 0.0 }
+            for n in 0..46u32 {
+                trial.step(kit.Input { now: kit.Moves { held }, before })
+                before = held
+                if trial.score != g.score || trial.rest > 0 || trial.state == .Won { cost -= 60.0 - n.to_f32() ; break }
+                if trial.state == .Lost { cost += 1000.0 - n.to_f32() ; break }
+            }
+            cost += goal.minus(trial.hero.at).level().length()
+            if cost < least { least = cost ; best = held }
+        }
+        .Some(kit.Moves { held: best })
     }
 
     fn draw(g: Self, mut p: kit.Picture) {
-        // Keep the last pose on screen, even while the host keeps interpolating.
-        if g.state != .Playing { p.between = 1.0 }
-        p.camera = g.eye.seen(p.between)
+        p.camera = g.show.camera(p.between)
+        p.time = (g.show.clock.to_f32() - 1.0 + p.between) * kit.STEP
         court(mut p, g)
         runner(mut p, g)
         hud(mut p.words, g)
     }
+}
+
+/// One step of a round, or of the rest before the next.
+fn play(mut g: Play, i: kit.Input) {
+    let airborne = !g.hero.on_ground()
+    g.hero.step(kit.wish(i.axis(LEFT, RIGHT), i.axis(BACK, AHEAD), 0.0), i.pressed(JUMP), i.holds(JUMP), g.room)
+    if airborne && g.hero.on_ground() { g.show.landed = g.show.clock }
+    if g.rest > 0 {
+        g.rest -= 1
+        if g.rest == 0 { g.ticks = 0 ; g.score = 0 }
+        return
+    }
+    g.ticks += 1
+    g.total += 1
+    for b in beams(g.round, g.ticks) { if b.touches(g.hero.body()) { g.struck = true } }
+    if g.struck {
+        ends(mut g, .Lost)
+        return
+    }
+    if g.hero.on_ground() && kit.cylinder(pad(g.round, g.score), 1.0, 0.04).holds(g.hero.at) {
+        g.show.lit[order(g.round, g.score).to_u64()] = g.show.clock
+        g.score += 1
+    }
+    if g.score == PADS {
+        if g.round + 1 == ROUNDS { ends(mut g, .Won) } else {
+            g.round += 1
+            g.rest = REST
+        }
+    } else if g.ticks >= LIMIT { ends(mut g, .Lost) }
+}
+fn ends(mut g: Play, how: kit.State) {
+    g.state = how
+    if how == .Lost { g.falls += 1 }
+    g.show.ended = g.show.clock
 }

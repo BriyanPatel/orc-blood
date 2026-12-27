@@ -1,40 +1,62 @@
 namespace game
 
-test "the beam turns at both rails and the edge cannot bypass it" {
-    assert beam(0).middle.z == -6.0
-    assert beam(144).middle.z == 6.0
-    assert beam(288).middle.z == -6.0
+priv fn ran(steps: u32, held: u32) -> kit.Run<Play> {
     let r = kit.run<Play>(7, 0)
-    for _ in 0..60u32 { r.step(kit.Moves { held: kit.holding([BACK]) }) }
+    for _ in 0..steps { r.step(kit.Moves { held }) }
+    r
+}
+
+test "the beams turn at both rails, and the edge cannot bypass them" {
+    assert beams(0, 0).len() == 1 && beams(1, 0).len() == 2
+    assert beams(0, 0)[0].middle.z == -6.0 && beams(0, 144)[0].middle.z == 6.0 && beams(0, 288)[0].middle.z == -6.0
+    assert beams(1, 0)[1].middle.x == -6.0 && beams(1, 216)[1].middle.x == 6.0
+    let r = ran(60, kit.holding([BACK]))
     assert r.game.hero.at.z <= 6.11 && r.game.hero.on_ground()
     for _ in 0..90u32 { r.step(kit.Moves {}) }
     assert r.game.state == .Lost && r.game.struck
 }
 
-test "a held restart cannot stop time, and the final picture stays still" {
-    let r = kit.run<Play>(7, 0)
-    for _ in 0..120u32 { r.step(kit.Moves { held: kit.holding([RIGHT]) }) }
-    assert r.game.state == .Lost
-    let (a, b) = (r.picture(0.0), r.picture(1.0))
-    assert a.camera == b.camera && a.things == b.things
-    for _ in 0..180u32 { r.step(kit.Moves { held: kit.holding([RESTART]) }) }
-    assert r.game.state == .Lost && r.game.ticks > 0
+test "nothing happens on the title, and the first key counts at once" {
+    let r = ran(500, 0)
+    assert r.game.state == .Menu && r.game.ticks == 0
+    let at = r.game.hero.at
+    r.step(kit.Moves { held: kit.holding([LEFT]) })
+    assert r.game.state == .Playing && r.game.ticks == 1 && r.game.hero.at.x < at.x
 }
 
-test "a beam hit on the last tick still counts as a hit" {
-    let r = kit.run<Play>(7, 0)
+test "who is hit begins the same round again, and a held key does not stop time" {
+    let r = ran(1, kit.holding([RIGHT]))
+    r.game.round = 1
+    for _ in 0..200u32 { r.step(kit.Moves { held: kit.holding([RIGHT]) }) }
+    assert r.game.state == .Lost && r.game.falls == 1
+    for _ in 0..4u32 { r.step(kit.Moves { held: kit.holding([RESTART]) }) }
+    assert r.game.state == .Playing && r.game.round == 1 && r.game.falls == 1 && r.game.ticks == 3
+}
+
+test "a beam that hits on the last tick still counts as a hit" {
+    let r = ran(1, kit.holding([JUMP]))
     r.game.ticks = LIMIT - 1
-    r.game.hero.at = kit.vec3(0.0, 0.0, 6.0)
+    r.game.hero = kit.walker(kit.vec3(0.0, 0.0, beams(0, LIMIT)[0].middle.z))
     r.step(kit.Moves {})
     assert r.game.state == .Lost && r.game.struck
-    assert r.picture(1.0).words.lines().contains("Beam hit")
+    for _ in 0..60u32 { r.step(kit.Moves {}) }
+    assert r.picture(1.0).words.lines().contains("THE BEAM GOT YOU")
 }
 
-test "the beam and cube start their next frame at the previous pose" {
-    let r = kit.run<Play>(7, 0)
-    for _ in 0..60u32 { r.step(kit.Moves {}) }
-    let previous = r.picture(1.0)
-    r.step(kit.Moves {})
-    assert r.picture(0.0).things == previous.things
-    assert r.picture(0.5).things != previous.things
+test "a picture between two steps lies between them" {
+    let r = ran(40, kit.holding([LEFT]))
+    let last = r.picture(1.0)
+    r.step(kit.Moves { held: kit.holding([LEFT]) })
+    let (a, b) = (r.picture(0.0), r.picture(1.0))
+    assert a.camera == last.camera && a.camera != b.camera
+    assert r.game.show.was == r.game.show.was.mix(r.game.show.now, 0.0)
+}
+
+test "a foot that carries weight stands on the floor" {
+    // the longer leg decides how high the hips are, so neither goes through the floor
+    for n in 0..64u32 {
+        let q = Pose { at: kit.Vec3 {}, run: 1.0, stride: n.to_f32() * 0.1 }
+        let high = reach(leg(q, -1.0, 0.0)).max(reach(leg(q, 1.0, 0.0)))
+        assert high > 0.55 && high < 0.80
+    }
 }

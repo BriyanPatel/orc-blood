@@ -1,6 +1,15 @@
 # Remaking the models
 
-The games use the finished files in their own `assets/` folders. Only the modeller needs Bloodshot.
+The games use the finished files in their own `assets/` folders. Only the modeller needs what is described here.
+
+## Sun Court
+Needs nothing but Node: `node starters/art/courier.mjs` and `node starters/art/court.mjs`, or with names behind it
+for only some of the models (`court.mjs terrace pad`). Together they take about 15 seconds. The shapes are formulas in
+metres; `sculpt.mjs` makes triangles of them, works out how much of the sky each place sees, and bakes the courier's fur,
+wool and leather into pictures (`jpeg.mjs` writes them). Stone, sand and brass have no pictures: their materials have
+names that the kit knows (kit/README.md, "What it is made of").
+
+## Slipstream
 
 Use a separate checkout of [Bloodshot](https://github.com/anomalyco/bloodshot) at
 `ee299a0ba59cfd6c7579005c0f724c6f5e64d5a6` with its packages installed and Blood 0.0.23.
@@ -8,7 +17,7 @@ Copy `forge.blood` into `src/examples/studies/foundry/` there. In that checkout 
 `blood build bloodshot.forge.main -o target/forge`. Only geometry and GLB export run on the CPU.
 
 From this repository run `node starters/art/space.mjs "$BLOODSHOT/target/forge"` with
-`BLOODSHOT` set to the other checkout. Repeat with `arena.mjs` for Sun Court. This overwrites the matching models.
+`BLOODSHOT` set to the other checkout. This overwrites the matching models.
 
 The recipes give dimensions in metres. The three angles are pitch, yaw and roll in radians,
 applied in that order. Each finish is an sRGB hex colour followed by roughness, metallic
