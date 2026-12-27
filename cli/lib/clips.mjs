@@ -17,7 +17,8 @@ function room({ all }) {
   return { bottom, top, wide: across(SIDE[2], SIDE[0]), deep, high: (top - bottom) / 2 + deep * SIDE[1] };
 }
 
-/** `clips`: [{ name, index, all: moments }]. Gives [{ name, seconds, width, columns, taken: pictures }], as far as the stage came. `alone`: one, larger. */
+/** `clips`: [{ name, index, all: moments }]. Gives { moved: [{ name, seconds, width, columns, taken: pictures }], refused }, as far
+ *  as the stage came, and what the engine said against it. `alone`: one, larger. */
 export async function strips(stage, play, clips, alone) {
   const rooms = clips.map(room), out = [];
   // Twelve beside each other for what stands upright, six for what is long, such as an animal.
@@ -26,15 +27,16 @@ export async function strips(stage, play, clips, alone) {
   await stage.page.setViewportSize({ width, height: HEIGHT });
   for (const [n, { name, index, all }] of clips.entries()) {
     const r = rooms[n], half = Math.max(r.high, r.wide * HEIGHT / width) * 1.06 || 1, far = half / Math.tan(LENS / 2 * Math.PI / 180) + r.deep, taken = [];
-    if (!await play(...all.map((m) => hold('clip', [0, 0], [index, m.second])))) return out;
+    if (!await play(...all.map((m) => hold('clip', [0, 0], [index, m.second])))) return { moved: out, refused: null };
     for (const m of all) {
       const middle = [(m.lo[0] + m.hi[0]) / 2, (r.bottom + r.top) / 2, (m.lo[2] + m.hi[2]) / 2], second = `${Number(m.second.toFixed(2))} s`;
-      if (!await stage.do('go', 1) || !await stage.do('look', middle.map((x, k) => x + SIDE[k] * far), middle, LENS) || !await stage.do('draw')) return out;
+      const seen = await stage.do('go', 1) && await stage.do('look', middle.map((x, k) => x + SIDE[k] * far), middle, LENS) && await stage.do('draw');
+      if (!seen || seen.problem) return { moved: out, refused: seen?.problem || null };
       taken.push({ png: await stage.bare(), label: taken.length && !alone ? second : `${name.length > 14 ? `${name.slice(0, 13)}…` : name}  ${second}` });
     }
     // Every clip begins a row of its own.
     while (taken.length % columns) taken.push(null);
     out.push({ name, seconds: all.map((m) => Number(m.second.toFixed(4))), width, columns, taken });
   }
-  return out;
+  return { moved: out, refused: null };
 }

@@ -10,12 +10,12 @@ import { options, stopped } from './say.mjs';
 
 export const help = `orc play FILE... [--watch NAMES] [--every TIME] [--json]
 orc play --auto [--for TIME] [--seed N] [--level low|medium|high] [--write FILE]
-orc play --forget FILE
+orc play --forget FILE...
   Plays a written play and says whether every expect line came true. The same input gives the same result every time;
   orc plays it twice to be sure. A play that passed is kept: orc check plays it again from then on. --forget ends that.
   --watch score,ship.x   shows these numbers every second, or every --every steps
   --auto                 the game's own simple player plays until the game is won or lost, 5 minutes at most
-  --write FILE           writes what it did as a play
+  --write FILE           writes what it did as a play. Written again, it keeps the expect lines that you put at its end
 What a play can say:
   seed 7                                  hold thrust+left 60             (60 steps are a second; 1s is the same)
   wait 2s                                 hold thrust 60 look 90 0        (degrees right and up, over that time)
@@ -96,7 +96,23 @@ export async function play(argv) {
   });
 }
 
+const TITLE = 'Written by orc play --auto';
+/** The expect lines that somebody put at the end of a play which --auto wrote, to keep them when it is written again. One that was written by hand,
+ *  or changed in the middle, would be lost. */
+function added(file, name) {
+  if (!fs.existsSync(file)) return [];
+  if (!fs.statSync(file).isFile()) throw stopped(`${name} is a folder`, 'Name a file: --write plays/auto.play');
+  const text = fs.readFileSync(file, 'utf8'), another = 'Give --write another name, or delete the file first.';
+  if (!text.startsWith(`# ${TITLE}`)) throw stopped(`${name} was not written by --auto, and it would be lost`, another);
+  const lines = text.split(/\r?\n/), said = lines.map((l) => l.replace(/(^|\s)#.*$/, '').trim()), end = said.findLastIndex((l) => l && !l.startsWith('expect '));
+  if (said.slice(0, end + 1).some((l) => /^(expect|until) /.test(l))) throw stopped(`${name} has lines of yours between its steps, and they would be lost`, another);
+  return lines.slice(end + 1).filter((l) => l.trim() && !/^\s*expect state = (menu|playing|won|lost)\s*$/.test(l));
+}
+
 async function byItself(game, module, { watch, every, most, seed, level, write }) {
+  const own = write ? added(path.resolve(write), short(game, path.resolve(write))) : [], unread = readPlay(own.join('\n')).wrong;
+  // Said before anything is played: a line that can't be read would be passed over in silence.
+  if (unread.length) return { verdict: 'fail', problems: unread.map((w) => ({ where: `${short(game, path.resolve(write))}: ${own[w.line - 1].trim()}`, what: w.what, fix: w.fix })), lines: ['Nothing was played or written.'] };
   const r = await runPlay(game, module, { seed, level, orders: [], wrong: [] }, { name: 'the game\'s own player', watch, every, auto: most });
   const state = r.numbers?.state, problems = [...r.problems];
   const lines = [`${r.steps} steps (${clock(r.steps)}): ${state ?? 'stopped'}`, ...table(r.watched)];
@@ -104,14 +120,16 @@ async function byItself(game, module, { watch, every, most, seed, level, write }
   if (!problems.length && state !== 'won') problems.push({ what: `the game's own player ${state === 'lost' ? 'lost' : `had not won after ${clock(r.steps)}`}`, fix: 'Either the game can\'t be won, or its player isn\'t good enough. Look at the way with --watch, or give it longer with --for.' });
   let written;
   if (write && r.numbers) {
-    const text = writePlay(newGame(module, { seed, level }), r.inputs, { seed, level, title: 'Written by orc play --auto', last: [`expect state = ${state}`] });
+    const text = writePlay(newGame(module, { seed, level }), r.inputs, { seed, level, title: TITLE, last: [`expect state = ${state}`, ...own] });
     // Written down in degrees and played again: only then it says what it says.
     const again = await runPlay(game, module, readPlay(text), { name: write });
     written = short(game, write);
     fs.mkdirSync(path.dirname(path.resolve(write)), { recursive: true });
     fs.writeFileSync(path.resolve(write), text);
-    lines.push(`Written to ${written}, ${r.inputs.length} steps.`);
-    if (again.verdict !== 'pass') problems.push({ where: written, what: 'played from the file, it ends another way', fix: 'The mouse\'s way is written with six decimals, and this game needs more. Write the play by hand.' });
+    lines.push(`Written to ${written}, ${r.inputs.length} steps.${own.length ? ` Your ${own.length === 1 ? 'line' : `${own.length} lines`} at its end stayed.` : ''}`);
+    // The first line is its own: when that comes true, only what somebody added can be wrong.
+    if (again.verdict !== 'pass' && again.judged[0]?.ok) problems.push(...again.problems);
+    else if (again.verdict !== 'pass') problems.push({ where: written, what: 'played from the file, it ends another way', fix: 'The mouse\'s way is written with six decimals, and this game needs more. Write the play by hand.' });
   }
   return { verdict: problems.length ? 'fail' : 'pass', problems, steps: r.steps, seconds: r.steps / STEPS, numbers: r.numbers, seed: String(seed), ...(watch.length && { watched: r.watched }), memory: r.memory, ...(written && { written }), lines };
 }

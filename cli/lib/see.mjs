@@ -10,12 +10,13 @@ import { options, stopped, tell } from './say.mjs';
 import { Stage } from './stage.mjs';
 import { webm } from './webm.mjs';
 
-export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--out FILE] [--json]
+export const help = `orc see [PLAY] [--at TIME] [--from X,Y,Z --to X,Y,Z [--lens DEGREES]] [--size 1280x720] [--no-words] [--out FILE] [--json]
 orc see [PLAY] --strip 12 [--at TIME] [--for TIME]   so many pictures on one sheet, from the beginning to the end
 orc see [PLAY] --film [--at TIME] [--for TIME]       a film without sound, 30 pictures a second (.webm)
   One picture after the play has ended, or at the time --at. Without a play nobody touches the keys, and it is taken after 1s.
   A strip or a film begins at --at and is --for long: --strip 12 --at 7.6s --for 1s shows how feet go.
   --from, --to   a free camera there that looks there; without them the player's own eyes
+  --no-words     leaves out what the game writes over its picture
   --seed N, --level low|medium|high          only without a play; a play says them itself
   Pictures go to .orc/see/ in the game's folder. --json tells the camera, what was drawn, the game's numbers and every error.
   It is drawn in software: good for looks and errors, and it says nothing about speed.`;
@@ -38,7 +39,7 @@ export function emptiness(seen, look) {
 }
 
 export async function see(argv) {
-  const { named, plain } = options(argv, { at: true, from: true, to: true, lens: true, size: true, out: true, strip: true, film: false, for: true, seed: true, level: true });
+  const { named, plain } = options(argv, { at: true, from: true, to: true, lens: true, size: true, out: true, strip: true, film: false, for: true, seed: true, level: true, 'no-words': false });
   const game = findGame();
   if (plain.length > 1) throw stopped('orc see looks at one play at a time', 'Name only one.');
   if (named.strip !== undefined && named.film) throw stopped('--strip and --film don\'t go together', 'Use one of them.');
@@ -63,11 +64,11 @@ export async function see(argv) {
     if (!module) return { verdict: 'fail', problems, lines: ['The game doesn\'t build, so there is nothing to see.'] };
     const [width, height] = size, seed = play?.seed ?? BigInt(named.seed ?? 1), level = play ? Object.keys(LEVELS)[play.level] : named.level ?? 'medium';
     const stage = await Stage.open(game, bytes, { width, height, seed, level });
-    try { return await look(stage, { game, play, eye, width, height, count, film: named.film, at: time('at'), long: time('for'), out: named.out }); } finally { await stage.close(); }
+    try { return await look(stage, { game, play, eye, width, height, count, film: named.film, plain: named['no-words'], at: time('at'), long: time('for'), out: named.out }); } finally { await stage.close(); }
   });
 }
 
-async function look(stage, { game, play, eye, width, height, count, film, at, long, out }) {
+async function look(stage, { game, play, eye, width, height, count, film, plain, at, long, out }) {
   const taken = [], lines = [], empties = [];
   let last = null, step = 0, over = false, judged = [];
   const finish = async (more = {}) => {
@@ -86,7 +87,7 @@ async function look(stage, { game, play, eye, width, height, count, film, at, lo
     last = await stage.do('draw');
     if (!last) return null;
     if (last.problem) stage.found.push({ kind: 'game', text: `the game says: ${last.problem}` });
-    return stage.picture();
+    return plain ? stage.bare() : stage.picture();
   };
   if (!stage.stands) return finish();
   if (play && !await stage.do('start', { seed: String(play.seed), level: play.level, orders: play.orders })) return finish();

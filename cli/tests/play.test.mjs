@@ -56,6 +56,25 @@ test('--auto wins, and what it writes down wins again', async () => {
   assert.match(g.read('plays/auto.play').toString(), /hold right 48\nexpect state = won\n$/);
   assert.equal((await g.orc('play', 'auto')).code, 0);
   assert.equal((await g.orc('play', '--auto', '--for', '10')).code, 1, 'too short to win');
+  // What somebody added at its end stays when it is written again, and is judged with it.
+  const at = g.file('plays/auto.play'), first = g.read('plays/auto.play').toString();
+  fs.writeFileSync(at, `${first}# mine\nexpect x > 0\n`);
+  const again = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+  assert.deepEqual([again.code, g.read('plays/auto.play').toString()], [0, `${first}# mine\nexpect x > 0\n`], JSON.stringify(again.json.problems));
+  fs.writeFileSync(at, `${first}expect x < -5\n`);
+  const wrong = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+  assert.ok(wrong.code === 1 && /x < -5/.test(JSON.stringify(wrong.json.problems)) && !/decimals/.test(JSON.stringify(wrong.json.problems)), JSON.stringify(wrong.json.problems));
+  // One that somebody wrote, or changed in the middle, isn't lost.
+  for (const text of ['hold right 48\nexpect state = won\n', first.replace('hold right 48', 'hold right 20\nexpect x > 0\nhold right 28'), `${first}until x > 0 within 1s\n`]) {
+    fs.writeFileSync(at, text);
+    const no = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+    assert.deepEqual([no.code, g.read('plays/auto.play').toString()], [2, text], JSON.stringify(no.json));
+  }
+  // A line that can't be read is told, and the file stays as it is.
+  fs.writeFileSync(at, `${first}expect x == 5\n`);
+  const odd = await g.orc('play', '--auto', '--write', 'plays/auto.play', '--json');
+  assert.ok(odd.code === 1 && says(odd.json, /auto\.play: expect x == 5/, /can't read/)?.fix.includes('NAME = VALUE') && g.read('plays/auto.play').toString().endsWith('expect x == 5\n'), JSON.stringify(odd.json));
+  assert.equal((await g.orc('play', '--auto', '--write', 'plays')).code, 2, 'a folder is no file');
 });
 
 test('a step that never ends is stopped', async () => {

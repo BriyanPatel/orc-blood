@@ -38,7 +38,7 @@ impl kit.Game for Play {
         p.sun = kit.vec3(-0.45, 0.8, -0.6)
         p.shade = 0.6
         // under a clip, for one has to see which foot is down
-        if g.ground { p.box(kit.vec3(0.0, -0.05, 0.0), kit.vec3(60.0, 0.1, 60.0), kit.rgb(0x7E8A78)) ; p.sun = kit.vec3(0.6, 0.8, -0.45) }
+        if g.ground { p.box(kit.vec3(0.0, -0.05, 0.0), kit.vec3(4000.0, 0.1, 4000.0), kit.rgb(0x7E8A78)) ; p.sun = kit.vec3(0.6, 0.8, -0.45) }
         if !g.hidden { p.actor(g.one) }
     }
     fn state(_g: Play) -> kit.State { .Playing }

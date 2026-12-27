@@ -6,9 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { lookAt, measure, pictureSize, readGlb } from '../lib/glb.mjs';
+import { moments } from '../lib/figure.mjs';
 import { clipLine } from '../lib/model.mjs';
+import { HOME } from '../lib/tools.mjs';
+import { Instance } from '../web/game.js';
 import { png } from '../lib/png.mjs';
 import { block, glb } from './glb.mjs';
+import { game } from './kit.mjs';
 
 const look = (parts, change) => measure(readGlb(glb(parts, change))), has = (list, where, what) => list.find((p) => where.test(p.where) && what.test(p.what));
 const good = block([-1, 0, -2], [1, 1, 2]);
@@ -147,11 +151,12 @@ function changed(name, change) {
 }
 
 test('a clip in one line: its seconds, how fast its feet go, and what it moves', () => {
-  assert.equal(clipLine({ name: 'Walk', seconds: '0.8', goes: '1.62', moves: ['chest', 'hip.L', 'hip.R', 'tail'] }), 'Walk (0.8 s, its feet go 1.62 heights a second: pace = speed / (1.62 * tall); moves chest, hip.L, hip.R, tail)');
+  assert.equal(clipLine({ name: 'Walk', seconds: '0.8', goes: '1.62', moves: ['chest', 'hip.L', 'hip.R', 'tail'] }), 'Walk (0.8 s, its feet go 1.62 heights a second, 2.92 m/s when 1.8 m tall: pace = speed / (1.62 * tall); moves chest, hip.L, hip.R, tail)');
   assert.equal(clipLine({ name: 'Wave', seconds: '1.5', goes: '', moves: ['shoulder.R'] }), 'Wave (1.5 s, moves shoulder.R)');
   assert.equal(clipLine({ name: 'Still', seconds: '3' }), 'Still (3 s)');
   // Two feet that land together are one moment, and a whole number is written as Blood wants it.
-  assert.equal(clipLine({ name: 'Trot', seconds: '0.7', goes: '2', lands: ['0.1333', '0.1333', '0.6', '0.6'], stands: '0.7333' }), 'Trot (0.7 s, its feet go 2 heights a second: pace = speed / (2.0 * tall); a foot comes down at 0.13, 0.6 s; stands at 0.73 s)');
+  assert.equal(clipLine({ name: 'Trot', seconds: '0.7', goes: '2', lands: ['0.1333', '0.1333', '0.6', '0.6'], stands: '0.7333' }), 'Trot (0.7 s, its feet go 2 heights a second, 3.6 m/s when 1.8 m tall: pace = speed / (2.0 * tall); a foot comes down at 0.13, 0.6 s; stands at 0.73 s)');
+  assert.equal(clipLine({ name: 'clip 1', seconds: '2', stands: '', between: ['0.6667', '1'] }), 'clip 1 (2 s, never stands: halfway with stay_between("clip 1", 0.67, 1.0))');
   assert.equal(clipLine({ name: 'Idle', seconds: '1', goes: '', lands: [], stands: '0', moves: [] }), 'Idle (1 s, stands at 0 s)');
   assert.match(clipLine({ name: 'All', seconds: '1', moves: ['a', 'b', 'c', 'd', 'e', 'f'] }), /moves a, b, c, d, and 2 more\)$/);
 });
@@ -260,4 +265,29 @@ test('the clips of a figure on a sheet: twelve moments each, one of them alone, 
   assert.ok(none.code === 2 && /no clip Wlak/.test(JSON.stringify(none.json)) && /Walk, Stand, Wave/.test(JSON.stringify(none.json)), JSON.stringify(none.json));
   assert.ok(stiff.code === 2 && /no bones/.test(JSON.stringify(stiff.json)), JSON.stringify(stiff.json));
   assert.equal(orc(STRIDER, '--clip', 'Walk', '--quick').code, 2);
+});
+test('a clip that carries it away: at its end it is there, and not at the beginning again', () => {
+  const b = fs.readFileSync(STRIDER), long = b.readUInt32LE(12), json = JSON.parse(b.toString('utf8', 20, 20 + long)), bin = b.subarray(28 + long), hips = json.nodes.findIndex((n) => n.name === 'hips'), at0 = json.nodes[hips].translation ?? [0, 0, 0];
+  const more = Buffer.from(Float32Array.from([0, 1, ...at0, at0[0], at0[1], at0[2] + 1000]).buffer), views = json.bufferViews.length, n = json.accessors.length;
+  json.bufferViews.push({ buffer: 0, byteOffset: bin.length, byteLength: 8 }, { buffer: 0, byteOffset: bin.length + 8, byteLength: 24 });
+  json.accessors.push({ bufferView: views, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] }, { bufferView: views + 1, componentType: 5126, count: 2, type: 'VEC3' });
+  json.animations = [{ name: 'Dash', samplers: [{ input: n, output: n + 1 }], channels: [{ sampler: 0, target: { node: hips, path: 'translation' } }] }];
+  json.buffers[0].byteLength = bin.length + more.length;
+  const words = Buffer.from(JSON.stringify(json)), pad = Buffer.concat([words, Buffer.alloc((4 - words.length % 4) % 4, 32)]), u32 = (...v) => Buffer.from(Uint32Array.from(v).buffer);
+  const file = Buffer.concat([u32(0x46546c67, 2, 28 + pad.length + bin.length + more.length, pad.length, 0x4e4f534a), pad, u32(bin.length + more.length, 0x004e4942), bin, more]);
+  fs.writeFileSync(path.join(at, 'dash.glb'), file);
+  const dash = orc('dash.glb', '--out', 'dash.png');
+  assert.deepEqual([dash.code, dash.json.clipsShown?.map((c) => c.seconds.length)], [0, [12]], JSON.stringify(dash.json.problems));
+  const viewer = new Instance(new WebAssembly.Module(fs.readFileSync(path.join(HOME, 'viewer/figure/game/.orc/game.wasm')))), here = viewer.alloc(file.length);
+  viewer.bytes(here, file.length).set(file);
+  const [all12] = moments(Uint8Array.from(viewer.receive('orc_moments', 0, 1, here, file.length)), 1, (p) => p);
+  assert.deepEqual(all12.map((m) => Math.round((m.lo[2] - all12[0].lo[2]) / 1000 * 11)), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+});
+
+test('in a game a file is found by the name that the game gives it', async () => {
+  const g = game(({ write }) => write('assets/ship.glb', glb([good])));
+  try {
+    const [short, long, none] = await Promise.all(['ship.glb', 'assets/ship.glb', 'shp.glb'].map((f) => g.orc('model', f, '--out', `${f.replace('/', '-')}.png`, '--json')));
+    assert.deepEqual([short.code, short.json.triangles, long.code, none.code], [0, long.json.triangles, 0, 2], JSON.stringify([short.json.problems, none.json.problems]));
+  } finally { g.end(); }
 });

@@ -85,9 +85,10 @@ export function numbered(file) {
   return Buffer.concat([head, words, rest]);
 }
 
-/** What orc_moments gives of one clip: [{ second, lo, hi }], as the actor stands. A clip without any length is one moment. */
-export function moments(raw, there) {
-  const b = Buffer.from(raw), f = (i) => b.readFloatLE(i * 4), long = f(0), all = Array.from({ length: (b.length / 4 - 1) / 6 }, (_, k) => {
+/** What orc_moments gives of `many` clips: for each [{ second, lo, hi }], as the actor stands. A clip without any length is one moment. */
+export const moments = (raw, many, there) => Array.from({ length: many }, (_, i) => clip(Buffer.from(raw).subarray(raw.length / many * i, raw.length / many * (i + 1)), there));
+function clip(b, there) {
+  const f = (i) => b.readFloatLE(i * 4), long = f(0), all = Array.from({ length: (b.length / 4 - 1) / 6 }, (_, k) => {
     const [p, q] = [0, 3].map((o) => there([0, 1, 2].map((a) => f(1 + k * 6 + o + a))));
     return { second: 0, lo: p.map((x, a) => Math.min(x, q[a])), hi: p.map((x, a) => Math.max(x, q[a])) };
   });

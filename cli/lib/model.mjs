@@ -29,11 +29,11 @@ export const help = `orc model FILE.glb [--clip NAME | --quick] [--out SHEET.png
   clips, its joints and which way it seems to face, and the sheet shows it at rest, two metres long, its front to you.
   Of each clip it says how fast its feet go, in heights a second: with the pace that stands there they keep up with the
   ground, speed in metres a second, tall in metres, rough for a run. When a foot comes down, for the sound of a step. At
-  which second it stands with all feet down, for stay. And the uppermost joints that it moves, for play_on: what hangs on
-  them moves along.
+  which second it stands with all feet down, for stay, or which two to stand halfway between, for stay_between. And the
+  uppermost joints that it moves, for play_on: what hangs on them moves along.
   A second sheet shows each of its clips at 12 moments from beginning to end, seen from its right, the second under each
-  picture: for stay, and to see its feet. --clip NAME shows only that one, larger;
-  --quick leaves the clips' sheet out, for each picture takes a while.
+  picture: for stay, and to see its feet. --clip NAME shows only that one, larger; --quick leaves this sheet out, for each
+  picture takes a while.
   WRONG makes it fail. LOOK may be meant so.`;
 
 // Where the eye is, seen from the model's middle. The front looks to -z, so the eye that sees it stands there.
@@ -76,7 +76,7 @@ const outline = (flat, eye, half) => {
 };
 
 /** What the engine says about a figure: { card } with { tall, lowest, faces, resting, clips, joints, shapes }, and { found,
- *  scale, tall, feet }, the same measured at rest and how an actor stands there, and `moments(k)` of its clip number k. Or { no }, why
+ *  scale, tall, feet }, the same measured at rest and how an actor stands there, and `moments(first, many)` of its clips. Or { no }, why
  *  it takes the file for none. */
 function asFigure(module, file, whole) {
   const ask = (name, read) => { const i = new Instance(module), at = i.alloc(file.length); i.bytes(at, file.length).set(file); return read(i, name, at, file.length); };
@@ -86,7 +86,7 @@ function asFigure(module, file, whole) {
     const rest = atRest(ask('orc_at_rest', (i, ...a) => Uint8Array.from(i.receive(...a))), card.faces);
     if (!rest) return { card, no: { where: 'the figure', what: 'at rest nothing of it has any size', fix: 'Look for a joint whose size is 0, and for a mesh without triangles.' } };
     const { scale, tall: high, feet, there } = rest;
-    return { card, scale, tall: high, feet, found: measure(readGlb(rest.glb), whole), moments: (k) => moments(ask('orc_moments', (i, name, ...a) => Uint8Array.from(i.receive(name, k, 1, ...a))), there) };
+    return { card, scale, tall: high, feet, found: measure(readGlb(rest.glb), whole), moments: (first, many) => moments(ask('orc_moments', (i, name, ...a) => Uint8Array.from(i.receive(name, first, many, ...a))), many, there) };
   } catch (e) { throw fault(`it can't read the figure: ${e.message}`); }
 }
 
@@ -111,7 +111,8 @@ async function views({ game, bytes: wasm }, bytes, flat, { figure, clips, alone,
     if (taken.length === VIEWS.length && await play(hold('hide')) && await stage.do('go', 1)) {
       for (const [i, [label, way]] of VIEWS.entries()) { const shot = await shoot(way); if (!shot) break; if (await stage.differ(taken[i].png, shot) < 0.0005) unseen.push(label); }
     }
-    const moved = refused || taken.length < VIEWS.length || !clips.length ? [] : await strips(stage, play, clips, alone);
+    let moved = [];
+    if (!refused && taken.length === VIEWS.length && clips.length) ({ moved, refused } = await strips(stage, play, clips, alone));
     const own = await stage.problems(), broken = own[0];
     // Whether the file is refused, the engine says in a sentence. Everything else that goes wrong here is its own fault.
     if (broken) throw fault(`it can't draw the model: ${broken.where ? `${broken.where}: ` : ''}${broken.what.split('\n')[0]}`);
@@ -121,14 +122,15 @@ async function views({ game, bytes: wasm }, bytes, flat, { figure, clips, alone,
   } finally { await stage.close(); }
 }
 
-/** A clip in one line. `goes`: heights a second; `lands`: the seconds at which a foot comes down; `stands`: the one at which all are down. All as
- *  text, and empty where the engine can't tell. */
-export function clipLine({ name, seconds, goes, lands = [], stands, moves = [] }) {
+/** A clip in one line. `goes`: heights a second; `lands`: the seconds at which a foot comes down; `stands`: the one at which all are down; `between`:
+ *  two to stand halfway between, when there is none. All as text, and empty where the engine can't tell. */
+export function clipLine({ name, seconds, goes, lands = [], stands, between = [], moves = [] }) {
   const short = (x) => String(Number(Number(x).toFixed(2))), whole = (x) => (/\./.test(short(x)) ? short(x) : `${short(x)}.0`);      // Blood wants 1.0 beside an f32
   const down = [...new Set(lands.map(short))], parts = [];
-  if (Number(goes) > 0) parts.push(`its feet go ${short(goes)} heights a second: pace = speed / (${whole(goes)} * tall)`);
+  if (Number(goes) > 0) parts.push(`its feet go ${short(goes)} heights a second, ${short(Number(goes) * 1.8)} m/s when 1.8 m tall: pace = speed / (${whole(goes)} * tall)`);
   if (down.length) parts.push(`a foot comes down at ${down.slice(0, 8).join(', ')}${down.length > 8 ? ', ..' : ''} s`);
   if (stands) parts.push(`stands at ${short(stands)} s`);
+  else if (between.length === 2) parts.push(`never stands: halfway with stay_between(${JSON.stringify(name)}, ${between.map(whole).join(', ')})`);
   if (moves.length) parts.push(`moves ${moves.slice(0, 4).join(', ')}${moves.length > 4 ? `, and ${moves.length - 4} more` : ''}`);
   return `${name} (${short(seconds)} s${parts.length ? `, ${parts.join('; ')}` : ''})`;
 }
@@ -137,8 +139,11 @@ export async function model(argv) {
   const { named, plain } = options(argv, { out: true, clip: true, quick: false }), alone = named.clip !== undefined;
   if (alone && named.quick) throw stopped('--clip and --quick don\'t go together', 'Use one of them.');
   if (plain.length !== 1) throw stopped('it needs one file', 'For example: orc model assets/ship.glb');
-  const file = path.resolve(plain[0]);
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw stopped(`there is no file ${plain[0]}`, 'Models are .glb files, in a game below assets/.');
+  let game = null;
+  try { game = findGame(); } catch { /* it may lie anywhere */ }
+  // A game names its files from assets/ on, so that name does here, too.
+  const is = (f) => fs.existsSync(f) && fs.statSync(f).isFile(), here = path.resolve(plain[0]), file = !is(here) && game && is(path.join(game, 'assets', plain[0])) ? path.join(game, 'assets', plain[0]) : here;
+  if (!is(file)) throw stopped(`there is no file ${plain[0]}`, 'Models are .glb files, in a game below assets/.');
   const bytes = fs.readFileSync(file), name = path.basename(file).replace(/\.glb$/i, '');
   const missing = Object.keys(PARTS).map((p) => [PARTS[p].name, wrong(p)]).filter(([, w]) => w).map((x) => x.join(' ')).join(', ');
   let found = null, whole = null;
@@ -149,8 +154,6 @@ export async function model(argv) {
   if (alone && !whole) throw stopped(`${plain[0]} has no bones, and so no clips`, 'Leave --clip out.');
   // Where the corners of a figure stand, only the engine works out.
   if (whole && missing) return { verdict: 'void', file: plain[0], problems: [{ where: 'the engine', what: `it has to read a figure, and there is missing: ${missing}`, fix: 'Run: orc doctor --install' }], lines: [] };
-  let game = null;
-  try { game = findGame(); } catch { /* it may lie anywhere */ }
   const out = named.out ? path.resolve(named.out) : path.join(game ?? HOME, game ? '.orc/see' : 'models', `model-${name}.png`), shown = game && !named.out ? short(game, out) : named.out ?? out;
   let sheet = null, broken = null, figure = null, clips = [], clipSheet = null, seen = { taken: [], moved: [], problems: [], hints: [] };
   const drawable = () => found?.facts.triangles && !found.flat.bad;
@@ -161,7 +164,8 @@ export async function model(argv) {
       if (figure?.moments) {
         const names = figure.card.clips.map((c) => c.name);
         if (alone && !names.includes(named.clip)) throw stopped(`the figure has no clip ${named.clip}`, `It has: ${names.join(', ') || 'none'}.`);
-        if (!named.quick) clips = (alone ? [names.indexOf(named.clip)] : [...names.keys()].slice(0, MOST_CLIPS)).map((k) => ({ name: names[k], index: k, all: figure.moments(k) })).filter((c) => c.all.length);
+        const first = alone ? names.indexOf(named.clip) : 0, many = named.quick ? 0 : alone ? 1 : Math.min(names.length, MOST_CLIPS);
+        if (many) clips = figure.moments(first, many).map((all, k) => ({ name: names[first + k], index: first + k, all })).filter((c) => c.all.length);
       }
       if (drawable()) seen = await views(made, bytes, found.flat, { figure, clips, alone, name: path.basename(file) });
     });
@@ -211,7 +215,7 @@ export async function model(argv) {
     lines.push(`a figure, ${card.tall} tall, its lowest place at ${card.lowest}. ${card.faces ? `It seems to face ${card.faces}, so that is the front on the sheet` : 'Which way it faces can\'t be read from its feet: +z is assumed, and is the front on the sheet'}. The kit gives it its size and turns it`);
     lines.push(...(card.clips.length ? ['clips:', ...card.clips.slice(0, 24).map((c) => `  ${clipLine(c)}`)] : ['clips: none']));
     if (card.clips.length > 24) lines.push(`  and ${card.clips.length - 24} more, all in --json`);
-    if (card.clips.some((c) => c.lands?.length) && !card.resting && !card.clips.some((c) => c.stands)) lines.push('  No moment with all feet down: to stand it needs a clip for standing.');
+    if (card.clips.some((c) => c.lands?.length) && !card.resting && !card.clips.some((c) => c.stands || c.between?.length)) lines.push('  No moment with all feet down: to stand it needs a clip for standing.');
     lines.push(`joints: ${some(card.joints, 40)}`);
     if (card.shapes.length) lines.push(`shapes: ${some(card.shapes, 24)}`);
     if (clipSheet) {

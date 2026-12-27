@@ -38,6 +38,9 @@ test('one picture: the square in the middle, the air around it, the words on top
   assert.deepEqual(size(png), [640, 360]);
   assert.ok(near(await colour(png, 0.5, 0.5), SQUARE), String(await colour(png, 0.5, 0.5)));
   assert.ok(near(await colour(png, 0.9, 0.2), AIR), String(await colour(png, 0.9, 0.2)));
+  // Without the words the rest is the same, and far less is in the file.
+  const bare = await g.orc('see', '--size', '640x360', '--no-words', '--out', 'bare.png', '--json'), without = g.read('bare.png');
+  assert.ok(bare.code === 0 && without.length < png.length * 0.8 && near(await colour(without, 0.5, 0.5), SQUARE), `${without.length} of ${png.length}`);
 });
 
 test('after a play the square is where the play brought it, and the same call gives the same picture', async () => {

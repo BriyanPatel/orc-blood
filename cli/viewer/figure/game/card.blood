@@ -39,10 +39,13 @@ pub fn orc_moments(first: u32, many: u32, file: [u8], mut out: [u8]) -> u32 {
 priv const MOMENTS: u64 = 12
 priv fn put_moments(m: model.Model, c: u64, mut b: std.bytes.Bytes) {
     let (pose, places, palette, moved): (model.Pose, Vec<model.Affine>, Vec<f32>, Vec<f32>) = (m.rest_pose(), [], [], [])
-    let long = m.clips[c].length
+    let (long, mix) = (m.clips[c].length, model.Mixer.new())
     put_f(mut b, long.to_f32())
     for k in 0..MOMENTS {
-        m.pose_clip(c, long * k.to_f64() / (MOMENTS - 1).to_f64(), mut pose)
+        // as `stay` stands: the end of a clip is its end, and not its beginning again
+        mix.clear(m)
+        let _ = mix.add_as(m, c, long * k.to_f64() / (MOMENTS - 1).to_f64(), 1.0, false)
+        mix.apply(m, .Sum, mut pose)
         m.places(pose, mut places)
         let (lo, hi): ([f32; 3], [f32; 3]) = ([std.f32.MAX, std.f32.MAX, std.f32.MAX], [-std.f32.MAX, -std.f32.MAX, -std.f32.MAX])
         for i in 0..m.nodes.len() {
