@@ -149,6 +149,11 @@ test('the page tells the game how long its pictures take, unless the address nam
     await page.goto(o.url);
     assert.ok(await until(async () => await told() > 3), await page.locator('body').innerText());
     assert.ok(await until(() => page.evaluate(() => window.orcTook.between > 0 && window.orcTook.work > 0)));
+    // The page stands still for longer than a pause: neither that time nor what the card was asked before it is told.
+    await page.evaluate(() => { window.longest = 0; let took = window.orcTook; Object.defineProperty(window, 'orcTook', { get: () => took, set: (t) => { took = t; window.longest = Math.max(window.longest, t.between, t.work); } }); for (const from = performance.now(); performance.now() - from < 2000;); });
+    const before = await told();
+    assert.ok(await until(async () => await told() > before + 5), 'it goes on being told');
+    assert.ok(await page.evaluate(() => window.longest) < 1500, String(await page.evaluate(() => window.longest)));
     await page.goto(`${o.url}?level=low`);
     assert.ok(await until(() => page.evaluate(() => window.orcTook?.between > 0)), 'it is measured all the same');
     assert.equal(await told(), 0);

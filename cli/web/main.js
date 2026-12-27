@@ -58,6 +58,7 @@ async function keyboard({ actions }) {
   if (running) stopped.hidden = true;      // meanwhile the card may be lost, and that has to stay on the page
 }
 
+const PAUSE = 1500;      // milliseconds between two pictures
 /** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, words }) {
   const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
@@ -108,15 +109,17 @@ function live({ game, host, module, words }) {
   // Whoever names a level gets that one, fixed. Else the game may choose by how long its pictures really take.
   const tells = game.i.has('orc_took') && !Object.hasOwn(LEVELS, params.get('level') ?? '');
   let work = 0, waiting = false, paused = false, pauses = 0;
-  document.addEventListener('visibilitychange', () => { paused = true; pauses += 1; });
+  document.addEventListener('visibilitychange', () => { paused = true; pauses += 1; work = 0; });
   const measure = (between) => {
     if (!waiting) {
       const from = performance.now(), before = pauses, done = () => { waiting = false; };
       waiting = true;
       host.device.queue.onSubmittedWorkDone().then(() => { if (before === pauses) work = performance.now() - from; }, () => {}).then(done);
     }
-    // A pause says nothing about this computer. A slow picture does, however slow it is.
-    if (between > 0 && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(Math.min(between, 1000), Math.min(work, 1000)); }
+    // A pause says nothing about this computer: a hidden page, or one that stood still because the computer slept or the
+    // window was dragged.
+    if (between >= PAUSE) { pauses += 1; work = 0; }
+    if (between > 0 && between < PAUSE && !paused && !document.hidden) { window.orcTook = { between, work }; if (tells) game.took(between, work); }
     if (!document.hidden) paused = false;
   };
   const frame = (now) => {
