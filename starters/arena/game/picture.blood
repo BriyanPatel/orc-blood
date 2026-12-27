@@ -49,8 +49,12 @@ fn stands(g: Play, c: u32) -> (bool, bool) {
     (false, g.score < PADS && order(g.round, g.score) == c && g.state == .Playing)
 }
 
+/// In the pause what is lit goes out softly, just before the beams charge: 1 burns, 0 out.
+fn burning(g: Play) -> f32 { if g.rest > 0 { soft(CHARGE.to_f32(), (CHARGE + 20).to_f32(), g.rest.to_f32()) } else { 1.0 } }
+
 fn pads(mut p: kit.Picture, g: Play) {
     let t = p.time
+    let still = burning(g)
     for c in 0..4u32 {
         let at = corner(c)
         let (lit, next) = stands(g, c)
@@ -58,7 +62,7 @@ fn pads(mut p: kit.Picture, g: Play) {
         p.add(flat(4, at))
         // off it is pale stone; the next one breathes in amber; a lit one flares up and stays
         let flash = (1.0 - age / 0.7).max(0.0)
-        let (color, glow) = if lit { (kit.rgb(MINT).mix(kit.rgb(0xF4FFE8), flash * 0.8), -0.45f32 + flash * 2.2) } else if next { (kit.rgb(AMBER), -0.52f32 + 0.26 * (t * 5.2).sin()) } else { (kit.rgb(0xA9B8B4), -1.0f32) }
+        let (color, glow) = if lit { (kit.rgb(0xA9B8B4).mix(kit.rgb(MINT).mix(kit.rgb(0xF4FFE8), flash * 0.8), still), -1.0f32 + (0.55 + flash * 2.2) * still) } else if next { (kit.rgb(AMBER), -0.52f32 + 0.26 * (t * 5.2).sin()) } else { (kit.rgb(0xA9B8B4), -1.0f32) }
         p.add(kit.Thing { shape: .Model(5), at, color, glow, casts: false })
         if next {
             let up = at.plus(kit.UP.times(1.95 + 0.12 * (t * 2.6).sin()))
@@ -68,7 +72,7 @@ fn pads(mut p: kit.Picture, g: Play) {
             rim_light(mut p, g, at, kit.rgb(AMBER), 0.62 + 0.10 * (t * 5.2).sin(), 1.0, "next")
         }
         if lit {
-            rim_light(mut p, g, at, kit.rgb(MINT), 0.40 + 1.3 * flash, 0.45, "lit$c")
+            rim_light(mut p, g, at, kit.rgb(MINT), (0.40 + 1.3 * flash) * still, 0.45, "lit$c")
             // as it is lit a hoop of light goes up round whoever stands there, and dies away
             if age < 0.8 {
                 let k = age / 0.8
@@ -88,10 +92,10 @@ fn pads(mut p: kit.Picture, g: Play) {
         // the bowl beside it burns as long as the pad is lit
         let bowl = kit.vec3(at.x * 1.86, -0.9, at.z * 1.86)
         p.add(model(13, bowl, 0.0))
-        if lit { fire(mut p, g, c, bowl.plus(kit.UP.times(1.55)), soft(0.1, 0.5, age)) }
+        if lit { fire(mut p, g, c, bowl.plus(kit.UP.times(1.55)), soft(0.1, 0.5, age) * still) }
     }
     // the sun in the middle wakes with each pad, and burns when all is done
-    let awake = if g.state == .Won { 1.0f32 } else if g.rest > CHARGE { 0.8 } else { g.score.to_f32() * 0.12 }
+    let awake = if g.state == .Won { 1.0f32 } else if g.rest > CHARGE { 0.8 * still } else { g.score.to_f32() * 0.12 }
     p.add(kit.Thing { shape: .Model(3), at: kit.Vec3 {}, casts: false, color: kit.rgb(0xE8C890).mix(kit.rgb(0xFFB638), awake.min(1.0) * 2.0), glow: -1.0 + awake * (0.95 + 0.15 * (t * 3.0).sin()) })
     if g.state == .Won { sunrise(mut p, g) }
 }
