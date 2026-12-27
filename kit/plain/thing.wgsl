@@ -6,6 +6,9 @@
 @group(2) @binding(2) var surface_picture: texture_2d<f32>;
 @group(2) @binding(3) var glow_picture: texture_2d<f32>;
 @group(2) @binding(4) var pictures: sampler;
+// how much of the sky each point sees (package lens)
+@group(3) @binding(0) var sky_seen: texture_2d<f32>;
+@group(3) @binding(1) var soft_: sampler;
 
 // A file says at most 1 for a light; this is what it means.
 const MADE_TO_SHINE = 4.0;
@@ -14,7 +17,8 @@ const BOX = 1u;
 const CYLINDER = 2u;
 
 struct Point {
-  @builtin(position) at: vec4f,
+  // the same to the bit as in form.wgsl
+  @invariant @builtin(position) at: vec4f,
   @location(0) place: vec3f,
   @location(1) normal: vec3f,
   @location(2) color: vec3f,
@@ -134,7 +138,8 @@ fn cloudy(p: vec3f) -> f32 {
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
   s.metallic = p.surface.y * more.b;
   s.normal = n;
-  s.occlusion = more.r;
+  let seen = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
+  s.occlusion = more.r * seen;
   if (p.kind.y == 1u) {
     // no paint is quite even
     let spots = cloudy(p.within * 2.3 + 19.0) * 0.6 + cloudy(p.within * 9.0) * 0.4 * fine + 0.2 * (1.0 - fine) - 0.5;
@@ -144,7 +149,8 @@ fn cloudy(p: vec3f) -> f32 {
 
   let view = normalize(-p.place);
   // the way out of the triangle itself, or the bent edges would shade themselves
-  let lit = sun.sun_light.rgb * sun_shadow(p.place, normalize(p.normal), p.at.xy);
+  // and in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
+  let lit = sun.sun_light.rgb * sun_shadow(p.place, normalize(p.normal), p.at.xy) * mix(1.0, s.occlusion, 0.35);
   var c = direct_light(s, view, sun.to_sun.xyz, lit) + ambient_light(s, view);
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];

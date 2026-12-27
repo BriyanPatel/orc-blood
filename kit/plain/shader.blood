@@ -134,6 +134,30 @@ fn on_screen(c: vec3f) -> vec3f { return select(1.055 * pow(c, vec3f(1.0 / 2.4))
 }
 "#
 
+pub const FORM_WGSL: str = r#"// Before the light: only depth and normals, for package lens. Behind frame.wgsl and lens' NORMAL_WGSL. After a change:
+// node kit/plain/make-shader.mjs
+
+struct Point {
+  // the same to the bit as in thing.wgsl, which draws only where its depth is the one from here
+  @invariant @builtin(position) at: vec4f,
+  @location(0) normal: vec3f,
+}
+
+@vertex fn vs(@location(0) corner: vec3f, @location(1) normal: vec3f, @location(5) x: vec4f, @location(6) y: vec4f, @location(7) z: vec4f) -> Point {
+  let c = vec4f(corner, 1.0);
+  let place = vec3f(dot(x, c), dot(y, c), dot(z, c));
+  let a = vec3f(x.x, y.x, z.x);
+  let b = vec3f(x.y, y.y, z.y);
+  let d = vec3f(x.z, y.z, z.z);
+  var out: Point;
+  out.at = frame.matrix * vec4f(place, 1.0);
+  out.normal = a * (normal.x / dot(a, a)) + b * (normal.y / dot(b, b)) + d * (normal.z / dot(d, d));
+  return out;
+}
+
+@fragment fn fs(p: Point) -> @location(0) vec4f { return vec4f(0.0, 0.0, pack_normal(normalize(p.normal))); }
+"#
+
 pub const FRAME_WGSL: str = r#"// What every step of a picture knows. Stands before the other texts. Places are relative to the camera in metres, depth
 // is reversed (0 is far away), light is linear and may be brighter than 1. After a change: node kit/plain/make-shader.mjs
 
@@ -405,6 +429,9 @@ pub const THING_WGSL: str = r#"// The things. Behind frame.wgsl and the sun's fu
 @group(2) @binding(2) var surface_picture: texture_2d<f32>;
 @group(2) @binding(3) var glow_picture: texture_2d<f32>;
 @group(2) @binding(4) var pictures: sampler;
+// how much of the sky each point sees (package lens)
+@group(3) @binding(0) var sky_seen: texture_2d<f32>;
+@group(3) @binding(1) var soft_: sampler;
 
 // A file says at most 1 for a light; this is what it means.
 const MADE_TO_SHINE = 4.0;
@@ -413,7 +440,8 @@ const BOX = 1u;
 const CYLINDER = 2u;
 
 struct Point {
-  @builtin(position) at: vec4f,
+  // the same to the bit as in form.wgsl
+  @invariant @builtin(position) at: vec4f,
   @location(0) place: vec3f,
   @location(1) normal: vec3f,
   @location(2) color: vec3f,
@@ -533,7 +561,8 @@ fn cloudy(p: vec3f) -> f32 {
   s.roughness = clamp(p.surface.x * more.g, 0.045, 1.0);
   s.metallic = p.surface.y * more.b;
   s.normal = n;
-  s.occlusion = more.r;
+  let seen = textureSampleLevel(sky_seen, soft_, p.at.xy * frame.size.zw, 0.0).r;
+  s.occlusion = more.r * seen;
   if (p.kind.y == 1u) {
     // no paint is quite even
     let spots = cloudy(p.within * 2.3 + 19.0) * 0.6 + cloudy(p.within * 9.0) * 0.4 * fine + 0.2 * (1.0 - fine) - 0.5;
@@ -543,7 +572,8 @@ fn cloudy(p: vec3f) -> f32 {
 
   let view = normalize(-p.place);
   // the way out of the triangle itself, or the bent edges would shade themselves
-  let lit = sun.sun_light.rgb * sun_shadow(p.place, normalize(p.normal), p.at.xy);
+  // and in a narrow corner a little of the sun is lost too, finer than a shadow map can tell
+  let lit = sun.sun_light.rgb * sun_shadow(p.place, normalize(p.normal), p.at.xy) * mix(1.0, s.occlusion, 0.35);
   var c = direct_light(s, view, sun.to_sun.xyz, lit) + ambient_light(s, view);
   for (var i = 0u; i < u32(frame.nebula.w); i++) {
     let lamp = frame.lamps[i * 2u];

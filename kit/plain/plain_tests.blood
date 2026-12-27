@@ -30,21 +30,21 @@ fn a_picture() -> kit.Picture {
     p.box(kit.vec3(1.0, 0.0, 0.0), kit.vec3(1.0, 1.0, 1.0), kit.rgb(0x0000FF))
     p
 }
-fn ready(own: [kit.Mesh]) -> Painter { let p = Painter.new(0) ; p.prepare(0, own) ; p }
+fn ready(own: [kit.Mesh]) -> Painter { let p = Painter.new(0) ; p.prepare(own) ; p }
 /// What painting it once more says.
 fn painted(mut p: Painter, picture: kit.Picture, wide: u32, high: u32) -> Vec<Command> {
     p.out.clear()
-    p.paint(picture, 0, wide, high)
+    p.paint(picture, wide, high)
     read(p.out.bytes())
 }
 
 test "every object is made once, before it is used, and given back only if it is there" {
     let p = Painter.new(1)
-    p.prepare(1, [])
+    p.prepare([])
     let made = Set.new<u32>()
     // three sizes, so that everything that depends on it is made anew twice
     for (w, h) in [(640u32, 360u32), (640, 360), (300, 900), (8, 8)] {
-        p.paint(a_picture(), 1, w, h)
+        p.paint(a_picture(), w, h)
         for c in read(p.out.bytes()) {
             if one_of(c.code, [1u32, 4, 7, 8, 9, 10, 11, 20]) { assert made.insert(c.words[0]) }
             if c.code == OP_FREE { assert made.remove(c.words[0]) }
@@ -95,7 +95,7 @@ test "own shapes come after the built-in ones, and models after them" {
     let m = kit.Mesh.new()
     m.triangle(kit.Vec3 {}, kit.RIGHT, kit.UP)
     let p = ready([m])
-    p.model(1, a_model(), 1)
+    p.model(1, a_model())
     let q = kit.Picture.new()
     q.add(kit.Thing { shape: .Own(0), at: kit.Vec3 {} })
     q.add(kit.Thing { shape: .Model(1), at: kit.Vec3 {} })
@@ -190,11 +190,11 @@ fn red_pixel(ticket: u32) -> Vec<u8> {
 }
 test "a material with a picture is a draw of its own, plain until the picture is there" {
     let p = ready([])
-    p.model(0, with_picture(), 1)
+    p.model(0, with_picture())
     assert p.models[0].len() == 2 && p.jobs.len() == 1
     let q = kit.Picture.new()
     q.add(kit.Thing { shape: .Model(0), at: kit.Vec3 {} })
-    p.paint(q, 1, 640, 360)
+    p.paint(q, 640, 360)
     let first = read(p.out.bytes())
     // both parts in the shadow and in the light
     assert of(first, OP_DRAW_INDEXED).len() == 4
@@ -260,4 +260,18 @@ test "the shadows reach over what is near, in steps" {
     q.camera.at.z = 40.0
     assert reach(q, a) > 40.0
     assert reach(kit.Picture.new(), 7.0) == 7.0
+}
+
+test "above the low level depth comes first, and the light keeps it" {
+    let p = Painter.new(1)
+    p.prepare([])
+    let all = painted(mut p, a_picture(), 640, 360)
+    let passes = of(all, OP_PASS)
+    // depth and normals, then the light, which neither clears nor changes that depth
+    let form = [w.clone() for w in passes if w[2] == NORMALS]
+    let light = [w.clone() for w in passes if w[2] == LIGHT]
+    assert form.len() == 1 && light.len() == 1
+    let depth: fn(Vec<u32>) -> u64 = { w => w.len() - 5 }
+    assert form[0][depth(form[0]) + 1] == DEPTH && form[0][depth(form[0]) + 3] == 1
+    assert light[0][depth(light[0]) + 1] == DEPTH && light[0][depth(light[0]) + 3] == 0
 }

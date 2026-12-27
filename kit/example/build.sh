@@ -21,7 +21,7 @@ mkdir -p "$to/engine"
 cp -r kit/example/game kit/example/plays "$to/"
 # without its own folders: they are packages and an example
 mkdir "$to/engine/kit" && cp kit/*.blood "$to/engine/kit/"
-cp -r kit/plain packages/render packages/model packages/texture packages/sun "$to/engine/"
+cp -r kit/plain packages/render packages/model packages/texture packages/sun packages/lens "$to/engine/"
 # what texture fetches: Blood's own package image
 cp package.lock "$to/"
 rm "$to"/engine/*/*_tests.blood
