@@ -92,7 +92,78 @@ priv fn close_by(a: [f32; 3], b: [f32; 3]) -> bool {
     (a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs() <= std.f32.max(long * 0.001, 0.000001)
 }
 
-/// Its size at rest in the file's units, its clips with their seconds and what they move, its joints and its shapes, as JSON.
+/// How fast a clip's feet go over the ground, in its own heights a second: a sole that is down goes back as fast as the body has to go ahead. 0 when they
+/// stand, or when it has no feet that tell. Near enough for an actor's `pace`, not exact: 0.56 for a walk is 1 m/s at 1.8 m.
+pub fn Body.goes(b: Body, clip: str) -> f32 {
+    let (.Some(c), rest) = (b.model.find_clip(clip), b.at_rest()) else { return 0.0 }
+    let (tall, long) = (rest.hi.y - rest.lo.y, b.model.clips[c].length)
+    if rest.is_empty() || !(tall > 0.0 && tall.is_finite()) || !(long > 0.1 && long.is_finite()) { return 0.0 }
+    let soles = b.soles(rest.lo.y + tall * 0.035)
+    if soles.is_empty() { return 0.0 }
+    // 30 pictures a second, 4 seconds at most
+    let many = std.num.min((long * 30.0).to_u64(), 120)
+    let (pose, places): (model.Pose, Vec<model.Affine>) = (b.model.rest_pose(), [])
+    let tracks: Vec<Vec<model.Vec3>> = []
+    let low = std.f32.MAX
+    for k in 0..many {
+        b.model.pose_clip(c, k.to_f64() / 30.0, mut pose)
+        b.model.places(pose, mut places)
+        let now: Vec<model.Vec3> = []
+        for s in soles {
+            let p = model.Vec3 {}
+            for (j, share, at) in s { p = p.plus(places[j].point(at).times(share)) }
+            low = std.f32.min(low, p.y)
+            now.push(p)
+        }
+        tracks.push(move now)
+    }
+    // of every two pictures the one sole that is lowest in both, if it is down
+    let speeds: Vec<f32> = []
+    for k in 1..tracks.len() {
+        let (best, at) = (std.f32.MAX, 0u64)
+        for i in 0..soles.len() { let y = std.f32.max(tracks[k - 1][i].y, tracks[k][i].y) ; if y < best { best = y ; at = i } }
+        if best > low + tall * 0.02 { continue }
+        let d = tracks[k][at].minus(tracks[k - 1][at])
+        speeds.push((d.x * d.x + d.z * d.z).sqrt() * 30.0 / tall)
+    }
+    if speeds.len() < 3 { return 0.0 }
+    speeds.sort_by { (x: f32, y: f32) -> std.Ordering => if x < y { .Less } else if x > y { .Greater } else { .Equal } }
+    let mid = speeds[speeds.len() / 2]
+    if mid > 0.05 && mid.is_finite() { mid } else { 0.0 }
+}
+/// Up to some hundred of the lowest corners at rest, each with its joints: their shares, and where it is in their axes.
+priv fn Body.soles(b: Body, under: f32) -> Vec<Vec<(u64, f32, model.Vec3)>> {
+    let (all, low): ([model.Vec3], Vec<(u64, u64, u64)>) = (b.corners_at_rest(), [])
+    let first = 0u64
+    for n in 0..b.model.nodes.len() {
+        let .Some(which) = b.model.nodes[n].mesh else { continue }
+        let count = b.model.meshes[which].verts.len() / model.VERT_FLOATS
+        for v in 0..count { if all[first + v].y <= under { low.push((n, which, v)) } }
+        first += count
+    }
+    let every = low.len() / 200 + 1
+    let out: Vec<Vec<(u64, f32, model.Vec3)>> = []
+    for i in 0..low.len() {
+        if i % every != 0 { continue }
+        let (n, which, v) = low[i]
+        let mesh = b.model.meshes[which]
+        let f = v * model.VERT_FLOATS
+        let p = model.Vec3 { x: mesh.verts[f], y: mesh.verts[f + 1], z: mesh.verts[f + 2] }
+        let .Some(s) = b.model.nodes[n].skin else { out.push([(n, 1.0f32, p)]) ; continue }
+        let (one, sum): (Vec<(u64, f32, model.Vec3)>, f32) = ([], 0.0)
+        for q in 0..4u64 { sum += weight(mesh.skin, v, q).to_f32() }
+        for q in 0..4u64 {
+            let w = weight(mesh.skin, v, q).to_f32()
+            if w <= 0.0 { continue }
+            let j = mesh.skin[v * model.SKIN_BYTES + q].to_u64()
+            one.push((b.model.skins[s].joints[j], w / sum, b.model.skins[s].inverse_bind[j].point(p)))
+        }
+        out.push(move one)
+    }
+    out
+}
+
+/// Its size at rest in the file's units, its clips with their seconds, what they move and how fast their feet go, its joints and its shapes, as JSON.
 pub fn Body.card(b: Body) -> str {
     let corners = b.corners_at_rest()
     let all = box_of(corners)
@@ -109,6 +180,7 @@ pub fn Body.card(b: Body) -> str {
         w.begin_object()
         w.key("name") ; w.str(c.name)
         w.key("seconds") ; w.str(short(c.length.to_f32()))
+        w.key("goes") ; w.str(if b.goes(c.name) > 0.0 { short(b.goes(c.name)) } else { "" })
         w.key("moves")
         w.begin_array()
         for n in b.moves(c.name) { w.str(n) }
