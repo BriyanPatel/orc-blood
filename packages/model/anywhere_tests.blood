@@ -125,3 +125,10 @@ test "what is read here may be called necessary, a scene without nodes shows not
     let m = load(glb_with(far, WORN, r#","scenes":[{"nodes":[0,2]}]"#, "", clip), OPEN)?
     assert m.clips[0].tracks.len() == 1
 }
+
+test "a joint without a name gets its number in the file" {
+    let bare = r#"{"children":[1]},{"translation":[0,1,0]},{"mesh":0,"skin":0}"#
+    let m = load(glb(bare, WORN, ""), OPEN)?
+    let .Some(i) = m.find_node("node 1") else { assert false; return }
+    assert m.nodes[i].rest.move_by.y == 1.0 && m.find_node("node 0").is_some() && m.find_node("").is_none()
+}

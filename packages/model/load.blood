@@ -157,12 +157,15 @@ priv fn read_nodes(list: std.json.DocNode, meshes: Vec<Mesh>, skins: u64, loose:
         let mesh = index_at(j, "mesh", meshes.len())?
         let up = parent[i]
         nodes.push(Node {
-            name: text_or_empty(j, "name")?, parent: if up == none { .None } else { .Some(place[up]) }, rest: read_rest(j)?
+            // one without a name couldn't be spoken of: a joint that has to look somewhere
+            name: name_or(text_or_empty(j, "name")?, i, loose), parent: if up == none { .None } else { .Some(place[up]) }, rest: read_rest(j)?
             mesh, skin: index_at(j, "skin", skins)?, first_morph: 0, extras: extras_of(j)
         })
     }
     (nodes, place)
 }
+
+priv fn name_or(name: str, i: u64, loose: bool) -> str { if loose && name.is_empty() { "node ${i}" } else { name.clone() } }
 
 priv fn read_rest(j: std.json.DocNode) -> Trs fails { LoadError } {
     if j.get("matrix").is_some() { return rest_of_matrix(j)? }
