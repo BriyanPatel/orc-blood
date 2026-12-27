@@ -1,8 +1,0 @@
-# The nose is inside gate one but the right wing clips the rim.
-seed 7
-hold left 10
-wait 110
-expect ship.x = -1
-expect passed = 1
-expect score = 0
-expect misses = 1

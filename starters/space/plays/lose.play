@@ -1,15 +1,14 @@
-# Fly wide of the first three gates, then try again.
+# Hard to the right until the shields are gone, then again from the start.
 seed 7
-hold right 360
-expect state = lost
-expect misses = 3
+tap go
+until state = lost within 30s hold right
+expect shields = 0
 wait 60
 expect state = lost
-hold restart 1
+tap restart
 expect state = playing
+expect shields = 5
 expect score = 0
 expect passed = 0
-expect ship.x = 0
-hold left 25
-wait 95
-expect score = 1
+until score = 1 within 5s
+expect misses = 0

@@ -1,18 +1,74 @@
 namespace game
 
-test "the first flight draws before any gate is scored" {
-    let r = kit.run<Play>(7, 0)
-    r.step(kit.Moves {})
-    assert r.game.flight.at.z < 0.0
-    assert r.picture(1.0).things.len() > 0
+/// The game's own player, until the flight is over.
+priv fn whole(seed: u64) -> kit.Run<Play> {
+    let r = kit.run<Play>(seed, 1)
+    for _ in 0..6000 {
+        if r.game.flying && r.game.flight.over() { break }
+        r.step(r.game.auto() ?? kit.Moves {})
+    }
+    r
 }
 
-test "the wings must fit, and two misses still allow a win" {
-    let last = gate(GATES - 1)
-    assert aligned(last.plus(kit.UP.times(OPENING - HALF_SPAN)), last)
-    assert !aligned(last.plus(kit.UP.times(OPENING - HALF_SPAN + 0.01)), last)
-    let f = Flight { at: last, ticks: GATES * INTERVAL - 1, score: NEED - 1 }
-    assert !f.over()
-    f.fly(0.0, 0.0)
-    assert f.over() && f.score == NEED && f.misses() == 2
+test "the title waits, and one key begins the flight" {
+    let r = kit.run<Play>(7, 0)
+    for _ in 0..200 { r.step(kit.Moves {}) }
+    assert r.game.state() == .Menu && r.game.flight.at.z == 0.0
+    assert r.picture(1.0).things.len() > 0
+    r.step(kit.Moves { held: kit.holding([GO]) })
+    assert r.game.state() == .Playing && r.game.flight.at.z < 0.0
+    assert r.picture(0.5).things.len() > 0
+}
+
+test "its own player takes every gate and touches no rock" {
+    let r = whole(7)
+    let f = r.game.flight
+    assert f.won() && f.score == GATES && f.strikes == 0 && f.medal() == 3
+    assert r.game.best == f.ticks
+}
+
+test "whoever does nothing loses all shields" {
+    let f = Flight {}
+    for _ in 0..3000 { f.fly(0.0, 0.0, false) }
+    assert f.over() && !f.won() && f.shields == 0
+}
+
+test "the stream goes through every gate and round every rock" {
+    for k in 0..GATES { assert off_middle(stream(gate(k).z), gate(k)) < CLEAN }
+    for i in 0..ROCKS {
+        let r = rock(i)
+        for step in 0..21u32 {
+            let z = r.at.z - 10.0 + step.to_f32()
+            let way = stream(z)
+            assert way.far_from(r.at) > r.radius + BODY + 0.6
+            // and where one can fly
+            assert way.x.abs() < WIDE - 0.5 && way.y.abs() < HIGH - 0.4
+        }
+    }
+}
+
+test "a gate counts up to its edge, and a miss costs a shield" {
+    let near = Flight { at: gate(0).plus(kit.vec3(CATCH - 0.2, 0.0, 0.3)), speed: CRUISE, chain: 4 }
+    near.fly(1.0, 0.0, false)
+    assert near.score == 1 && near.chain == 5 && near.shields == SHIELDS
+    let wide = Flight { at: gate(0).plus(kit.vec3(CATCH + 0.2, 0.0, 0.3)), speed: CRUISE, chain: 4 }
+    wide.fly(1.0, 0.0, false)
+    assert wide.score == 0 && wide.passed == 1 && wide.chain == 0 && wide.shields == SHIELDS - 1
+}
+
+test "a rock hurts once, not in every step" {
+    let r = rock(4)
+    let f = Flight { at: r.at.plus(kit.vec3(0.0, 0.0, 6.0)), speed: CRUISE, passed: 9 }
+    for _ in 0..30 { f.fly(0.0, 0.0, false) }
+    assert f.strikes == 1 && f.shields == SHIELDS - 1
+}
+
+test "the pictures of a flight are whole, on every level and at the end" {
+    for level in 0..3u32 {
+        let r = kit.run<Play>(3, level)
+        for _ in 0..400 { r.step(r.game.auto() ?? kit.Moves {}) }
+        let p = r.picture(0.4)
+        assert p.things.len() > 20 && p.sprites.len() < 900
+        assert r.problem().is_empty()
+    }
 }

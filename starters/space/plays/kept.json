@@ -1,6 +1,5 @@
 {
-  "plays/idle.play": "3e584e0aabaa96cefe9006b15e2914b9cda9bd789ca7c24bdd528ee5271a023d",
-  "plays/lose.play": "2db6bb08e03fd5abf0a7706afde808bcfaf17d2bfa925e1ec0e9459234faf26d",
-  "plays/rim.play": "5c8321e97734a564d656de148f476818e573f2060c18dedc1cf1b65bf4c8c0ab",
-  "plays/win.play": "666be6cde16bcea61ec5ce83d20d9286ac7a9f85ef6a7a7f67417b222f3340c9"
+  "plays/idle.play": "84a3ee1c94fc809964dbbddd849ca28cbdac49b12a7e4e309a73bc7a6e28b750",
+  "plays/lose.play": "ccb5aab87e43995885b3e804187314a0d4f7d80344f69596a7546644928f4c47",
+  "plays/win.play": "50e8da1d8ee621ef8f4c767c05f12cbac1b720fabb07587c0fec64b66224323d"
 }
