@@ -1,7 +1,9 @@
 // The engine's own pictures of surfaces: a game asks for engine/surfaces/NAME.glb, and they lie in its copy of the engine.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
+import { launch } from '../lib/browser.mjs';
 import { game, says } from './kit.mjs';
 
 const BLOOD = 'game/game.blood', lie = ({ write }) => { for (const n of ['stone', 'sand', 'moss']) write(`engine/plain/surfaces/${n}.glb`, `the picture of ${n}`); write('engine/plain/surfaces/README.md', 'not for a game'); };
@@ -43,4 +45,22 @@ test('published: the folder has every surface, the one file only those that the 
   assert.deepEqual([...g.read('publish.html').toString().matchAll(/data-file="([^"]+)"/g)].map((m) => m[1]).sort(), ['assets/colours.txt', 'assets/engine/surfaces/stone.glb', 'game.wasm']);
   assert.match(one.json.hints.find((h) => /surfaces/.test(h.what))?.what ?? '', /^2 of the engine's surfaces are left out, .*: moss, sand$/);
   assert.ok(fs.existsSync(g.file('publish/assets/engine/surfaces/moss.glb')));
+});
+
+test('one file: a surface that was left out is missed in silence, and the game goes on', async () => {
+  // Far on the left it wants a second one, and neither the first visit nor a kept play gets there.
+  const g = made(wants('engine/surfaces/stone.glb'), ({ swap }) => swap(BLOOD, '    if g.x >= 3.0 {', '    if g.x <= -2.0 && g.wants.len() == 2 { g.wants.push("engine/surfaces/moss.glb") }\n    if g.x >= 3.0 {'));
+  const { code, json } = await g.orc('publish', '--one-file', '--json');
+  assert.equal(code, 0, JSON.stringify(json.problems));
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } }), said = [];
+    page.on('console', (m) => { if (m.type() === 'error') said.push(m.text()); }); page.on('pageerror', (e) => said.push(e.message));
+    await page.goto(pathToFileURL(g.file('publish.html')).href);
+    await page.waitForFunction(() => !document.querySelector('#loading'), null, { timeout: 60000 });
+    await page.keyboard.down('ArrowLeft');
+    await page.waitForFunction(() => /place -3/.test(document.querySelector('#words').innerText), null, { timeout: 60000 });
+    await page.waitForTimeout(500);
+    assert.deepEqual([said, await page.evaluate(() => document.querySelector('#stop').hidden)], [[], true]);
+  } finally { await browser.close(); }
 });

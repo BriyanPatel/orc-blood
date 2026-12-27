@@ -76,7 +76,8 @@ async function file(path) {
   coming.done.add(name);
   coming.heard(name);
   if (bytes) return bytes;
-  note({ kind: 'file', text: `assets/${path} didn't come` });
+  // A game in one file has only those of the engine's surfaces that orc publish knew of, and it said which it left out.
+  if (!(globalThis.orcInside && path.startsWith('engine/'))) note({ kind: 'file', text: `assets/${path} didn't come` });
   return null;
 }
 
