@@ -24,25 +24,30 @@ fn slope_at(p: vec2f, finest: f32) -> vec2f {
   var turn = 0.4;
   // the wind pushes the long ones along, and bends them so that no wave is straight
   let bend = (vec2f(cloudy(vec3f(p * 0.13, 1.0)), cloudy(vec3f(p * 0.13, 9.0))) - 0.5) * 0.55;
+  // gusts: here the ones run higher and there the others, or all of it would look combed
+  let gust = vec3f(cloudy(vec3f(p * 0.33, 21.0)), cloudy(vec3f(p * 0.52, 33.0)), cloudy(vec3f(p * 0.9, 45.0)));
   for (var i = 0; i < 9; i++) {
     let way = vec2f(cos(turn), sin(turn));
     let k = 6.2832 / long;
     // by a part of its own length: more would wind the short ones up into rings
     let phase = dot(p + bend * long, way) * k + frame.more.w * sqrt(9.8 * k) * 0.8 + f32(i) * 1.7;
-    sum += way * cos(phase) * steep * smoothstep(finest * 1.5, finest * 5.0, long);
+    sum += way * cos(phase) * steep * (0.25 + 1.5 * gust[i % 3]) * smoothstep(finest * 1.5, finest * 5.0, long);
     // every length has a wind of its own near the first, a few run across
-    turn = 0.4 + sin(f32(i) * 2.4 + 1.0) * select(0.75, 1.9, i % 3 == 2);
+    turn = 0.4 + sin(f32(i) * 2.4 + 1.0) * select(1.15, 2.4, i % 3 == 2);
     long *= 0.67;
     steep *= 0.96;
   }
   return sum * frame.sea.w * 1.6;
 }
 
-// Whether water goes on at a pixel beside this one: 1, or 0 where something stands.
-fn shore(pixel: vec2f, to_water: f32) -> f32 {
+// Whether something stands in the water at a pixel beside this one: 1 where it does, near the height of the water. What is
+// only before or behind the water in the picture doesn't count.
+fn stands(pixel: vec2f, to_water: f32) -> f32 {
   let at = clamp(pixel, vec2f(0.0), frame.size.xy - 1.0);
   let there = frame.matrix[3].z / max(textureLoad(depth_picture, vec2i(at), 0), 0.0000001);
-  return step(to_water * 0.985, there);
+  let uv = (at + 0.5) * frame.size.zw * 2.0 - 1.0;
+  let high = (frame.ahead.y + frame.right.y * uv.x - frame.up.y * uv.y) * there - frame.sea_at.x;
+  return step(abs(high), 0.16) * step(abs(there - to_water), 0.6 + to_water * 0.05);
 }
 
 @fragment fn fs(s: Spot) -> @location(0) vec4f {
@@ -82,7 +87,9 @@ fn shore(pixel: vec2f, to_water: f32) -> f32 {
   let facing = saturate(dot(n, view));
   let mirrored = 0.02 + 0.98 * pow(1.0 - facing, 5.0) * (1.0 - 0.45 * frame.sea.w);
   // the sun breaks into sparks: near ones sharp, far ones a broad path of light
-  let half_way = normalize(view + sun.to_sun.xyz);
+  let both = view + sun.to_sun.xyz;
+  let half_way = both / max(length(both), 1e-4);
+  let risen = smoothstep(0.0, 0.06, sun.to_sun.y);
   let sharp = mix(900.0, 90.0, saturate(pixel * 1.5));
   var glitter = pow(saturate(dot(n, half_way)), sharp) * (sharp + 8.0) / 25.0 * 0.05 * shade;
   // and near by into single stars on the crests
@@ -91,14 +98,14 @@ fn shore(pixel: vec2f, to_water: f32) -> f32 {
 
   // foam where it gets thin, and it comes and goes
   // at a steep wall the depth jumps, so the way over the water counts too, as far as a pixel beside it can tell
-  let beside = min(min(shore(s.at.xy + vec2f(7.0, 2.0), to_water), shore(s.at.xy - vec2f(6.0, 3.0), to_water)), min(shore(s.at.xy + vec2f(-3.0, 8.0), to_water), shore(s.at.xy + vec2f(2.0, -9.0), to_water)));
+  let beside = max(max(stands(s.at.xy + vec2f(7.0, 2.0), to_water), stands(s.at.xy - vec2f(6.0, 3.0), to_water)), max(stands(s.at.xy + vec2f(-3.0, 8.0), to_water), stands(s.at.xy + vec2f(2.0, -9.0), to_water)));
   let lap = cloudy(vec3f(world * 0.9, frame.more.w * 0.35));
   let torn = cloudy(vec3f(world * 3.7, frame.more.w * 0.3)) * 0.55 + cloudy(vec3f(world * 11.0, frame.more.w * 0.5)) * 0.3 + cloudy(vec3f(world * 29.0, frame.more.w * 0.8)) * 0.15;
-  let edge = max(1.0 - smoothstep(0.0, 0.05 + 0.40 * lap * lap, deep), (1.0 - beside) * 0.8 * lap);
+  let edge = max(1.0 - smoothstep(0.0, 0.05 + 0.40 * lap * lap, deep), beside * 0.8 * lap);
   // bubbles in clumps, thick at the shore and torn into lace further out
-  let foam = smoothstep(0.62, 0.80, torn * 0.75 + edge * 0.62) * saturate(edge * 3.0) * (1.0 - saturate(pixel * 5.0));
+  let foam = smoothstep(0.62, 0.86, torn + edge * 0.30) * saturate(edge * 2.5) * (1.0 - saturate(pixel * 5.0)) * 0.9;
 
-  var c = mix(body, sky, mirrored) + sun.sun_light.rgb * glitter;
+  var c = mix(body, sky, mirrored) + sun.sun_light.rgb * glitter * risen;
   c = mix(c, vec3f(0.85) * day, foam);
   return vec4f(min(in_haze(c, place), vec3f(20000.0)), max(max(cover, mirrored), foam));
 }

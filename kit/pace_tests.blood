@@ -1,0 +1,63 @@
+namespace kit
+
+const COSTS: [f32; 7] = [1.0, 1.5, 2.2, 3.2, 4.6, 6.6, 9.0]
+/// A computer whose card needs so many milliseconds for a cost of 1, with a screen of 60 pictures a second. How often the
+/// step changed in so many pictures, and in the last half of them.
+fn watch(ms: f32, pictures: u64, uneven: f32, screen: f32) -> (Pace, u32, u32) {
+    let p = pace(2, COSTS)
+    let r = dice(1, "computer")
+    let (all, lately) = (0u32, 0u32)
+    for i in 0..pictures {
+        let work = ms * COSTS[p.step.to_u64()] * (1.0 + uneven * r.range_f32(-1.0, 1.0))
+        let between = screen * (work / screen).ceil().max(1.0)
+        if p.took(between, work) { all += 1 ; if i > pictures / 2 { lately += 1 } }
+    }
+    (p, all, lately)
+}
+test "a fast computer gets the richest picture, a slow one the cheapest, and both stay there" {
+    let (fast, _, a) = watch(0.4, 6000, 0.1, 16.667)
+    let (slow, _, b) = watch(14.0, 6000, 0.1, 16.667)
+    assert fast.step == 6 && a == 0 && slow.step == 0 && b == 0
+}
+test "a far too slow one is helped within half a second" {
+    let p = pace(2, COSTS)
+    let took: f32 = 0.0
+    while p.step == 2 { let _ = p.took(66.7, 60.0) ; took += 66.7 }
+    assert p.step == 0 && took < 2600.0
+}
+test "whatever the computer, it settles and pictures come in time" {
+    for k in 1..60u64 {
+        let ms = k.to_f32() * 0.12
+        let (p, _, lately) = watch(ms, 20000, 0.25, 16.667)
+        assert lately == 0
+        assert ms * COSTS[p.step.to_u64()] * 1.25 < 18.5 || p.step == 0
+    }
+}
+test "a fast screen doesn't make it greedy or afraid" {
+    let (p, _, lately) = watch(1.5, 20000, 0.1, 8.333)
+    assert lately == 0 && p.step >= 3
+}
+test "pictures that are late for another reason change nothing" {
+    let p = pace(3, COSTS)
+    // the game itself is slow, and the card has little to do
+    for _ in 0..3000u64 { let _ = p.took(33.3, 3.0) }
+    assert p.step == 3
+}
+test "a computer that gets hot goes down once and doesn't jump back and forth" {
+    let p = pace(2, COSTS)
+    let changes = 0u32
+    for i in 0..60000u64 {
+        // after a while the card is a third slower whenever it has much to do
+        let ms = if i > 4000 && p.step > 3 { 2.6f32 } else { 1.4f32 }
+        let work = ms * COSTS[p.step.to_u64()]
+        if p.took(16.667 * (work / 16.667).ceil().max(1.0), work) { changes += 1 }
+    }
+    assert changes < 12
+}
+test "pauses, no answers and odd numbers are passed over" {
+    let p = pace(2, COSTS)
+    for _ in 0..500u64 {
+        for (a, b) in [(1000.0f32, 5.0f32), (16.0, 0.0), (std.f32.NAN, 5.0), (16.0, std.f32.INFINITY), (-1.0, 3.0)] { assert !p.took(a, b) }
+    }
+    assert p.step == 2 && pace(9, []).step == 0
+}

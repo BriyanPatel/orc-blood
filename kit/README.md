@@ -72,6 +72,8 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **Water:** `p.sea = .Some(kit.Sea { level: -1.0 })` is a sea up to the horizon, with waves, foam where something stands in it, the sky and the sun on it. `clear` says how far down one sees the ground. It is only a picture: whoever falls in is the game's business.
 
+**Speed:** played in the page, a game begins with a careful picture, and the kit makes it richer while the graphics card has room to spare, and cheaper when pictures come too late (`pace.blood`). It changes only the picture, never the game. Whoever puts `?level=low`, `medium` or `high` into the address gets that and nothing else, and so do the tools.
+
 **Mirrors:** smooth metal and glass mirror the sky with its clouds or nebula and the ground's colour. They don't mirror other things.
 
 **Lamps:** what glows lights what is near it, by itself, so a gate, a flame or a lamp in a model needs nothing more. `p.lamp(at, color, reach, bright)` is for light without a body; reach in metres. The sixteen lights that count most for what the camera sees are used, twelve on the medium level and four on low. They throw no shadow.

@@ -133,10 +133,10 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
       glint += direct_light(bare, view, to_lamp, come);
     }
   }
-  // close to a lamp an eye gets used to it: paint keeps its colour and never gets brighter than half of sunlight, and only
+  // close to a lamp an eye gets used to it: paint keeps its colour and never gets brighter than a third of sunlight, and only
   // what is mirrored may shine. A coloured lamp is a little white too, or red paint would be black beside it
-  given = mix(given, vec3f(dot(given, vec3f(0.33))), 0.30);
-  given /= 1.0 + max(given.r, max(given.g, given.b)) / 0.5;
+  given = mix(given, vec3f(dot(given, vec3f(0.33))), 0.42);
+  given /= 1.0 + max(given.r, max(given.g, given.b)) / 0.34;
   glint /= 1.0 + max(glint.r, max(glint.g, glint.b)) / 2.5;
   let lamps = s.albedo * (1.0 - s.metallic) * given * mix(1.0, s.occlusion, 0.7) + glint;
   return direct_light(s, view, sun.to_sun.xyz, sun.sun_light.rgb * shade) + from_everywhere(s, view) + lamps;
@@ -166,6 +166,8 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
   if (p.kind.x != 0u) { n = worn(p, n); }
   // what it is made of. Whatever brings normals of its own has said that already
   let painted_on = textureDimensions(normal_picture).x > 1u;
+  // places in a picture may be below 0 too, and then they say nothing about what it is made of
+  let kind = select(p.kind.y, 0u, max(max(textureDimensions(color_picture).x, textureDimensions(surface_picture).x), textureDimensions(glow_picture).x) > 1u);
   let side = vec3f(dot(n, p.side_x), dot(n, p.side_y), dot(n, p.side_z));
   let h = p.half_size;
   // wood grows along the longest side
@@ -174,11 +176,11 @@ fn lit(s: Surface, view: vec3f, place: vec3f, shade: f32) -> vec3f {
   let near = 1.0 - clamp(pixel * 40.0, 0.0, 1.0);
   let fine = 1.0 - clamp(pixel * 90.0, 0.0, 1.0);
   var made = Made(vec3f(1.0), vec4f(0.0), 0.0, 1.0, 0.0, 1.0);
-  if (!painted_on) { made = made_of(p.kind.y, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x != 0u), near, fine, frame.right.w > 0.0); }
+  if (!painted_on) { made = made_of(kind, p.within, side, long, select(1.0, h.y - p.within.y, p.kind.x != 0u), near, fine, frame.right.w > 0.0); }
   // a step from one pixel to the next can't be steeper than this, or edges of things would sparkle
   let most = pixel * 0.7;
   // smooth paint and glass have no grain to see
-  let much = select(1.0, smoothstep(0.1, 0.5, p.surface.x * more.g), p.kind.y == 0u);
+  let much = select(1.0, smoothstep(0.1, 0.5, p.surface.x * more.g), kind == 0u);
   let by_x = clamp(dpdx(made.high), -most, most) * much;
   let by_y = clamp(dpdy(made.high), -most, most) * much;
   if (!painted_on && frame.right.w > 0.0) { n = bumped(n, across, down, by_x, by_y); }

@@ -102,7 +102,7 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
       m.tint = vec3f(0.86 + 0.26 * blocks.z + spots * 0.5 + (flakes.z - 0.5) * 0.16) * mix(vec3f(1.05, 1.0, 0.93), vec3f(0.95, 0.99, 1.06), big);
       m.tint *= (1.0 - 0.72 * crack) * (1.0 - 0.45 * dark) * (1.0 + 0.5 * light) * (0.94 + 0.12 * small);
       m.rough = 0.14 + spots * 0.2 - 0.25 * light;
-      m.high = blocks.z * 0.020 - blocks.x * 0.010 + (flakes.z * 0.007 - flakes.x * 0.006) - crack * 0.014 + (small - 0.5) * 0.004;
+      m.high = blocks.z * 0.020 - blocks.x * 0.010 + (flakes.z * 0.0022 - flakes.x * 0.004) - crack * 0.014 + (small - 0.5) * 0.004;
       m.open = (1.0 - 0.6 * crack) * (1.0 - 0.12 * chip);
     }
     case BRICK, TILE: {
@@ -224,12 +224,14 @@ fn made_of(kind: u32, at: vec3f, side: vec3f, long: vec3f, below: f32, near: f32
         // clods, crumbs and a few pebbles
         let clods = pieces(at * vec3f(7.0, 9.0, 7.0) + (small - 0.5) * 0.5);
         let crumbs = pieces(at * 27.0);
-        let pebble = step(0.86, crumbs.z) * (1.0 - smoothstep(0.24, 0.34, crumbs.x));
+        let pebble = step(0.94, crumbs.z) * (1.0 - smoothstep(0.16, 0.36, crumbs.x));
         // layers, where one looks at it from the side
         let layer = smoothstep(0.35, 0.65, cloudy(vec3f(at.x * 0.8, at.y * 9.0, at.z * 0.8) + 70.0)) * (1.0 - a.y);
-        let brown = select(vec3f(1.0), vec3f(0.92, 0.56, 0.72), kind == GRASS);
-        m.tint = brown * (0.62 + 0.42 * clods.z + 0.35 * (crumbs.z - 0.5) + spots * 0.6 - layer * 0.28) * (1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.14, clods.y)));
-        m.over = vec4f(vec3f(0.34, 0.32, 0.29) * (0.6 + 0.8 * crumbs.y), pebble * near);
+        m.tint = vec3f(0.62 + 0.42 * clods.z + 0.35 * (crumbs.z - 0.5) + spots * 0.6 - layer * 0.28) * (1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.14, clods.y)));
+        let stony = vec3f(0.17, 0.15, 0.125) * (0.5 + crumbs.y);
+        // under grass the ground has a colour of its own, whatever green the grass is
+        let soil = vec3f(0.115, 0.066, 0.038) * m.tint;
+        m.over = select(vec4f(stony, pebble * near), vec4f(mix(soil, stony, pebble * near), 1.0), kind == GRASS);
         m.rough = 0.3 - pebble * 0.2;
         m.high = (0.6 - clods.x) * 0.026 + (0.5 - crumbs.x) * 0.007 + pebble * 0.006 + (grit - 0.5) * 0.001;
         m.open = 0.55 + 0.45 * smoothstep(0.0, 0.2, clods.y);
@@ -264,6 +266,8 @@ fn bumped(n: vec3f, across: vec3f, down: vec3f, by_x: f32, by_y: f32) -> vec3f {
   let r1 = cross(down, n);
   let r2 = cross(n, across);
   let area = dot(across, r1);
-  let slope = (r1 * by_x + r2 * by_y) * sign(area);
-  return normalize(abs(area) * n - slope);
+  // seen exactly from its edge there is nothing to tell
+  if (abs(area) < 1e-12) { return n; }
+  let v = abs(area) * n - (r1 * by_x + r2 * by_y) * sign(area);
+  return v / max(length(v), 1e-20);
 }

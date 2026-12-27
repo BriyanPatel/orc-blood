@@ -5,4 +5,8 @@ fn haze_at(place: vec3f) -> f32 {
   let far = length(place) * frame.more.y;
   return 1.0 - exp(-far * far);
 }
-fn in_haze(color: vec3f, place: vec3f) -> vec3f { return mix(color, haze_color(normalize(place)), haze_at(place)); }
+fn in_haze(color: vec3f, place: vec3f) -> vec3f {
+  // nothing lies between the eye and itself
+  if (frame.more.y <= 0.0 || dot(place, place) < 1e-8) { return color; }
+  return mix(color, haze_color(normalize(place)), haze_at(place));
+}

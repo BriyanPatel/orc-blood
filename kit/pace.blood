@@ -1,0 +1,90 @@
+/// How rich a picture may be on this computer: up when there is room to spare, down when pictures come too late. Only
+/// numbers: the page tells how long a picture took, and the painter asks which step it is on. The game never hears of it.
+///
+///     let pace = kit.pace(2, COSTS)                 // begins on step 2 of as many as there are costs
+///     if pace.took(between, work) { .. pace.step .. }
+namespace kit
+
+/// A picture that takes longer is late at 60 a second.
+priv const LATE_MS: f32 = 18.5
+/// What takes the card less than this isn't what makes a picture late.
+priv const LIGHT_MS: f32 = 8.0
+/// A richer step has to stay below this, so that there is room for a moment with more in it.
+priv const ROOM_MS: f32 = 9.5
+/// Pictures that are judged together, and those that are passed over after a change: they pay for the change itself.
+priv const WINDOW: u64 = 40
+priv const SETTLE: u32 = 24
+
+pub struct Pace {
+    pub step: u32
+    /// What each step costs the card, beside each other. They have to rise.
+    priv costs: Vec<f32>
+    priv late: Vec<f32>
+    priv works: Vec<f32>
+    priv settle: u32
+    /// Windows in a row with room to spare.
+    priv good: u32
+    /// It doesn't go above this for so many pictures: that was tried, and it was too much.
+    priv ceiling: u32
+    priv rest: u32
+    priv patience: u32
+    /// Pictures since it last went up.
+    priv up_since: u32
+}
+
+pub fn pace(first: u32, costs: [f32]) -> Pace {
+    let most = (std.num.max(costs.len(), 1) - 1).to_u32()
+    Pace { step: std.num.min(first, most), costs: [c for c in costs], late: [], works: [], settle: SETTLE, good: 0, ceiling: most, rest: 0, patience: 1800, up_since: 1000000 }
+}
+/// The value that a part of them stays below.
+priv fn below(values: [f32], part: f32) -> f32 {
+    let v = values.to_vec()
+    v.sort_by { (a: f32, b: f32) -> std.Ordering => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    v[std.num.min((v.len().to_f32() * part).to_u64(), v.len() - 1)]
+}
+priv fn Pace.go(mut p: Pace, step: u32) {
+    p.step = step
+    p.settle = SETTLE
+    p.good = 0
+    p.late.clear()
+    p.works.clear()
+}
+
+/// Milliseconds since the picture before, and milliseconds the card worked on it. True: the step has changed.
+pub fn Pace.took(mut p: Pace, between: f32, work: f32) -> bool {
+    // a pause, or no answer yet
+    if !(between > 0.0 && between < 250.0 && work > 0.0 && work < 10000.0) { return false }
+    p.rest = if p.rest > 0 { p.rest - 1 } else { 0 }
+    p.up_since = std.num.min(p.up_since + 1, 1000000)
+    if p.settle > 0 { p.settle -= 1 ; return false }
+    p.late.push(between)
+    p.works.push(work)
+    let n = p.works.len()
+    // far too slow: nobody should have to wait for a whole window
+    let hurry = n == 12 && below(p.late, 0.5) > LATE_MS * 1.8 && below(p.works, 0.5) > LIGHT_MS
+    if n < WINDOW && !hurry { return false }
+    let (late, work) = (below(p.late, 0.8), below(p.works, 0.8))
+    p.late.clear()
+    p.works.clear()
+    if late > LATE_MS && work > LIGHT_MS {
+        if p.step == 0 { return false }
+        if p.up_since < 900 {
+            // the last step up was one too many: leave it alone, each time for longer
+            p.ceiling = p.step - 1
+            p.rest = p.patience
+            p.patience = std.num.min(p.patience * 4, 200000)
+        }
+        p.go(if hurry && p.step > 1 { p.step - 2 } else { p.step - 1 })
+        return true
+    }
+    let most = (p.costs.len() - 1).to_u32()
+    if p.rest == 0 { p.ceiling = most }
+    if p.step >= p.ceiling || late > LATE_MS { p.good = 0 ; return false }
+    let next = work * p.costs[p.step.to_u64() + 1] / p.costs[p.step.to_u64()].max(0.0001)
+    if next > ROOM_MS { p.good = 0 ; return false }
+    p.good += 1
+    if p.good < 3 { return false }
+    p.up_since = 0
+    p.go(p.step + 1)
+    true
+}
