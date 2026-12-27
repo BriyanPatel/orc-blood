@@ -4,7 +4,7 @@
 ///     let crew = figure.Crew.new(960, mut c)                       // figure.OBJECTS object numbers from 960 on are its own
 ///     let foxes = crew.add(fox, mut c)                             // once for each kind
 ///     // your pipelines: slots crew.slots(), and crew.layout() as one more group; before your vertex shader comes figure.wgsl(GROUP):
-///     //   let p = posed(v.figure, v.corner, v.normal, v.joints, v.weights);     // place and normal, from the camera on, in metres
+///     //   let p = posed(v.figure, v.shape, v.vertex, v.corner, v.normal, v.joints, v.weights);     // place and normal, from the camera on, in metres
 ///
 ///     // each picture:
 ///     crew.clear(eye)
@@ -15,8 +15,9 @@
 ///     crew.draw(mut c)                                             // or one by one, with p.material: for p in crew.parts() { crew.draw_part(p, mut c) }
 ///
 /// What a vertex gets, by location: 0 its place, 1 the normal, 2 the uv (vec2f), 3 four joints (vec4u), 4 their weights (vec4f), 5 where its figure's joints
-/// begin (u32), 6 the number that you gave the figure (u32), for its colour or whatever you like. Meshes that hang stiffly on a joint, such as a hat, come
-/// along with the figure.
+/// begin (u32), 6 the number that you gave the figure (u32), for its colour or whatever you like, 7 how its shape is changed (u32); `vertex` is
+/// @builtin(vertex_index). Meshes that hang stiffly on a joint, such as a hat, come along with the figure. Of the morph targets that change it the
+/// eight strongest are drawn.
 ///
 /// A painter that has its groups and vertices laid out already takes the pieces instead:
 ///
@@ -24,11 +25,11 @@
 ///     if crew.send(mut c) { /* free and make the group with crew.joints() in it */ }
 ///     // in the shader: @group(0) @binding(1) var<storage, read> figure_joints: array<vec4f>;  and then figure.POSED_WGSL
 ///     // its own corners in crew's order (every node with a mesh, one after the other, as `Body.model` has them), and beside them
-///     // crew.skin_slots(10): joints and weights at 10 and 11, the figure's joints and number at 12 and 13
+///     // crew.skin_slots(10): joints and weights at 10 and 11, the figure's joints, number and shape at 12 to 14
 ///     c.vertices(1, crew.skin(p.kind), 0) ; c.vertices(2, crew.list(), 0) ; c.indices(crew.indices(p.kind), 0)
 ///     c.draw_indexed(p.count, p.many, p.first_index, 0, p.from)
 ///
-/// Passes that have to meet at the same depth: use `figure_place` for the place in all of them, and give the position `@invariant`.
+/// Passes that have to meet at the same depth: use `posed`, or its parts, for the place in all of them, and give the position `@invariant`.
 namespace figure
 
 /// So many object numbers it keeps for itself, and so many kinds they are enough for.
@@ -47,20 +48,38 @@ pub struct Part {
     pub count: u32
     /// Its first line in the list of figures: the first instance of the draw.
     pub from: u32
+    /// Its place among the kind's faces, and its block's first joint.
+    priv face: Option<u64>
+    priv block: u32
 }
+/// A figure that is put in: where its joints begin among `rows`, in joints, and its first entry in `shapes`.
 @derive(Copy)
-priv struct Seat { kind: u32, joints: u32, number: u32 }
+priv struct Seat { kind: u32, joints: u32, number: u32, shapes: u64 }
+/// A mesh whose shape can change: its node, its first vertex in the kind, and where its targets lie in the buffer, in rows of four.
+@derive(Copy)
+priv struct Face { node: u64, first: u32, verts: u32, start: u32, targets: u64 }
 
 /// A block of joints that a part of the mesh asks for: those of a skin, or the one node that a stiff mesh hangs on.
 @derive(Copy)
 priv enum Block { Skin(u64), Node(u64) }
-priv struct Kind { mark: u64, blocks: Vec<Block>, joints: u32, parts: Vec<Part> }
+priv struct Kind { mark: u64, blocks: Vec<Block>, joints: u32, parts: Vec<Part>, faces: Vec<Face> }
+
+/// So many targets show at once, and so many floats all targets of a crew may have: 64 MiB. What is more stays as it was made.
+priv const MOST_SHAPES: u64 = 8
+priv const MOST_STILL: u64 = 16777216
+/// Three joints' room for a figure's changed shape: how many, and which with how much.
+priv const SHAPE_FLOATS: u64 = 36
 
 pub struct Crew {
     priv first: u32
     priv kinds: Vec<Kind>
-    /// Three rows of four for each joint of each figure.
+    /// What stands at the front of the buffer and stays: all targets, place and normal of each vertex in rows of four.
+    priv still: Vec<f32>
+    priv fresh: bool
+    /// Behind it, three rows of four for each joint of each figure, and its changed shapes among them.
     priv rows: Vec<f32>
+    /// For each figure and each of its faces where its change stands in `rows`, in rows of four; none for as it was made.
+    priv shapes: Vec<Option<u32>>
     priv seats: Vec<Seat>
     priv parts: Vec<Part>
     priv eye: model.Vec3
@@ -71,7 +90,7 @@ pub struct Crew {
 
 pub fn Crew.new(first: u32, mut c: render.Commands) -> Crew {
     c.layout(first, [.Storage])
-    let w = Crew { first, kinds: [], rows: [], seats: [], parts: [], eye: model.Vec3 {}, room: 0, lines: 0 }
+    let w = Crew { first, kinds: [], still: [], fresh: false, rows: [], shapes: [], seats: [], parts: [], eye: model.Vec3 {}, room: 0, lines: 0 }
     w.widen(64, mut c)
     w.lengthen(16, mut c)
     w
@@ -84,11 +103,12 @@ pub fn Crew.slots(w: Crew) -> Vec<render.VertexSlot> {
     for s in w.skin_slots(3) { out.push(s.clone()) }
     out
 }
-/// Only what makes figures of corners, from this location on: joints, weights, and for each figure where its joints begin and its number.
+/// Only what makes figures of corners, five from this location on: joints, weights, and for each figure where its joints begin, its number and
+/// how its shape is changed.
 pub fn Crew.skin_slots(w: Crew, location: u32) -> Vec<render.VertexSlot> {
     [
         render.VertexSlot { stride: model.SKIN_BYTES.to_u32(), per_instance: false, attrs: [(location, 0, .U8x4), (location + 1, 4, .Unorm16x4)] }
-        render.VertexSlot { stride: 8, per_instance: true, attrs: [(location + 2, 0, .U32), (location + 3, 4, .U32)] }
+        render.VertexSlot { stride: 12, per_instance: true, attrs: [(location + 2, 0, .U32), (location + 3, 4, .U32), (location + 4, 8, .U32)] }
     ]
 }
 /// The buffers behind it: all joints, the list of figures, and a kind's joints and weights (12 bytes a corner) and indices (u32).
@@ -107,7 +127,7 @@ priv fn Crew.widen(mut w: Crew, joints: u32, mut c: render.Commands) {
 priv fn Crew.lengthen(mut w: Crew, lines: u32, mut c: render.Commands) {
     if w.lines > 0 { c.free(w.first + 3) }
     w.lines = lines
-    c.buffer(w.first + 3, lines.to_u64() * 8, render.VERTEX)
+    c.buffer(w.first + 3, lines.to_u64() * 12, render.VERTEX)
 }
 
 /// Brings a kind's mesh to the card and gives its number. None when there is nothing to draw in it, or when there are `MOST_KINDS` already.
@@ -116,7 +136,7 @@ pub fn Crew.add(mut w: Crew, b: Body, mut c: render.Commands) -> Option<u32> {
     if w.kinds.len() >= MOST_KINDS { return .None }
     let (verts, skin, indices) = (std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
     let kind = w.kinds.len().to_u32()
-    let k = Kind { mark: b.mark, blocks: [], joints: 0, parts: [] }
+    let k = Kind { mark: b.mark, blocks: [], joints: 0, parts: [], faces: [] }
     let (corners, first) = (0u32, 0u32)
     for i in 0..m.nodes.len() {
         let .Some(which) = m.nodes[i].mesh else { continue }
@@ -133,10 +153,19 @@ pub fn Crew.add(mut w: Crew, b: Body, mut c: render.Commands) -> Option<u32> {
             k.joints += 1
             for _ in 0..n { for x in [0u32, 0x0000ffff, 0] { skin.push_u32_le(x) } }
         }
+        let face: Option<u64> = .None
+        if mesh.morphs.len() > 0 && w.still.len() + mesh.morphs.len() * n.to_u64() * 8 <= MOST_STILL {
+            face = .Some(k.faces.len())
+            k.faces.push(Face { node: i, first: corners, verts: n, start: (w.still.len() / 4).to_u32(), targets: mesh.morphs.len() })
+            for t in mesh.morphs { for v in 0..n.to_u64() * 3 { if v % 3 == 0 { for x in [t.positions[v], t.positions[v + 1], t.positions[v + 2], 0.0f32, t.normals[v], t.normals[v + 1], t.normals[v + 2], 0.0f32] { w.still.push(x) } } } }
+            // joints are counted in threes of rows, so they have to begin at one
+            while w.still.len() % 12 != 0 { w.still.push(0.0) }
+            w.fresh = true
+        }
         for v in mesh.verts { verts.push_u32_le(v.to_bits()) }
         for x in mesh.indices { indices.push_u32_le(x + corners) }
         for p in mesh.primitives {
-            if p.index_count > 0 { k.parts.push(Part { material: p.material, kind, many: 0, first_index: first + p.first_index.to_u32(), count: p.index_count.to_u32(), from: at }) }
+            if p.index_count > 0 { k.parts.push(Part { material: p.material, kind, many: 0, first_index: first + p.first_index.to_u32(), count: p.index_count.to_u32(), from: 0, face, block: at }) }
         }
         corners += n
         first += mesh.indices.len().to_u32()
@@ -155,6 +184,7 @@ pub fn Crew.add(mut w: Crew, b: Body, mut c: render.Commands) -> Option<u32> {
 pub fn Crew.clear(mut w: Crew, eye: model.Vec3) {
     w.rows.clear()
     w.seats.clear()
+    w.shapes.clear()
     w.parts.clear()
     w.eye = eye
 }
@@ -174,20 +204,42 @@ pub fn Crew.put(mut w: Crew, kind: u32, b: Body, f: Figure, number: u32) -> bool
             .Node(n) => { for x in stands.times(f.places[n]).m { w.rows.push(x) } }
         }
     }
-    w.seats.push(Seat { kind, joints: base, number })
+    let shapes = w.shapes.len()
+    for face in w.kinds[kind.to_u64()].faces {
+        // the strongest first
+        let all: Vec<(u64, f32)> = []
+        for t in 0..face.targets { let x = f.pose.morphs[b.model.nodes[face.node].first_morph + t] ; if x.abs() > 0.0005 { all.push((t, x)) } }
+        if all.is_empty() { w.shapes.push(.None) ; continue }
+        all.sort_by { (p: (u64, f32), q: (u64, f32)) -> std.Ordering => if p.1.abs() > q.1.abs() { .Less } else if p.1.abs() < q.1.abs() { .Greater } else { .Equal } }
+        w.shapes.push(.Some((w.rows.len() / 4).to_u32()))
+        let many = std.num.min(all.len(), MOST_SHAPES)
+        let own: [f32; 36] = [0.0; 36]
+        own[0] = many.to_f32()
+        own[1] = face.first.to_f32()
+        for i in 0..many { own[4 + i * 4] = (face.start.to_u64() + all[i].0 * face.verts.to_u64() * 2).to_f32() ; own[5 + i * 4] = all[i].1 }
+        for x in own { w.rows.push(x) }
+    }
+    w.seats.push(Seat { kind, joints: base, number, shapes })
     true
 }
 /// Brings the joints to the card, and works out the draws: `parts` has them from now on. True when `joints` is another buffer since: whoever
 /// has it in a group of its own makes that anew. `group` follows by itself.
 pub fn Crew.send(mut w: Crew, mut c: render.Commands) -> bool {
     w.parts.clear()
-    let need = (w.rows.len() / 12).to_u32()
-    if need == 0 { return false }
+    if w.rows.is_empty() { return false }
+    let need = ((w.still.len() + w.rows.len()) / 12).to_u32()
     let grows = need > w.room
     if grows { w.widen(std.num.max(need, w.room * 2), mut c) }
+    if (grows || w.fresh) && !w.still.is_empty() {
+        let s = std.bytes.Bytes.with_capacity(w.still.len() * 4)
+        for x in w.still { s.push_u32_le(x.to_bits()) }
+        c.write_buffer(w.first + 1, 0, s.view_of())
+    }
+    w.fresh = false
+    let (joints, rows) = ((w.still.len() / 12).to_u32(), (w.still.len() / 4).to_u32())
     let b = std.bytes.Bytes.with_capacity(w.rows.len() * 4)
     for x in w.rows { b.push_u32_le(x.to_bits()) }
-    c.write_buffer(w.first + 1, 0, b.view_of())
+    c.write_buffer(w.first + 1, (w.still.len() * 4).to_u32(), b.view_of())
     // for every part a line for each figure that has it
     let list = std.bytes.Bytes.new()
     for k in 0..w.kinds.len() {
@@ -197,12 +249,17 @@ pub fn Crew.send(mut w: Crew, mut c: render.Commands) -> bool {
         for p in w.kinds[k].parts {
             let q = p
             q.many = many
-            q.from = (list.len() / 8).to_u32()
-            for s in w.seats { if s.kind == p.kind { list.push_u32_le(s.joints + p.from) ; list.push_u32_le(s.number) } }
+            q.from = (list.len() / 12).to_u32()
+            for s in w.seats {
+                if s.kind != p.kind { continue }
+                // a row of the buffer that can't be a change stands for none: what is still lies there
+                let shape: u32 = if p.face is .Some(i) { if w.shapes[s.shapes + i] is .Some(at) { rows + at } else { 0 } } else { 0 }
+                for x in [joints + s.joints + p.block, s.number, shape] { list.push_u32_le(x) }
+            }
             w.parts.push(q)
         }
     }
-    let lines = (list.len() / 8).to_u32()
+    let lines = (list.len() / 12).to_u32()
     if lines > w.lines { w.lengthen(std.num.max(lines, w.lines * 2), mut c) }
     c.write_buffer(w.first + 3, 0, list.view_of())
     grows
@@ -256,8 +313,22 @@ fn figure_normal(r: FigureRows, normal: vec3f) -> vec3f {
   return select(vec3f(0.0, 1.0, 0.0), n * select(-1.0, 1.0, whole >= 0.0) / long, long > 1e-20);
 }
 struct Posed { place: vec3f, normal: vec3f }
-fn posed(figure: u32, corner: vec3f, normal: vec3f, joints: vec4u, weights: vec4f) -> Posed {
+// A corner of the mesh with its morph targets. `shape` 0: as it was made.
+fn figure_corner(shape: u32, vertex: u32, corner: vec3f, normal: vec3f) -> Posed {
+  var p = Posed(corner, normal);
+  if (shape == 0u) { return p; }
+  let head = figure_joints[shape];
+  for (var k = 0u; k < u32(head.x); k++) {
+    let one = figure_joints[shape + 1u + k];
+    let at = u32(one.x) + (vertex - u32(head.y)) * 2u;
+    p.place += figure_joints[at].xyz * one.y;
+    p.normal += figure_joints[at + 1u].xyz * one.y;
+  }
+  return p;
+}
+fn posed(figure: u32, shape: u32, vertex: u32, corner: vec3f, normal: vec3f, joints: vec4u, weights: vec4f) -> Posed {
   let r = figure_rows(figure, joints, weights);
-  return Posed(figure_place(r, corner), figure_normal(r, normal));
+  let c = figure_corner(shape, vertex, corner, normal);
+  return Posed(figure_place(r, c.place), figure_normal(r, c.normal));
 }
 "#

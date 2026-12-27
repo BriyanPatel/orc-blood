@@ -59,6 +59,8 @@ pub struct Figure {
     priv over: Vec<Layer>
     priv aims: Vec<Aim>
     priv bends: Vec<Bend>
+    /// Morph targets set by the game, by their place in the pose.
+    priv shapes: Vec<(u64, f32)>
     priv mix: model.Mixer
     priv pose: model.Pose
     /// Every node in the model as it stands now.
@@ -78,7 +80,7 @@ pub fn facing(way: model.Vec3) -> model.Quat {
 priv const FRONT: model.Vec3 = model.Vec3 { x: 0.0, y: 0.0, z: 1.0 }
 
 pub fn Figure.new(b: Body) -> Figure {
-    let f = Figure { base: Layer {}, over: [], aims: [], bends: [], mix: model.Mixer.new(), pose: b.model.rest_pose(), places: [], mark: b.mark }
+    let f = Figure { base: Layer {}, over: [], aims: [], bends: [], shapes: [], mix: model.Mixer.new(), pose: b.model.rest_pose(), places: [], mark: b.mark }
     f.stand(b, 0.0)
     f
 }
@@ -209,6 +211,25 @@ pub fn Figure.bend(mut f: Figure, at: Joint, by: model.Quat) {
     if k == f.bends.len() { f.bends.push(Bend { joint, by: q }) } else { f.bends[k].by = q }
 }
 
+/// Changes the shape by a morph target of the file: a smile, closed eyes. `much`: 0 none of it, 1 all; it stays until it is set again. Every mesh that
+/// has a target of that name changes. False when none has. A clip that moves the same target doesn't count while this does.
+pub fn Figure.shape(mut f: Figure, b: Body, name: str, much: f32) -> bool {
+    if f.mark != b.mark || !much.is_finite() { return false }
+    let found = false
+    for n in b.model.nodes {
+        let .Some(i) = n.mesh else { continue }
+        for t in 0..b.model.meshes[i].morphs.len() {
+            if b.model.meshes[i].morphs[t].name != name { continue }
+            found = true
+            let (at, x) = (n.first_morph + t, std.f32.clamp(much, -4.0, 4.0))
+            if f.shapes.view_of().find_index({ s => s.0 == at }) is .Some(k) { f.shapes[k] = (at, x) } else { f.shapes.push((at, x)) }
+        }
+    }
+    found
+}
+/// Leaves all shapes to the clips again.
+pub fn Figure.unshape(mut f: Figure) { f.shapes.clear() }
+
 // --- a step ---
 
 /// Moves on by `dt` seconds: clips, fades, looks. Then its joints are where they belong.
@@ -232,6 +253,7 @@ pub fn Figure.step(mut f: Figure, b: Body, dt: f64) {
         if f.mix.count() > first { f.mix.over(0, first, l.shows, l.mask) }
     }
     f.mix.apply(b.model, .Sum, mut f.pose)
+    for (at, much) in f.shapes { f.pose.morphs[at] = much }
     f.stand(b, t)
 }
 

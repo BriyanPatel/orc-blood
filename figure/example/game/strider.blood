@@ -21,7 +21,7 @@ fn strider() -> model.Model {
         bone("tail", .Some(0), 0.0, 1.0, -0.12, .Some(16), 0.1, 0.03), bone("tip", .Some(15), 0.0, 0.85, -0.85, .None, 0.0, 0.0)
     ]
     let (nodes, joints, bind, reach): (Vec<model.Node>, Vec<u64>, Vec<model.Affine>, Vec<model.Box3>) = ([], [], [], [])
-    let (verts, skin, indices): (Vec<f32>, Vec<u8>, Vec<u32>) = ([], [], [])
+    let (verts, skin, indices, puff): (Vec<f32>, Vec<u8>, Vec<u32>, Vec<f32>) = ([], [], [], [])
     for i in 0..bones.len() {
         let b = bones[i]
         let from = if b.up is .Some(p) { bones[p].at } else { model.Vec3 {} }
@@ -30,13 +30,16 @@ fn strider() -> model.Model {
         bind.push(model.Trs { move_by: b.at.negated() }.to_affine())
         reach.push(model.Box3 {})
         let .Some(to) = b.to else { continue }
+        let from_here = verts.len()
         limb(b, bones[to].at, i, b.up ?? i, to, mut verts, mut skin, mut indices)
+        // a morph target: the chest swells
+        for v in from_here / 8..verts.len() / 8 { for k in 0..3u64 { puff.push(if i == 1 { verts[v * 8 + 3 + k] * 0.13 } else { 0.0 }) } }
     }
     nodes.push(model.Node { name: "skin", parent: .None, rest: model.Trs {}, mesh: .Some(0), skin: .Some(0), first_morph: 0, extras: "" })
     let n = verts.len() / model.VERT_FLOATS
     let part = model.Primitive { first_index: 0, index_count: indices.len(), first_vertex: 0, vertex_count: n, material: .None, bounds: model.Box3 {} }
-    let hide = model.Mesh { name: "skin", verts, skin, indices, tangents: [], uv1: [], colors: [], morphs: [], primitives: [part] }
-    model.Model { nodes, meshes: [hide], skins: [model.Skin { joints, inverse_bind: bind, reach }], clips: [walk(), stand()], materials: [], textures: [], images: [], morph_count: 0 }
+    let hide = model.Mesh { name: "skin", verts, skin, indices, tangents: [], uv1: [], colors: [], morphs: [model.Morph { name: "puff", weight: 0.0, normals: Vec.filled(puff.len(), 0.0f32), positions: puff }], primitives: [part] }
+    model.Model { nodes, meshes: [hide], skins: [model.Skin { joints, inverse_bind: bind, reach }], clips: [walk(), stand()], materials: [], textures: [], images: [], morph_count: 1 }
 }
 
 /// A tube with round ends from one joint to the next. Near its beginning it bends with the joint it hangs on, so nothing breaks there.

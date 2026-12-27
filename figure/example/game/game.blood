@@ -8,6 +8,8 @@ struct World {
     /// What they look at.
     light: model.Vec3 = model.Vec3 {}
     waves: bool = false
+    /// How far the one with the lantern has puffed up its chest.
+    puff: f32 = 0.0
     camera: kit.Camera
     c: render.Commands
     sun: sun.Sun
@@ -92,6 +94,8 @@ fn World.step(mut w: World, waves: bool) {
             let _ = w.all[i].play(w.kind, "walk", 0.25)
         } else {
             let _ = w.all[i].play(w.kind, "stand", 0.25)
+            w.puff += ((if waves { 1.0f32 } else { 0.0f32 }) - w.puff) * 0.08
+            let _ = w.all[i].shape(w.kind, "puff", w.puff)
             if waves { w.all[i].point(arm, hand, w.light, 2.6) } else { w.all[i].look_away(arm) }
         }
         w.all[i].look(chest, w.light, 0.35)
@@ -169,10 +173,10 @@ fn World.draw(mut w: World, width: u32, height: u32) {
 }
 
 priv const SKIN_IN: str = r#"
-struct Corner { @location(0) at: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) joints: vec4u, @location(4) weights: vec4f, @location(5) figure: u32, @location(6) number: u32 }
+struct Corner { @location(0) at: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f, @location(3) joints: vec4u, @location(4) weights: vec4f, @location(5) figure: u32, @location(6) number: u32, @location(7) shape: u32, @builtin(vertex_index) vertex: u32 }
 "#
 priv const SKIN_CAST: str = r#"
-@vertex fn vs(v: Corner) -> @builtin(position) vec4f { return shadow_place(posed(v.figure, v.at, v.normal, v.joints, v.weights).place); }
+@vertex fn vs(v: Corner) -> @builtin(position) vec4f { return shadow_place(posed(v.figure, v.shape, v.vertex, v.at, v.normal, v.joints, v.weights).place); }
 "#
 priv const BOX_IN: str = r#"
 struct Corner { @location(0) at: vec3f, @location(1) normal: vec3f, @location(2) x: vec4f, @location(3) y: vec4f, @location(4) z: vec4f, @location(5) color: vec4f }
@@ -188,7 +192,7 @@ fn on_screen(c: vec3f) -> vec4f { let v = c / (1.0 + max(c.r, max(c.g, c.b)) * 0
 "#
 priv const SKIN_VS: str = r#"
 @vertex fn vs(v: Corner) -> Point {
-  let p = posed(v.figure, v.at, v.normal, v.joints, v.weights);
+  let p = posed(v.figure, v.shape, v.vertex, v.at, v.normal, v.joints, v.weights);
   return Point(view * vec4f(p.place, 1.0), p.place, p.normal, vec4f(array(vec3f(0.52, 0.30, 0.20), vec3f(0.24, 0.36, 0.42), vec3f(0.55, 0.47, 0.30))[v.number % 3u], 0.0));
 }
 "#

@@ -26,6 +26,7 @@ let lantern = f.holds(fox, hand)                           // where a thing in i
 | Only the arm, or the upper body | `play_over(body, clip, joint, fade)`: that joint and all that hangs on it. A clip that plays once leaves by itself, `stop_over` ends the others, `play_over_again` begins anew at every blow |
 | A head that follows somebody | `look(joint, place, most)`: the figure's front goes there, at most so many radians. A chest and a neck together look better than a neck alone |
 | An arm that points | `point(shoulder, hand, place, most)`: the hand comes to lie that way, however the elbow is bent |
+| A smile, closed eyes | `shape(body, name, much)`, by the names of the file's morph targets (`body.shapes()`); `unshape()` leaves them to the clips. The eight strongest at once |
 | A joint turned by hand | `bend(joint, turn)`, in the figure's axes: x its left, y up, z ahead |
 | A thing in a hand | `holds(body, joint)`: put it there as it would be at rest, upright and facing +z |
 | Steps that keep up with the ground | `set_speed(speed / the clip's own)` |
@@ -48,4 +49,4 @@ crew.draw(mut c)
 - **Mirrored, squashed and tiny skeletons** are no matter either.
 - **Names that aren't there** do nothing, or give `false`; never a crash, and never another joint. `body.clips()` and `body.joints()` list what there is.
 - **The same on every computer:** the same steps give the same bits on Apple's chips, x86-64 and in WebAssembly. A test holds that.
-- **What it can't take, it says,** with what to do about it: no skeleton, a mesh that isn't bound to it, more than 256 joints, a damaged file. Cameras, lights, extra extensions, missing normals or names are no trouble. A vertex goes with at most four joints; morph targets are read and not drawn yet.
+- **What it can't take, it says,** with what to do about it: no skeleton, a mesh that isn't bound to it, more than 256 joints, a damaged file. Cameras, lights, extra extensions, missing normals or names are no trouble. A vertex goes with at most four joints.
