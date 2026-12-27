@@ -143,3 +143,14 @@ test "after a round only its own beams die away, and the new one hums when it ch
     }
     assert most == 2
 }
+
+test "the music goes on through the title, the game, a loss and a new game" {
+    let g = Play.start(7, 0)
+    let missed = 0u32
+    for n in 0..900u32 {
+        let now = ear(mut g, if n == 40 { kit.holding([JUMP]) } else if n == 700 { kit.holding([RESTART]) } else { 0 }, 0)
+        if !now.contains("hold music 0.33 1\n") { missed += 1 }
+        if n == 650 { assert g.state == .Lost }
+    }
+    assert missed == 0 && g.falls <= 1
+}

@@ -2,6 +2,9 @@
 /// happened: nothing here changes a play, and the player of its own, which tries out many steps ahead, is silent.
 namespace game
 
+/// The one sound of its own, see `about`.
+const MUSIC: u32 = 0
+
 /// How far below the last one a foot comes down again, in turns of the legs, and when the first does.
 const TREAD: f32 = std.f32.PI
 const FIRST_TREAD: f32 = 1.7
@@ -21,6 +24,8 @@ fn Stage.just(s: Stage, when: u32) -> bool { s.since(when) == 1 }
 fn heard(g: Play, mut s: kit.Sound) {
     let (show, now) = (g.show, g.show.now)
 
+    // one piece, always as loud, on the title and through every end: so it never begins anew
+    s.hold(.Own(MUSIC), kit.How { loud: 0.33 })
     // the sea lies round everything, and the beams hum a chord, the nearer the louder
     s.hold(.Sea, kit.How { loud: 0.15 })
     let much = hum(g)

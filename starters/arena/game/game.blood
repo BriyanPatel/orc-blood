@@ -90,6 +90,7 @@ impl kit.Game for Play {
             .model("isle.glb").model("trunk.glb").model("frond.glb").model("stack.glb").model("reef.glb").model("seabed.glb").model("dhow.glb")
             .model("head.glb").model("coat.glb").model("scarf.glb").model("tail1.glb").model("tail2.glb").model("tail3.glb")
             .model("sleeve.glb").model("glove.glb").model("thigh.glb").model("boot.glb")
+            .loop_part("music", "music.mp3", 0.12, 54.545458)
             .action("left", ["KeyA", "ArrowLeft"])
             .action("right", ["KeyD", "ArrowRight"])
             .action("ahead", ["KeyW", "ArrowUp"])

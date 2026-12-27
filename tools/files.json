@@ -23,6 +23,7 @@
   "starters/arena/assets/head.glb": { "from": "made here", "licence": "MIT OR Apache-2.0", "large": "The face with its fur, eyes and leather, baked at 1024 a side for the title." },
   "starters/arena/assets/isle.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/arena/assets/marker.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
+  "starters/arena/assets/music.mp3": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/arena/assets/pad.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/arena/assets/padlight.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
   "starters/arena/assets/plinth.glb": { "from": "made here", "licence": "MIT OR Apache-2.0" },
