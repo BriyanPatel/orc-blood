@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { readPlay } from '../web/play.js';
 
 const repo = path.join(import.meta.dirname, '../..'), read = (f) => fs.readFileSync(path.join(repo, f), 'utf8'), SKILL = 'skills/orc-blood/SKILL.md';
 const commands = JSON.parse(spawnSync(process.execPath, [path.join(repo, 'cli/orc.mjs'), 'help', '--json'], { encoding: 'utf8' }).stdout).commands.map((c) => c.command);
@@ -35,4 +36,12 @@ test('every link in llms.txt leads to a file, and every starter that is named is
   assert.ok(links.includes(SKILL) && links.includes('AGENTS.md'));
   for (const l of links) assert.ok(fs.existsSync(path.join(repo, l)), l);
   for (const f of [SKILL, 'llms.txt']) for (const [, s] of read(f).matchAll(/--from (\w+)/g)) assert.ok(fs.existsSync(path.join(repo, 'starters', s, 'game')), `${f}: ${s}`);
+});
+
+test('the guide of a new game: its play can be read, and it says how a starter becomes another game', () => {
+  const guide = read('docs/AGENTS.template.md'), example = /```\n(# plays\/win\.play\n[\s\S]*?)```/.exec(guide)[1], play = readPlay(example);
+  assert.deepEqual([play.wrong, play.orders.map((o) => o.kind)], [[], ['wait', 'until', 'expect']]);
+  assert.match(guide, /\n## Make the starter your own\n/);
+  assert.match(read(SKILL), /"Make the starter your own"/);
+  for (const c of commands) if (c !== 'new') assert.match(guide, new RegExp(`^orc ${c}\\b`, 'm'), `the guide doesn't name orc ${c}`);
 });

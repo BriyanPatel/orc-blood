@@ -5,7 +5,7 @@
 To make a game, on Linux x86-64 or a Mac with Apple silicon, with Node 22 or newer and Git:
 
 - `git clone https://github.com/TheOrcDev/orc-blood`
-- `node orc-blood/cli/orc.mjs doctor --install` (once, fetches 470 MB)
+- `node orc-blood/cli/orc.mjs doctor --install` (brings what is missing, 470 MB the first time)
 - `node orc-blood/cli/orc.mjs new my-game --from space` (or `--from arena`)
 - Go into `my-game` and read `AGENTS.md` there.
 

@@ -32,13 +32,33 @@ orc blood show NAME                      # inspect a symbol's docs, signature, o
 - End your answer to a person with how to play, as its last line: `orc open` and this folder's full path, with `orc` called the way you call it yourself. Never put that path into a file of the game.
 - Keep passing plays in `plays/*.play`: `orc check` re-runs kept plays so earlier behavior cannot regress silently.
 
+`orc help COMMAND` says more about each; `orc help play` is all there is to know about writing a play:
+
+```
+# plays/win.play
+wait 1s
+until state = won within 60s hold thrust
+expect score >= 3
+```
+
+## Make the starter your own
+
+The folder began as a whole game: code, models, plays that passed. If yours is another game:
+
+1. Let go of its plays before you change the rules: `orc play --forget plays/*.play`, then delete those files. `plays/kept.json` is orc's own list of the plays that passed; never write into it. A play that is gone but still on that list makes `orc check` fail.
+2. Keep `game/web.blood` and `game/package.blood`. Read the other files in `game/`, then write yours in their place, a few at a time, so that `orc check --quick` stays green.
+3. Delete what your game doesn't load from `assets/`, and its line under "What it began from" in `CREDITS.md`. What you keep keeps its line.
+4. Write your own `win.play` and `lose.play` as soon as the game can be won and lost.
+
 ## Folder layout
 
 - `workspace.blood` — pinned Blood version and workspace members.
-- `game/` — your game code (`package.blood`, `game.blood`, and `web.blood` — leave `web.blood` as generated).
+- `game/` — your game code (`package.blood`, `game.blood`, and `web.blood` — leave `web.blood` as generated). All `.blood` files in it begin with `namespace game` and see each other without any import.
 - `engine/` — vendored engine packages (`engine/kit/README.md`) and `engine/docs/` copied by `orc new`. **Do not edit `engine/`.**
 - `assets/` — files loaded by the game.
-- `plays/` — deterministic `.play` scripts.
+- `plays/` — deterministic `.play` scripts, and `kept.json`, orc's list of those that passed.
+- `CREDITS.md` — who made the game, and whose each file in `assets/` is; `orc publish` asks for it.
+- `CLAUDE.md`, `GEMINI.md` — only lead to this file.
 
 ## Non-obvious rules
 

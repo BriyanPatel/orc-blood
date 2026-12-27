@@ -40,7 +40,7 @@ const own = (folder) => {
 };
 
 /** The docs of the engine name places in its own repository. In a game the same things lie in engine/. */
-const forGames = (text) => text.replace(/\n## Checks\n[\s\S]*?(?=\n## |$)/, '\n').replace(/ — run `node docs\/check-snippets\.mjs`[^.\n]*/, '').replaceAll('`kit/plain`', '`engine/plain`').replaceAll('`cli/CONTRACT.md`', '`engine/cli/CONTRACT.md`');
+const forGames = (text) => text.replace(/\n## Checks\n[\s\S]*?(?=\n## |$)/, '\n').replace(/ — run `node docs\/check-snippets\.mjs`[^.\n]*/, '').replaceAll('`kit/plain`', '`engine/plain`').replaceAll('`cli/CONTRACT.md`', '`engine/cli/CONTRACT.md`').replace(/`packages\/([\w-]+)`/g, '`engine/$1`');
 const FORBIDDEN = 'Use letters, digits, - and _.';
 
 /** Stands in a new game's CREDITS.md until somebody writes who made it. `orc publish` looks for it. */
@@ -142,7 +142,7 @@ export async function create(argv) {
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
   return {
     verdict: 'pass', folder: plain[0], starter: named.from, engine: names, version, commit,
-    lines: [`Made ${plain[0]} from the starter ${named.from}, with ORC BLOOD ${version}: ${names.join(', ') || 'nothing'}.`, 'Next:', `  cd ${quoted(plain[0])}`, '  orc check        # is all well?', '  orc see          # what does it look like?', 'Then read AGENTS.md there.', 'To play it, a person runs this and stops it with Ctrl+C:', `  ${me()} open ${quoted(to)}`], play: `${me()} open ${quoted(to)}`,
+    lines: [`Made ${plain[0]} from the starter ${named.from}, with ORC BLOOD ${version}: ${names.join(', ') || 'nothing'}.`, 'Next:', `  cd ${quoted(plain[0])}`, '  read AGENTS.md there: the rules, and how to make this starter your own', `  ${me()} check        # is all well?`, `  ${me()} see          # what does it look like?`, 'To play it, a person runs this and stops it with Ctrl+C:', `  ${me()} open ${quoted(to)}`], play: `${me()} open ${quoted(to)}`,
     unchecked: ['whether it builds on this computer: orc check does that'],
   };
 }

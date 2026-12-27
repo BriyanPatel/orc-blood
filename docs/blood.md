@@ -4,7 +4,7 @@ ORC BLOOD pins **Blood 0.0.23**. Statements go one per line (`;` is optional, or
 
 ## Ask the compiler first
 
-Inside a game folder, `blood` is not on `PATH`; read docs and signatures through `orc blood` (`map` and `show` require a package directory with a `.blood` source file):
+Inside a game folder, `blood` is not on `PATH`; read docs and signatures through `orc blood` (`map` and `show` from anywhere in the game's folder):
 
 ```sh
 orc blood guide list                  # all topics (std, language, ownership, effects, traps, testing, ffi, packages, perf)

@@ -24,16 +24,19 @@ cd my-game
 ```
 - If the clone is refused, you have no access to the repo. Say so and stop; there is no other source, also not on npm.
 - `npm install -g ./orc-blood/cli` makes the command `orc`, as it is called from here on. Without it write `node PATH/orc-blood/cli/orc.mjs`.
-- `space` is a ship that flies through gates. `arena` is a figure that runs over a court and jumps. Take the one that is nearer to the idea, and make it your own.
+- `space` is a ship that flies through gates. `arena` is a figure that runs over a court and jumps. Take the one that is nearer to the idea, and make it your own; there is no empty one. Both bring the same engine, also for figures with a skeleton.
 - Make the game in a folder of its own, never inside the engine's repo.
 
 ## Read before you write
 1. `AGENTS.md`: the rules of this game.
 2. `engine/kit/README.md`, and the whole small game in `engine/kit/example/game/`.
 3. `engine/docs/first-page.md`: up is +y, ahead is -z, metres.
-4. `engine/docs/blood.md`: the language. **Blood is neither Rust nor TypeScript**, and guessing costs more than reading. `orc blood guide list`, `orc blood map --sig 'kit.*'` and `orc blood show NAME` answer the rest.
+4. `orc help play`: how a play is written.
+5. `engine/docs/blood.md`: the language. **Blood is neither Rust nor TypeScript**, and guessing costs more than reading. `orc blood guide list`, `orc blood map --sig 'kit.*'` and `orc blood show NAME` answer the rest.
 
 You write in `game/`, `assets/` and `plays/`. Leave `engine/` and `game/web.blood` alone.
+
+A starter is a whole game with its models and its plays. For another game, let go of what isn't yours: `AGENTS.md` says how, under "Make the starter your own".
 
 ## The commands
 | `orc` | What it is for |

@@ -32,7 +32,7 @@ put('starters/tiny/CREDITS.md', '# Credits\n\nTiny was made by the engine\'s peo
 put('starters/tiny/plays/win.play', 'expect state = won');
 put('starters/lost/game/package.blood', 'Package { name: "game", deps: [Dep { name: "gone" }] }');
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-NOTICES.md', 'cli/CONTRACT.md', 'docs/first-page.md']) put(f, 'text');
-put('kit/README.md', '# Kit\n\nSee `kit/plain`.\n\n## Checks\nkit/example/build.sh\n');
+put('kit/README.md', '# Kit\n\nSee `kit/plain` and `packages/sun`.\n\n## Checks\nkit/example/build.sh\n');
 put('docs/AGENTS.template.md', '# AGENTS.md\n\nRules');
 put('docs/blood.md', 'traps');
 const orc = (...args) => { const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', ...args, '--json'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_REPO: repo } }); return { code: r.status, json: JSON.parse(r.stdout) }; };
@@ -47,7 +47,10 @@ test('a new game has the starter, the packages it needs and theirs, sums and AGE
   assert.match(read('AGENTS.md'), /^# my-game: for agents/);
   assert.deepEqual([read('CLAUDE.md'), read('GEMINI.md')], ['@AGENTS.md\n', '@./AGENTS.md\n']);
   assert.equal(Object.keys(JSON.parse(read('engine/sums.json')).files).length, 12)
-  assert.equal(read('engine/kit/README.md').trim(), '# Kit\n\nSee `engine/plain`.');
+  assert.equal(read('engine/kit/README.md').trim(), '# Kit\n\nSee `engine/plain` and `engine/sun`.');
+  // What to do next works as it stands there, also when orc isn't on the PATH, and reading comes first.
+  const said = spawnSync(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'said', '--from', 'tiny'], { cwd: at, encoding: 'utf8', env: { ...process.env, ORC_REPO: repo, PATH: path.dirname(process.execPath) } }).stdout;
+  assert.match(said, /Next:\n  cd said\n  read AGENTS\.md there[^\n]*\n  \S.*orc(?:\.mjs)?'? check /, said);
 });
 
 test('credits: whose the starter is stays, whose the game is nobody guesses', () => {
