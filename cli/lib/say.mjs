@@ -42,7 +42,7 @@ export const quoted = (f, windows = WINDOWS) => {
 /** The file that an installed `orc` runs, or null: elsewhere it is a link to it. On Windows npm writes a small orc.cmd that
  *  names it, and some that stand in for npm write one more, that names the first. */
 const behind = (found) => {
-  if (!WINDOWS) return fs.realpathSync(found);
+  if (!WINDOWS) return fs.realpathSync.native(found);
   for (let at = found, n = 0; n < 4 && fs.existsSync(at); n++) {
     if (!/\.cmd$/i.test(at)) return fs.realpathSync.native(at);
     const named = /"([^"]*orc\.(?:mjs|cmd))"/i.exec(fs.readFileSync(at, 'utf8'))?.[1].replace(/^%(?:~dp0|dp0%)/, () => `${path.dirname(at)}/`);
