@@ -75,10 +75,10 @@ const run = (folder, name, ms) => { const c = spawn(process.execPath, ['--input-
 
 test('what to run is called as one calls it here: without an installed orc, node and the file', () => {
   const home = temp(), env = { ...process.env, ORC_HOME: home, PATH: home }, text = orc(['doctor'], { env }).stdout, short = JSON.parse(orc(['doctor', '--json'], { env }).stdout);
-  assert.match(text, /Do: Run: node '?\/.*\/orc\.mjs'? doctor --install\n/);
+  assert.match(text, /Do: Run: node ['"]?(?:\/|[A-Z]:\/).*\/orc\.mjs['"]? doctor --install\n/);
   assert.ok(!/: orc doctor/.test(text));
   assert.equal(short.problems.find((p) => p.where === 'blood').fix, 'Run: orc doctor --install');
-  fs.symlinkSync(ORC, path.join(home, 'orc'));
+  if (WINDOWS) fs.writeFileSync(path.join(home, 'orc.cmd'), `"node"  "${ORC}" %*\r\n`); else fs.symlinkSync(ORC, path.join(home, 'orc'));
   assert.match(orc(['doctor'], { env }).stdout, /Do: Run: orc doctor --install\n/);
   fs.rmSync(home, { recursive: true });
 });
