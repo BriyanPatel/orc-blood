@@ -8,6 +8,7 @@ import { Game } from '../web/game.js';
 import { CLI } from './browser.mjs';
 import { judge } from './check.mjs';
 import { inLine } from './line.mjs';
+import { remove } from './move.mjs';
 import { NOBODY } from './new.mjs';
 import { oneFile, SIGN } from './onefile.mjs';
 import { assetsOf, filesIn, findGame, pageOf, short, sizesOf } from './project.mjs';
@@ -117,7 +118,7 @@ function bringOver(stage, to, files, record) {
   for (const f of old) if (!files.includes(f)) fs.rmSync(path.join(to, f), { force: true });
   for (const f of [...files.filter((x) => x !== 'index.html'), 'index.html']) { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.copyFileSync(path.join(stage, f), path.join(to, f)); }
   fs.writeFileSync(record, JSON.stringify({ folder: to, files }));
-  fs.rmSync(stage, { recursive: true, force: true });
+  remove(stage);
   return fs.readdirSync(to, { withFileTypes: true }).map((e) => e.name).filter((f) => !files.some((x) => x === f || x.startsWith(`${f}/`)));
 }
 
@@ -141,7 +142,7 @@ export async function publish(argv) {
     if (answer.verdict !== 'pass') return { ...answer, lines: [...answer.lines, 'Nothing was published: first the game has to be without a fault.'] };
     const { about, sounds } = new Game(made.module), whose = uncredited(game);
     if (whose.length) return { ...answer, verdict: 'fail', problems: whose, lines: [...answer.lines, 'Nothing was published: first CREDITS.md has to say whose the files in assets/ are.'] };
-    fs.rmSync(stage, { recursive: true, force: true });
+    remove(stage);
     const hints = [...(answer.hints ?? []), ...writeFolder(game, stage, made.bytes, about)], files = filesIn(stage).map((f) => ({ file: f, bytes: fs.statSync(path.join(stage, f)).size })), total = files.reduce((n, f) => n + f.bytes, 0);
     const own = privacy(stage), { problems } = own;
     hints.push(...own.hints);
