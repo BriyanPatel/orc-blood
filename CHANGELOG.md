@@ -16,6 +16,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc publish --one-file` tells of the engine's surfaces that it leaves out only where the game may want one.
 - `CREDITS.md` of both starters says that "nothing by others" is about the game's own files, and Sun Court's says which ten models have pictures in them.
 - Without JavaScript a game's page says what is missing. Before, it stayed black.
 - `orc upgrade` says, where it finds nothing to do, that a newer orc may be out and how to get it.
