@@ -65,7 +65,7 @@ try {
   const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), swap = (s) => Buffer.from(s, 'utf16le').swap16();
   const chunk = (kind, data) => { const h = Buffer.alloc(8); h.writeUInt32BE(data.length); h.write(kind, 4); return Buffer.concat([h, data, Buffer.alloc(4)]); };
   const listed = (name, entry = {}) => ({ 'tools/files.json': JSON.stringify({ [name]: { from: 'made here', licence: 'MIT OR Apache-2.0', ...entry } }) });
-  const built = (name, files, code, text) => { const d = fs.mkdtempSync(path.join(base, 'b')); for (const [n, c] of Object.entries(files)) fs.writeFileSync(path.join(d, n), c); want(`${name}, in a built game`, r.run('--built', d), code, text); return d; };
+  const built = (name, files, code, text) => { const d = fs.mkdtempSync(path.join(base, 'b')); for (const [n, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, n)), { recursive: true }); fs.writeFileSync(path.join(d, n), c); } want(`${name}, in a built game`, r.run('--built', d), code, text); return d; };
 
   // 1: letters beyond English
   both('a word with other letters', { 'a.md': 'Z\u00d6RGBL\u00c4TT' }, 1, 'line 3 of the list');
@@ -146,6 +146,24 @@ try {
     built('a known one, encoded', { 'licences.html': known.replace('@', '&#64;') }, 0);
     built('a known one in another file', { 'main.js': `// ${known}` }, 1, 'main.js:1: a mail address');
     built('a known one with something before it', { 'licences.html': `x${known}` }, 1, 'a mail address');
+    // A page of one's own round the game: the page of licences lies one folder down, beside the game, and nowhere else.
+    const wasm = Buffer.from([0, 255, 3]), page = `<pre>by &lt;${known}&gt;\n${rest.join(' ')}</pre>`, no = [1, 'a mail address'], down = (name, files, ...what) => built(name, { 'index.html': 'x', ...files }, ...what);
+    down('the licence texts one folder down, beside the game', { 'game/game.wasm': wasm, 'game/licences.html': page }, 0);
+    down('the same in two games side by side', { 'a/game.wasm': wasm, 'a/licences.html': page, 'b/game.wasm': wasm, 'b/licences.html': page }, 0);
+    down('the licence texts two folders down', { 'x/game/game.wasm': wasm, 'x/game/licences.html': page }, ...no);
+    down('two folders down, with a game one folder down', { 'x/game.wasm': wasm, 'x/game/game.wasm': wasm, 'x/game/licences.html': page }, ...no);
+    down('one folder down without a game', { 'game/licences.html': page }, ...no);
+    down('one folder down, the game at the top', { 'game.wasm': wasm, 'game/licences.html': page }, ...no);
+    down('one folder down, the game in another folder', { 'a/game.wasm': wasm, 'b/licences.html': page }, ...no);
+    down('one folder down, the game a folder deeper', { 'a/game.wasm/x.txt': 'x', 'a/licences.html': page }, ...no);
+    for (const n of ['licence.html', 'Licences.html', 'licences.html.txt', 'xlicences.html', 'index.html', 'main.js']) down(`the licence texts as ${n}, beside the game`, { 'game/game.wasm': wasm, [`game/${n}`]: page }, ...no);
+    for (const n of ['Game.wasm', 'game.wasm.txt', 'other.wasm']) down(`beside ${n} instead of the game`, { [`game/${n}`]: wasm, 'game/licences.html': page }, ...no);
+    down('an unknown address beside them, one folder down', { 'game/game.wasm': wasm, 'game/licences.html': `${page}\n${other}` }, 1, 'game/licences.html:3: a mail address');
+    down('an encoded one, one folder down', { 'game/game.wasm': wasm, 'game/licences.html': `${page} ${as('&#64;')}` }, ...no);
+    down('a known one with something before it, one folder down', { 'game/game.wasm': wasm, 'game/licences.html': `x${known}` }, ...no);
+    for (const [what, line, text] of [['a private word', 'zorgblatt', 'line 2 of the list'], ['a folder', folder, 'a folder of somebody'], ['a key', key, 'an access key']]) down(`${what} on the page one folder down`, { 'game/game.wasm': wasm, 'game/licences.html': `${page}\n${line}` }, 1, text);
+    { const d = down('a clean page round a game', { 'game/licences.html': 'x' }, 0); fs.writeFileSync(path.join(d, 'game/licences.html'), page); fs.symlinkSync(path.join(r.dir, 'out/game.wasm'), path.join(d, 'game/game.wasm')); want('a link instead of the game beside them', r.run('--built', d), ...no); }
+    both('the licence texts one folder down in the repo', { 'game/licences.html': page }, ...no);
     built('a private word written with numbers', { 'index.html': 'z&#111;rgblatt' }, 1, 'line 2 of the list');
     both('an address written with &#64;, in the repo', { 'a.html': as('&#64;') }, 1, 'a mail address');
   }

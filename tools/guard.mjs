@@ -439,14 +439,17 @@ if (has('--message')) {
   const all = fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory());
   if (!all.length) stop('that folder is empty');
   // On the page of licences that `orc publish` writes, the addresses stay that the licence texts of the engine and of Blood
-  // have in them: each one by itself in the list, and in no other file.
+  // have in them: each one by itself in the list, and in no other file. A page of one's own may wrap the game, and then that page
+  // lies exactly one folder down, beside its game.wasm.
   const kept = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, path.basename(LIST)), 'utf8'))['publish/licences.html']?.addresses ?? [];
+  const games = new Set(all.filter((e) => e.isFile() && e.name === 'game.wasm').map((e) => path.relative(folder, e.parentPath)));
+  const ofLicences = (name) => { const [down, page, ...more] = name.split('/'); return name === 'licences.html' || (page === 'licences.html' && !more.length && games.has(down)); };
   for (const e of all) {
     const f = path.join(e.parentPath, e.name), name = path.relative(folder, f).split(path.sep).join('/');
     look(`name of ${name}`, name, false, [], words, placesOf(grant.names.includes(name) ? { [name]: 1 } : {}));
     if (!e.isFile()) { say(name, 'a link, or no file at all', 'Put the file itself here'); continue; }
     const bytes = fs.readFileSync(f);
-    lookIn(name, bytes, isText(name, bytes), 0, name === 'licences.html' ? kept : [], name, placesOf(Object.hasOwn(grant.texts, name) ? grant.texts[name] : {}));
+    lookIn(name, bytes, isText(name, bytes), 0, ofLicences(name) ? kept : [], name, placesOf(Object.hasOwn(grant.texts, name) ? grant.texts[name] : {}));
   }
   what = `${all.length} built files${has('--grant') ? `, ${granted} finds covered by the grant` : ''}`;
 } else if (has('--staged')) {
