@@ -205,6 +205,18 @@ test('on a phone it says that the game needs a keyboard, and a tap goes on', asy
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+test('with even the game hears the arrow in halves of the height, in a window of any shape', async () => {
+  const g = game(({ swap }) => { swap('game/game.blood', '"mouse": "none"', '"mouse": "point", "even": true'); swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub px: f32 = 0.0\n    pub py: f32 = 0.0\n'); swap('game/web.blood', '_point_x: f32, _point_y: f32', 'point_x: f32, point_y: f32'); swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    g.px = point_x\n    g.py = point_y'); swap('game/web.blood', 'place ${g.x}', 'point ${g.px} ${g.py}'); }), browser = await launch(), o = await start(g);
+  try {
+    const page = await browser.newPage(), told = async () => (/point (\S+) (\S+)/.exec(await page.locator('#words').innerText().catch(() => '')) ?? []).slice(1).map(Number);
+    await page.goto(o.url);
+    for (const [width, height] of [[640, 360], [300, 300], [240, 480]]) {
+      await page.setViewportSize({ width, height });
+      assert.ok(await until(async () => { await page.mouse.move(width / 4, height / 4); await page.mouse.move(width * 0.75, height / 4); const [x, y] = await told(); return Math.abs(x - width / height / 2) < 0.001 && Math.abs(y - 0.5) < 0.001; }), `${width} x ${height}: ${await told()}`);
+    }
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
 const JOBS = `@export("orc_job")
 pub fn c_job(h: u64, mut out: [u8]) -> u32 {
     let g = std.hot.box_take<Game>(h)

@@ -143,6 +143,9 @@ export function makeSound(instance, i) {
   }
 }
 
+/** Where the arrow is, as orc_step takes it: right and up, -1 to 1. `even`: both in halves of the height. */
+export const pointed = (x, y, width, height, even) => [even ? (x * 2 - width) / height : x / width * 2 - 1, 1 - y / height * 2];
+
 const NOTHING = { held: 0, look: [0, 0], point: [0, 0], wheel: 0 };
 
 /** A running game. */
@@ -172,8 +175,9 @@ export class Game {
     try { a = JSON.parse(text); } catch (e) { throw new GameError(`orc_about is not JSON: ${e.message}`, 'See "Actions" in CONTRACT.md for its form.'); }
     const names = Array.isArray(a.actions) ? a.actions.map((x) => x?.name) : [];
     const good = typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse) && Array.isArray(a.actions) && a.actions.length <= 24
-      && a.actions.every((x) => /^[a-z][a-z0-9_-]*$/.test(x?.name ?? '') && Array.isArray(x.keys)) && new Set(names).size === names.length;
-    if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys.');
+      && a.actions.every((x) => /^[a-z][a-z0-9_-]*$/.test(x?.name ?? '') && Array.isArray(x.keys)) && new Set(names).size === names.length
+      && [undefined, true, false].includes(a.even);
+    if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, if it is there, is true or false.');
     return a;
   }
   /** The bits for some action names. Throws with the names there are. */

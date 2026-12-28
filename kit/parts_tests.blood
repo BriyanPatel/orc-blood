@@ -90,6 +90,10 @@ impl Game for Tiny {
 test "a game tells its actions" {
     assert Tiny.about().json() == r#"{"name":"Tiny \"one\"","mouse":"look","actions":[{"name":"go","keys":["KeyW","ArrowUp"]},{"name":"jump","keys":["Space"]}]}"#
 }
+test "what a game asks for beside them comes last, and only when it asks" {
+    assert about("A").mouse(.Point).json() == r#"{"name":"A","mouse":"point","actions":[]}"#
+    assert about("A").mouse(.Point).even().json() == r#"{"name":"A","mouse":"point","actions":[],"even":true}"#
+}
 fn play_tiny() -> (u64, str) {
     let r = run<Tiny>(1, 1)
     while r.game.state() == .Playing && r.steps < 1000 { r.step(r.game.auto() ?? Moves {}) }

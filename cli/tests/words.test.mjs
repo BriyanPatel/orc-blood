@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { webm } from '../lib/webm.mjs';
-import { readNumbers } from '../web/game.js';
+import { Game, pointed, readNumbers } from '../web/game.js';
 import { Player, longest, readPlay, steps, writePlay } from '../web/play.js';
 import { readWords } from '../web/words.js';
 
@@ -60,6 +60,17 @@ test('a play that is written down does the same again', () => {
 test('numbers: the rules of the contract', () => {
   assert.deepEqual(readNumbers('state won\nship.x -1.25\nok true\nwhere cave\n'), [['state', 'won'], ['ship.x', -1.25], ['ok', true], ['where', 'cave']]);
   for (const bad of ['x 1\nstate won\n', 'state winning\n', 'state won\nx nan\n', 'state won\nx 1e-5\n', 'state won\nx 1.5E+3\n', 'state won\nx 0.12345\n', 'state won\nx 1\nx 2\n', 'state won\ntwo words here\n', '']) assert.throws(() => readNumbers(bad), (e) => e.name === 'GameError' && e.fix.length > 10, bad);
+});
+
+/** What the page makes of an orc_about with `more` in it. */
+const about = (more) => Game.prototype.readAbout.call({ i: { text: () => JSON.stringify({ name: 'A', mouse: 'point', actions: [], ...more }) } });
+test('the arrow: from edge to edge, or with even in halves of the height', () => {
+  for (const [w, h] of [[1600, 900], [500, 500], [300, 900]]) {
+    assert.deepEqual([[0, 0], [w, h], [w / 2, h / 2]].map(([x, y]) => pointed(x, y, w, h)), [[-1, 1], [1, -1], [0, 0]]);
+    assert.deepEqual([[0, 0], [w, h], [w / 2, h / 2]].map(([x, y]) => pointed(x, y, w, h, true)), [[-w / h, 1], [w / h, -1], [0, 0]]);
+  }
+  assert.deepEqual([about({}).even, about({ even: true }).even], [undefined, true]);
+  assert.throws(() => about({ even: 'yes' }), /form of the contract/);
 });
 
 test('words: boxes and texts, and nothing else', () => {

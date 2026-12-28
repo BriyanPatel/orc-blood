@@ -1,6 +1,6 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Game, STEPS } from './game.js';
+import { Game, STEPS, pointed } from './game.js';
 import { Host } from './host.js';
 import { LEVELS, Player } from './play.js';
 import { Sounds, decoded } from './sound.js';
@@ -148,7 +148,7 @@ const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; th
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
 function live({ game, host, module, words }, cover) {
-  const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
+  const keys = new Set(), taps = new Set(), { actions, mouse, even } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
@@ -177,8 +177,7 @@ function live({ game, host, module, words }, cover) {
   addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
     near = true;
-    point[0] = e.clientX / innerWidth * 2 - 1;
-    point[1] = 1 - e.clientY / innerHeight * 2;
+    [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even);
   });
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
