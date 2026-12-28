@@ -15,6 +15,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 
+- `orc upgrade` says, where it finds nothing to do, that a newer orc may be out and how to get it.
 - `orc play --auto --write` also keeps `wait` lines that you put behind the end of the play, and what you expect after them, and it looks at the file before it builds the game.
 - `orc check` writes the numbers of a failed unit test as one writes them, 1.5 and 999 instead of 1.50000000e+00 and 9.99000000e+02.
 - `orc check` shows mistakes of form first, and says when names that are missing elsewhere may only follow from them: one wrong bracket could stand in the middle of thirty other messages.
