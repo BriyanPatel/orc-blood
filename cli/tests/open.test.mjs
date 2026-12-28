@@ -56,8 +56,10 @@ test('the line to copy works where orc is on the path and where it isn\'t', () =
     assert.equal(spawnSync('sh', ['-c', `printf %s ${quoted('/a b/it\'s', false)}`], { encoding: 'utf8' }).stdout, '/a b/it\'s');
     assert.deepEqual(['game', 'C:\\a b\\it\'s', 'a/b'].map((f) => quoted(f, true)), ['game', '"C:/a b/it\'s"', '"a/b"']);
     // A $ in a name stays one, in both shells that would read it as the beginning of a variable.
-    const odd = quoted('C:\\a\\$HOME `b', true);
-    for (const [shell, ...how] of [['sh', '-c', `printf %s ${odd}`], ...(WINDOWS ? [['powershell.exe', '-NoProfile', '-Command', `[Console]::Write(${odd})`]] : [])]) assert.equal(spawnSync(shell, how, { encoding: 'utf8' }).stdout, 'C:/a/$HOME `b', shell);
+    const odd = ['C:\\a\\$HOME `b', 'C:\\a\\$HOME it\'s', '$HOME/it\'s', '..\\$HOME\'s', '.$HOME\'s', '5$HOME\'s', '\\\\srv\\$HOME\'s', 'a b\\\'$HOME\''], meant = ['C:/a/$HOME `b', 'C:/a/$HOME it\'s', './$HOME/it\'s', '../$HOME\'s', './.$HOME\'s', './5$HOME\'s', '//srv/$HOME\'s', './a b/\'$HOME\''];
+    fs.writeFileSync(g.file('said.mjs'), 'console.log(JSON.stringify(process.argv.slice(2)))');
+    fs.writeFileSync(g.file('line.ps1'), `node said.mjs ${odd.map((f) => quoted(f, true)).join(' ')}\n`);
+    for (const [shell, ...how] of [['sh', 'line.ps1'], ...(WINDOWS ? [['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'line.ps1']] : [])]) { const r = spawnSync(shell, how, { cwd: g.at, encoding: 'utf8' }); assert.deepEqual(JSON.parse(r.stdout || 'null'), meant, `${shell}: ${r.stderr}`); }
   } finally { g.end(); }
 });
 

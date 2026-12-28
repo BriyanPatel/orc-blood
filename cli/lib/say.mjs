@@ -30,7 +30,12 @@ export function mayWrite(folder) {
 /** A path for a line that somebody copies. On Windows in the form that cmd, PowerShell and Git's bash all read. Only a $ or
  *  a ` has none: between " both shells would put something else there, and cmd knows no '. So that one is for the shells. */
 export const quoted = (f, windows = WINDOWS) => {
-  if (windows && /[$`]/.test(f)) return `'${f.replaceAll('\\', '/').replaceAll('\'', '\'\'')}'`;
+  if (windows && /[$`]/.test(f)) {
+    // Its beginning, at least ./ or C:/, stands before the ': only then PowerShell takes what is quoted in pieces for one
+    // word, as bash does.
+    const way = f.replaceAll('\\', '/'), all = /^([a-z]:|\.{0,2})\//i.test(way) ? way : `./${way}`, [plain] = /^[\w./:]+/.exec(all);
+    return `${plain}'${all.slice(plain.length).replaceAll('\'', '\'"\'"\'')}'`;
+  }
   if (windows) return /^[\w.-]+$/.test(f) ? f : `"${f.replaceAll('\\', '/')}"`;
   return /^[\w./-]+$/.test(f) ? f : `'${f.replaceAll('\'', '\'\\\'\'')}'`;
 };
