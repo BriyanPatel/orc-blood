@@ -27,8 +27,10 @@ export function mayWrite(folder) {
     throw stopped(`orc may not write into ${folder} (${e.code})`, 'If an agent runs this in a sandbox, let it run orc outside of it. The folder for orc\'s tools can also be another one, if it stays there: name it in ORC_HOME, the same one every time.', 'a closed folder');
   }
 }
-/** A path for a line that somebody copies. On Windows in the form that cmd, PowerShell and Git's bash all read. */
+/** A path for a line that somebody copies. On Windows in the form that cmd, PowerShell and Git's bash all read. Only a $ or
+ *  a ` has none: between " both shells would put something else there, and cmd knows no '. So that one is for the shells. */
 export const quoted = (f, windows = WINDOWS) => {
+  if (windows && /[$`]/.test(f)) return `'${f.replaceAll('\\', '/').replaceAll('\'', '\'\'')}'`;
   if (windows) return /^[\w.-]+$/.test(f) ? f : `"${f.replaceAll('\\', '/')}"`;
   return /^[\w./-]+$/.test(f) ? f : `'${f.replaceAll('\'', '\'\\\'\'')}'`;
 };

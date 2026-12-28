@@ -55,6 +55,9 @@ test('the line to copy works where orc is on the path and where it isn\'t', () =
     assert.equal(quoted('/a b/it\'s', false), '\'/a b/it\'\\\'\'s\'');
     assert.equal(spawnSync('sh', ['-c', `printf %s ${quoted('/a b/it\'s', false)}`], { encoding: 'utf8' }).stdout, '/a b/it\'s');
     assert.deepEqual(['game', 'C:\\a b\\it\'s', 'a/b'].map((f) => quoted(f, true)), ['game', '"C:/a b/it\'s"', '"a/b"']);
+    // A $ in a name stays one, in both shells that would read it as the beginning of a variable.
+    const odd = quoted('C:\\a\\$HOME `b', true);
+    for (const [shell, ...how] of [['sh', '-c', `printf %s ${odd}`], ...(WINDOWS ? [['powershell.exe', '-NoProfile', '-Command', `[Console]::Write(${odd})`]] : [])]) assert.equal(spawnSync(shell, how, { encoding: 'utf8' }).stdout, 'C:/a/$HOME `b', shell);
   } finally { g.end(); }
 });
 
