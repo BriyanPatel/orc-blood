@@ -104,7 +104,7 @@ function measure(folder, but) {
     // What may not even be looked at is in use.
     try { s = fs.lstatSync(at, { throwIfNoEntry: false }); if (s?.isDirectory()) inside = list(at); } catch (e) { if (!held(e)) throw e; changed = Date.now(); }
     if (!s) return;
-    bytes += (s.blocks ?? Math.ceil(s.size / 512)) * 512;
+    bytes += (WINDOWS ? Math.ceil(s.size / 512) : s.blocks) * 512;
     changed = Math.max(changed, s.mtimeMs);
     for (const f of inside) look(path.join(at, f));
   };

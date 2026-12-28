@@ -162,7 +162,7 @@ try {
     down('an encoded one, one folder down', { 'game/game.wasm': wasm, 'game/licences.html': `${page} ${as('&#64;')}` }, ...no);
     down('a known one with something before it, one folder down', { 'game/game.wasm': wasm, 'game/licences.html': `x${known}` }, ...no);
     for (const [what, line, text] of [['a private word', 'zorgblatt', 'line 2 of the list'], ['a folder', folder, 'a folder of somebody'], ['a key', key, 'an access key']]) down(`${what} on the page one folder down`, { 'game/game.wasm': wasm, 'game/licences.html': `${page}\n${line}` }, 1, text);
-    { const d = down('a clean page round a game', { 'game/licences.html': 'x' }, 0); fs.writeFileSync(path.join(d, 'game/licences.html'), page); fs.symlinkSync(path.join(r.dir, 'out/game.wasm'), path.join(d, 'game/game.wasm')); want('a link instead of the game beside them', r.run('--built', d), ...no); }
+    { const d = down('a clean page round a game', { 'game/licences.html': 'x' }, 0); fs.writeFileSync(path.join(d, 'game/licences.html'), page); link(WINDOWS ? r.dir : path.join(r.dir, 'out/game.wasm'), path.join(d, 'game/game.wasm')); want('a link instead of the game beside them', r.run('--built', d), ...no); }
     both('the licence texts one folder down in the repo', { 'game/licences.html': page }, ...no);
     built('a private word written with numbers', { 'index.html': 'z&#111;rgblatt' }, 1, 'line 2 of the list');
     both('an address written with &#64;, in the repo', { 'a.html': as('&#64;') }, 1, 'a mail address');
