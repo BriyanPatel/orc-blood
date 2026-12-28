@@ -102,6 +102,9 @@ test('private things: folders, keys, and words packed into a picture, each by it
     const put = (f, b) => fs.writeFileSync(g.file(`assets/${f}`), b);
     fs.writeFileSync(g.file('CREDITS.md'), '- assets/words.png: Jo Doe, CC0\n');
     put('low.txt', folder('users', 'alice', 'work'));
+    put('umlaut.txt', folder('users', 'Ünal'));
+    put('kana.txt', `C:${folder('Users', '花子').replaceAll('/', '\\')}`);
+    put('kana.bin', Buffer.from(folder('home', '花子'), 'utf16le'));
     put('wide.bin', Buffer.from(folder('home', 'alice'), 'utf16le'));
     put('key.txt', `-----BEGIN ${'PRIVATE KEY'}-----`);
     put('token.txt', `gh${'p_'}${'a1B2'.repeat(9)}`);
@@ -109,9 +112,9 @@ test('private things: folders, keys, and words packed into a picture, each by it
     put('words.png', Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('zTXt', Buffer.concat([Buffer.from('from\0\0'), zlib.deflateSync(Buffer.from(folder('home', 'alice')))])), chunk('IEND', Buffer.alloc(0))]));
     const { code, json } = await g.orc('publish', '--json');
     assert.equal(code, 1);
-    assert.deepEqual(json.problems.map((p) => p.where).sort(), ['assets/key.txt', 'assets/low.txt', 'assets/token.txt', 'assets/wide.bin', 'assets/words.png']);
+    assert.deepEqual(json.problems.map((p) => p.where).sort(), ['assets/kana.bin', 'assets/kana.txt', 'assets/key.txt', 'assets/low.txt', 'assets/token.txt', 'assets/umlaut.txt', 'assets/wide.bin', 'assets/words.png']);
     assert.ok(json.hints.some((h) => h.where === 'assets/mail.txt'));
-    assert.ok(!/alice|a1B2/.test(JSON.stringify(json)));
+    assert.ok(!/alice|Ünal|花子|a1B2/.test(JSON.stringify(json)));
   } finally { g.end(); }
 });
 

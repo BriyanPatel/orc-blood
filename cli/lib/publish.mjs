@@ -78,8 +78,9 @@ function writeFolder(game, to, bytes, about) {
   return hints;
 }
 
+// Names of people are in every script, and a letter beyond ASCII is two or more signs here: see readable.
 const PRIVATE = [
-  ['the name of a folder on somebody\'s computer', /(?<![\w.-])(?:\/home|\/users|[a-z]:[\\/]{1,2}users)[\\/]{1,2}[\w.-]{2,}/i],
+  ['the name of a folder on somebody\'s computer', /(?<![\w.-])(?:\/home|\/users|[a-z]:[\\/]{1,2}users)[\\/]{1,2}[\w.\u0080-\uffff-]{2,}/i],
   ['a private key', /-----BEGIN [A-Z ]{0,40}PRIVATE KEY/],
   ['a key to some service', /gh[pousr]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{20}|npm_[A-Za-z0-9]{36}|xox[abeoprs]-[A-Za-z0-9-]{10}|AIza[A-Za-z0-9_-]{30}|(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20}/],
 ];
