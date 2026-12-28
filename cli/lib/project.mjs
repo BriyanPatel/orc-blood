@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Game, lacks } from '../web/game.js';
 import { wholeGame } from './aside.mjs';
 import { inLine } from './line.mjs';
-import { move } from './move.mjs';
+import { move, removeFile } from './move.mjs';
 import { stopped, tell } from './say.mjs';
 import { HOME, NO_GIT, bringsGit, folderOf, runBlood, systemGit } from './tools.mjs';
 
@@ -96,7 +96,7 @@ export async function bringPackages(game) {
 export async function build(game) {
   const file = built(game), next = `${file}.new`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.rmSync(next, { force: true });
+  removeFile(next);
   await bringPackages(game);
   const r = await runBlood(['--json', '--all-errors', 'build', 'game', '--release', '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '-o', next], { cwd: game, wasm: true });
   if (r.code !== 0 || !fs.existsSync(next)) return { problems: fromBlood(game, { ...r, code: r.code || 1 }) };

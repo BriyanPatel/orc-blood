@@ -8,6 +8,7 @@ import { LESS, chosen, inShort, limitOf, linked, look, shares, size, tidy } from
 import { inLine } from './line.mjs';
 import { options, stopped, tell } from './say.mjs';
 import { engine, inWords } from './version.mjs';
+import { removeFile } from './move.mjs';
 import { BLOOD, HOME, PARTS, SYSTEMS, bringAll, installs, llvmTogether, pins, runBlood, systemClang, systemGit, systemName, wrong, NO_GIT, bringsGit } from './tools.mjs';
 
 export const help = `orc doctor [--install [--again]] [--clean] [--json]
@@ -33,7 +34,7 @@ async function builds() {
   return inLine(at, 'orc doctor', async () => {
     for (const [name, text] of Object.entries(PROOF)) { fs.mkdirSync(path.dirname(path.join(at, name)), { recursive: true }); fs.writeFileSync(path.join(at, name), text); }
     const file = path.join(at, 'proof.wasm');
-    fs.rmSync(file, { force: true });
+    removeFile(file);
     const r = await runBlood(['build', 'proof', '--release', '--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '-o', file], { cwd: at, wasm: true });
     if (r.code !== 0 || !fs.existsSync(file)) throw stopped(`Blood can't build a small program: ${(r.err || r.out).trim().split('\n').slice(-3).join(' ') || `it ended with ${r.signal ?? r.code} and made nothing`}`, ANEW, 'blood');
     let sum;

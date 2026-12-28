@@ -11,7 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { afterBuild, working } from './cache.mjs';
 import { ofWindows, program } from './find.mjs';
 import { inLine } from './line.mjs';
-import { WINDOWS, move, remove } from './move.mjs';
+import { WINDOWS, move, remove, removeFile } from './move.mjs';
 import { mayWrite, stopped, tell } from './say.mjs';
 import { unzip } from './unzip.mjs';
 
@@ -103,20 +103,20 @@ async function download(url, file, sha, tell, patience, name) {
     if (e.name === 'Stopped') throw e;
     if (stop.signal.aborted) throw stopped(`${host} sent nothing for ${patience / 1000} seconds`, again);
     if (['ENOSPC', 'EACCES', 'EROFS', 'EDQUOT'].includes(e.code)) {
-      fs.rmSync(file, { force: true });      // else it would hold the last room itself
+      removeFile(file);      // else it would hold the last room itself
       throw stopped(`the file from ${host} can't be written: ${e.code}`, `Make room in ${path.dirname(file)} and let it be written to, or name another folder in ORC_HOME.`);
     }
     throw stopped(`${host} can't be reached: ${e.cause?.code ?? e.code ?? e.message}`, again);
   } finally { clearTimeout(late); }
   if (sum.digest('hex') === sha) return;
-  fs.rmSync(file, { force: true });
+  removeFile(file);
   throw stopped(`the file from ${url} is not the one that was pinned (its SHA-256 differs)`, 'Do not use it. Run the command again; if it stays so, somebody changed the file at its source.');
 }
 // Windows brings its own. Another one that lies before it on the path, such as Git's, takes C: for the name of a computer.
 export const TAR = WINDOWS ? ofWindows('tar') : 'tar';
 const tar = (...a) => {
   const r = spawnSync(TAR, a, { encoding: 'utf8', maxBuffer: 1 << 28 });
-  if (r.error?.code === 'ENOENT') throw stopped('this computer has no tar', `Run: ${installs('tar')}`);
+  if (r.error?.code === 'ENOENT') throw stopped('this computer has no tar', WINDOWS ? 'Windows brings one itself, since version 1803 of Windows 10. Run Windows Update.' : `Run: ${installs('tar')}`);
   if (r.status !== 0) throw stopped(`tar can't unpack it: ${r.error?.message ?? r.stderr.trim().split(/\r?\n/).at(-1)}`, 'Make room on the disk and run the same command again.');
   return r.stdout;
 };
@@ -201,7 +201,7 @@ const MINE = ['BLOOD_JOBS', 'BLOOD_THREADS', 'BLOOD_CACHE_MAX_GB'];
 /** What Blood runs with. HOME stays as it is, because Git finds its login there. Settings for Blood that lie around in
  *  this shell stay out: another clang or linker among them must not mix with ours. */
 export function bloodEnv({ wasm = false } = {}, from = process.env) {
-  const env = Object.fromEntries(Object.entries(from).filter(([k]) => !k.startsWith('BLOOD_') || MINE.includes(k)));
+  const env = Object.fromEntries(Object.entries(from).filter(([k]) => { const name = WINDOWS ? k.toUpperCase() : k; return !name.startsWith('BLOOD_') || MINE.includes(name); }));      // on Windows blood_cc is the same as BLOOD_CC
   Object.assign(env, {
     BLOOD_HOME: path.join(HOME, 'blood-home'),
     BLOOD_CACHE_DIR: path.join(HOME, `cache/blood-${BLOOD}`),
