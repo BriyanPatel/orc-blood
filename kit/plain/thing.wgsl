@@ -31,8 +31,8 @@ struct Point {
   // metres from its middle, along its own sides; half its size; which kind it is, and what it is made of
   @location(6) within: vec3f,
   @location(7) @interpolate(flat) half_size: vec3f,
-  // and the number that a game gave it to look unlike others
-  @location(8) @interpolate(flat) kind: vec3u,
+  // and the number that a game gave it to look unlike others; 1: no shadow falls on it
+  @location(8) @interpolate(flat) kind: vec4u,
   // its own sides, one metre long
   @location(9) @interpolate(flat) side_x: vec3f,
   @location(10) @interpolate(flat) side_y: vec3f,
@@ -66,7 +66,8 @@ struct Point {
   out.within = corner * long;
   out.half_size = long * 0.5;
   // a corner without pictures may say what it is made of where its place in them would stand
-  out.kind = vec3u(u32(surface.z) & 3u, max(u32(surface.w), select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), u32(surface.z) >> 2u);
+  // surface.w: what it is made of, 0 to 31, and 32 more when no shadow falls on it (thing_bytes in plain.blood)
+  out.kind = vec4u(u32(surface.z) & 3u, max(u32(surface.w) & 31u, select(0u, u32(max(-uv.x - 1.0, 0.0)), uv.y < -0.5)), u32(surface.z) >> 2u, (u32(surface.w) >> 5u) & 1u);
   out.side_x = a / long.x;
   out.side_y = b / long.y;
   out.side_z = d / long.z;
@@ -230,7 +231,7 @@ fn lit(s: Surface, even: vec4f, view: vec3f, place: vec3f, shade: f32) -> vec3f 
   let view = normalize(-p.place);
   let shine_of_its_own = p.glow * shine.rgb;
   // the way out of the triangle itself, or the bent edges would shade themselves
-  let shade = sun_shadow(p.place, normalize(p.normal), p.at.xy);
+  let shade = max(sun_shadow(p.place, normalize(p.normal), p.at.xy), f32(p.kind.w));
   if (p.surface.y < 0.0) {
     // the tint darkens what is behind it more than it shines itself, or the pane would look like milk
     // glass: its colour covers a part of what is behind it, and what it mirrors lies on top, most at a flat angle
