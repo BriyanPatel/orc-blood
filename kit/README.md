@@ -142,7 +142,7 @@ A game fills `kit.Picture` and never paints. What it gets without asking: sunlig
 
 **A corner's own colour:** `m.painted(at, normal, kit.rgb(0x4F7233).light())` instead of `m.corner(at, normal)`; it is multiplied with the thing's `color`.
 
-**A helper for an own shape** is a `fn` beside the one that builds it, never `let at = { .. }`: `priv fn at(first: u32, wide: u64, row: u64, col: u64) -> u32 { first + (row * wide + col).to_u32() }`, called as `m.join(at(first, wide, r, c), ..)`. More in `../docs/blood.md`, point 14.
+**A helper for an own shape** is a `fn` beside the one that builds it, not a closure in a `let`, which cannot use the local values of the function around it: `priv fn at(first: u32, wide: u64, row: u64, col: u64) -> u32 { first + (row * wide + col).to_u32() }`, called as `m.join(at(first, wide, r, c), ..)`. More in `../docs/blood.md`, point 14.
 
 **Which mesh is which:** `.Own(3)` is the fourth in `meshes`: its number is its place. New ones go to the end, because one put in the middle moves all others.
 

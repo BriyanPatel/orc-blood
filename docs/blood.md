@@ -313,7 +313,7 @@ pub fn pick(xs: Vec<u64>, bias: u64) -> u64 {
 }
 ```
 
-**A small helper for one function, as in a mesh, is a `fn` beside it.** It gets what it needs as arguments. `let at = { (row: u64) -> u32 => .. }` is refused, even when it captures nothing.
+**A small helper for one function, as in a mesh, is a `fn` beside it.** It gets what it needs as arguments. A closure kept in a `let` needs its type there, as `inc` above, and even then it may capture nothing, as `add_bias` shows. Without that type it is refused, whether it captures something or not.
 
 Write:
 ```blood ok
@@ -331,6 +331,12 @@ Not:
 pub fn strip(first: u32, wide: u64) -> Vec<u32> {
     let at = { (row: u64, col: u64) -> u32 => first + (row * wide + col).to_u32() }
     [at(0, 0), at(0, 1), at(1, 1)]
+}
+```
+```blood fail unsupported closure
+pub fn twice(x: u64) -> u64 {
+    let double = { (n: u64) -> u64 => n * 2 }     // captures nothing, but has no `: fn(u64) -> u64`
+    double(x)
 }
 ```
 
