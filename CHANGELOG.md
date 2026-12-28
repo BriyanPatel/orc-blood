@@ -14,6 +14,7 @@ For those who change the engine: whoever changes something that a game notices w
 
 ### Mended
 - `orc check` says it when Git changed the ends of the lines in `engine/`, once for all files, and no longer calls each of them changed by hand.
+- `orc new` takes a `.GITIGNORE` in capitals for what it is on Windows and most Macs, the same file as `.gitignore`, and doesn't write over it.
 
 ## 0.1.0 (2026-12-27)
 

@@ -46,8 +46,9 @@ const FORBIDDEN = 'Use letters, digits, spaces, - and _, and begin with a letter
 // Letters of every script: a folder that somebody already has is often called in their own language.
 const GOOD = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._ '()+,&!-]*(?<![. ])$/u;
 /** What is in the way in a folder that has to be empty. Hidden things are not, as long as a new game brings none of that
- *  name: an agent puts its own settings there before anything else (.claude), and a Mac its .DS_Store. */
-const inTheWay = (folder) => fs.readdirSync(folder).filter((f) => !f.startsWith('.') || ['.gitignore', '.gitattributes', '.orc', '.blood'].includes(f)).sort();
+ *  name: an agent puts its own settings there before anything else (.claude), and a Mac its .DS_Store. On Windows and
+ *  most Macs .GITIGNORE is the same file as .gitignore. */
+const inTheWay = (folder) => fs.readdirSync(folder).filter((f) => !f.startsWith('.') || ['.gitignore', '.gitattributes', '.orc', '.blood'].includes(f.toLowerCase())).sort();
 
 /** Stands in a new game's CREDITS.md until somebody writes who made it. `orc publish` looks for it. */
 export const NOBODY = 'Nobody has written it here yet. Write the name you want to be known by; everybody who plays can read it.';
