@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, test } from 'node:test';
 import { inLine } from '../lib/line.mjs';
+import { build } from '../lib/project.mjs';
+import { runPlay } from '../lib/run.mjs';
+import { readPlay } from '../web/play.js';
 import { game, says } from './kit.mjs';
 
 const g = game(({ write }) => {
@@ -99,6 +102,19 @@ test('a step that never ends is stopped', async () => {
     const { code, json } = await h.orc('play', 'hang', '--json');
     assert.equal(code, 1);
     assert.ok(says(json, /hang/, /did not end within 15 seconds/), JSON.stringify(json.problems));
+  } finally { h.end(); }
+});
+
+test('loading that takes long has a limit of its own and is not called a loop', async () => {
+  // Its file never comes to an end, and a step may take only one second here.
+  const h = game(({ swap }) => swap('game/web.blood', 'if ok != 0 && bytes.len() > 0 { g.got += 1 }', 'while ok != 0 && bytes.len() > 0 { g.got = g.got ^ bytes.len().to_u32() }'));
+  try {
+    const { module } = await build(h.at), r = await runPlay(h.at, module, readPlay('wait 3\nexpect x = 0\n'), { name: 'slow', patience: 1, loading: 3 });
+    assert.equal(r.verdict, 'fail');
+    assert.equal(r.problems.length, 1);
+    assert.match(r.problems[0].what, /files were not loaded within 3 seconds: it was at assets\/colours\.txt, and had asked for 1 so far/);
+    assert.match(r.problems[0].fix, /computer may be busy/);
+    assert.doesNotMatch(r.problems[0].what + r.problems[0].fix, /step|loop/);
   } finally { h.end(); }
 });
 
