@@ -151,4 +151,4 @@ export const asProblem = (e, where) => ({ what: e.message, fix: e.fix ?? 'Look a
 export const isGameError = (e) => e?.name === 'GameError';
 
 export const newGame = (module, play) => new Game(module, { seed: play.seed, level: play.level });
-export const sum = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+export const sum = (bytes, letters) => crypto.createHash('sha256').update(bytes, letters).digest('hex');
