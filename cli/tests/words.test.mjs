@@ -73,6 +73,11 @@ test('the arrow: from edge to edge, or with even in halves of the height', () =>
   for (const bad of [{ even: 'yes' }, { touch: 1 }]) assert.throws(() => about(bad), /form of the contract/);
 });
 
+test('a font: a .ttf in assets/, and nothing else', () => {
+  assert.deepEqual([about({}).font, about({ font: 'a/own.ttf' }).font], [undefined, 'a/own.ttf']);
+  for (const font of ['../own.ttf', '/own.ttf', 'a\\own.ttf', 'own.woff2', 'own', '', 3, null]) assert.throws(() => about({ font }), (e) => e.name === 'GameError' && /has to be a \.ttf/.test(e.fix), String(font));
+});
+
 test('words: boxes and texts, and nothing else', () => {
   assert.deepEqual(readWords('box tr 3 4 20 5 1 ff0000aa\ntext c 0 -5 8 ffffffff a <b> c\n'), [
     { corner: 'tr', x: 3, y: 4, w: 20, h: 5, round: 1, colour: '#ff0000aa' }, { corner: 'c', x: 0, y: -5, size: 8, colour: '#ffffffff', says: 'a <b> c' }]);

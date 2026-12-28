@@ -11,7 +11,7 @@
   canvas { display: block; touch-action: none; }
   #words { pointer-events: none; overflow: hidden; }
   #words > * { position: absolute; box-sizing: border-box; }
-  #words > .text { white-space: pre; line-height: 1; font-family: Letters, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.015em; text-shadow: 0 0.05em 0.1em #000a, 0 0 0.45em #0006; }      /* small letters read on bright ground too */
+  #words > .text { white-space: pre; line-height: 1; font-family: Own, Letters, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.015em; text-shadow: 0 0.05em 0.1em #000a, 0 0 0.45em #0006; }      /* small letters read on bright ground too */
   #words > .title { letter-spacing: -0.005em; }
   /* A box that other things lie on: a fine edge that catches light from above, depth below, and what is behind it out of focus. */
   #words > .panel { background-image: linear-gradient(#ffffff1c, #ffffff05 45%, #00000014); box-shadow: inset 0 0 0 calc(var(--unit) * 0.16) #ffffff1f, inset 0 calc(var(--unit) * 0.22) 0 #ffffff24, 0 calc(var(--unit) * 0.8) calc(var(--unit) * 2.6) #00000059; backdrop-filter: blur(calc(var(--unit) * 1.3)) saturate(1.25); }
