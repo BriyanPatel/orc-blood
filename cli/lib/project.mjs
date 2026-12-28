@@ -47,7 +47,9 @@ function fixFor(code) {
   if (!fixes) {
     fixes = new Map();
     try {
-      for (const l of fs.readFileSync(path.join(folderOf('blood'), 'share/skill/references/errors.md'), 'utf8').split('\n')) {
+      // Blood's archive for Windows is laid out a little differently.
+      const at = ['share/skill', 'share/blood/skill'].map((d) => path.join(folderOf('blood'), d, 'references/errors.md')).find((f) => fs.existsSync(f));
+      for (const l of fs.readFileSync(at, 'utf8').split(/\r?\n/)) {
         const m = /^\| `(\w+)` \| (.*) \| (.*) \|$/.exec(l);
         if (m) fixes.set(m[1], m[3]);
       }
