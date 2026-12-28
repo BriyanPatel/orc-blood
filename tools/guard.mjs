@@ -14,10 +14,10 @@
 // So list each way to write it on a line of its own: zorb, Zorb and ZORB. From five letters on capitals don't matter.
 // `only in texts: zorb` looks for it in code, guides, messages and names, and not among the bytes of models, pictures and
 // packed files: three letters stand there by chance now and then. Every other line is looked for everywhere.
-// The packed points of a JPEG or PNG, and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
+// The packed points of a JPEG, a PNG or an .mp4 film (H.264), and the corners and triangles of a .glb, are noise, and in some megabytes of noise a short word or
 // a strange mail address stands by chance. So there, and only there, a word under five letters is passed over, and an address counts when it
 // is written in plain letters. All else in such a file is read as everywhere: names, comments, camera data, colour profiles, gaps, colours
-// and bones of corners, what stands behind the end. A picture that isn't built as it has to be is read whole, and such a .glb is refused.
+// and bones of corners, a film's sound and what its maker wrote between the pictures, what stands behind the end. A picture or film that isn't built as it has to be is read whole, and such a .glb is refused.
 // A grant is for a page of ours that has to say one of those words, and never for what goes into a repo. It stands in a private file of its own,
 // ORC_BLOOD_GRANTS or ~/.config/orc-blood/grants.json (chmod 600, or it is refused), and nothing uses it that doesn't name it:
 //   { "NAME": { "folder": "/the/one/folder", "texts": { "index.html": { "Zorb Quest": 3, "https://zorb.example/": 1 } }, "names": ["pictures/zorb.webp"] } }
@@ -167,7 +167,58 @@ function lookText(where, bytes, allowed, places) {
 /** Where the packed points of a picture lie: [from, to] each. None when anything about it is odd: then all of it is read. */
 function pointsOf(b) {
   if (b[0] === 0xff && b[1] === 0xd8) return pointsOfJpeg(b);
+  if (b.toString('latin1', 4, 8) === 'ftyp') return pointsOfFilm(b);
   return b.toString('latin1', 0, 8) === '\x89PNG\r\n\x1a\n' ? pointsOfPng(b) : [];
+}
+/** The slices of an .mp4's H.264 pictures, and nothing else of it: the notes between them, sound, heads and gaps are read as everywhere. */
+function pointsOfFilm(b) {
+  // So much readable in a row isn't chance: 24 letters, line ends too, in one byte or in more, or 8 with two bytes each, either half first.
+  const READABLE = /(?:[\t\n\r -~]|[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}){24}|(?:[^\0-\x08][\0-\x05]){8}|(?:[\0-\x05][^\0-\x08]){8}/;
+  const odd = () => { throw Error('odd'); };
+  // Boxes in boxes: each says how long it is, and together they fill their place exactly.
+  const boxes = (from, to) => { const all = []; while (from < to) { const long = from + 8 <= to ? b.readUInt32BE(from) : 0; if (long < 8 || from + long > to) odd(); all.push({ kind: b.toString('latin1', from + 4, from + 8), from: from + 8, to: from + long }); from += long; } return all; };
+  const room = (x, n) => (x.from + n <= x.to ? x : odd());      // never read what stands behind a box
+  const only = (all, kind) => { const fit = all.filter((x) => x.kind === kind); return fit.length === 1 ? fit[0] : odd(); }, into = (box, ...kinds) => kinds.reduce((x, kind) => only(boxes(x.from, x.to), kind), box);
+  // A list of numbers: `head` bytes, how many rows, and the rows, to the end of its box.
+  const rows = (box, head, wide) => { room(box, head + 4); const n = b.readUInt32BE(box.from + head); if (box.from + head + 4 + n * wide * 4 !== box.to) odd(); return Array.from({ length: n }, (_, i) => Array.from({ length: wide }, (_, k) => b.readUInt32BE(box.from + head + 4 + (i * wide + k) * 4))); };
+  try {
+    const top = boxes(0, b.length), data = top.filter((x) => x.kind === 'mdat'), movie = only(top, 'moov'), out = [];
+    for (const track of boxes(movie.from, movie.to).filter((x) => x.kind === 'trak')) {
+      const media = into(track, 'mdia');
+      const hdlr = room(into(media, 'hdlr'), 12);
+      if (b.toString('latin1', hdlr.from + 8, hdlr.from + 12) !== 'vide') continue;
+      const table = into(media, 'minf', 'stbl'), looks = room(into(table, 'stsd'), 8), look = boxes(looks.from + 8, looks.to);
+      if (look.length !== 1 || look[0].kind !== 'avc1') continue;
+      const how = room(only(boxes(room(look[0], 78).from + 78, look[0].to), 'avcC'), 5);
+      if (b[how.from] !== 1 || (b[how.from + 4] & 3) !== 3) odd();
+      if (b.readUInt32BE(into(table, 'stsz').from + 4)) odd();
+      const sizes = rows(into(table, 'stsz'), 8, 1), places = rows(into(table, 'stco'), 4, 1), many = rows(into(table, 'stsc'), 4, 3);
+      let next = 0;
+      places.forEach(([at], i) => {
+        const count = many.findLast(([first]) => first <= i + 1)?.[1] ?? odd();
+        for (let k = 0; k < count; k++) {
+          const end = at + (sizes[next++] ?? odd())[0];
+          if (!data.some((d) => at >= d.from && end <= d.to)) odd();
+          // One picture: pieces, each behind its length. Its slices are of kind 1 and 5. Three zeros, or two and a 1 or 2, a packer never writes into one.
+          while (at < end) {
+            const from = at + 4, to = from + (from <= end ? b.readUInt32BE(at) : odd()), piece = b.subarray(from, to), kind = piece[0] & 31;
+            if (to > end || to <= from || piece[0] & 128) odd();
+            if (kind === 1 || kind === 5) {
+              for (let z = piece.indexOf('\0\0', 0, 'latin1'); z >= 0; z = piece.indexOf('\0\0', z + 1, 'latin1')) if (piece[z + 2] < 3) odd();
+              out.push([from + 1, to]);
+            }
+            at = to;
+          }
+        }
+      });
+      if (next !== sizes.length) odd();
+    }
+    // No byte belongs to two pictures.
+    out.sort((x, y) => x[0] - y[0]);
+    if (out.some(([from], i) => i && from < out[i - 1][1])) return [];
+    // One behind the other, so that a text cut into many small slices is seen, too.
+    return READABLE.test(Buffer.concat(out.map(([from, to]) => b.subarray(from, to))).toString('latin1')) ? [] : out;
+  } catch { return []; }
 }
 function pointsOfJpeg(b) {
   const out = [], had = new Set();
@@ -289,7 +340,7 @@ const PLAIN_MAIL = /[A-Za-z0-9._%+-]{4,64}@(?:[A-Za-z0-9-]{3,63}\.){1,8}[A-Za-z]
 function lookAtNoise(where, bytes) {
   const ways = [bytes.toString('utf8'), bytes.toString('latin1')];
   for (const from of [0, 1]) { const half = Buffer.from(bytes.subarray(from, from + (bytes.length - from & ~1))); ways.push(half.toString('utf16le'), half.swap16().toString('utf16le')); }
-  for (const s of ways.map(same)) {
+  for (const s of ways.map(same).flatMap((t) => { const shown = asShown(t); return shown === t ? [t] : [t, shown]; })) {
     for (const [what, re, fine] of PATTERNS) for (const m of s.matchAll(what === MAIL ? PLAIN_MAIL : re)) if (!fine?.(m[0])) say(where, what, 'Take it out, or write a made-up one (example.com)');
     for (const [n, re, short] of everywhere) if (!short && s.search(re) >= 0) word(where, n);
   }
