@@ -93,6 +93,7 @@ test "a game tells its actions" {
 test "what a game asks for beside them comes last, and only when it asks" {
     assert about("A").mouse(.Point).json() == r#"{"name":"A","mouse":"point","actions":[]}"#
     assert about("A").mouse(.Point).even().json() == r#"{"name":"A","mouse":"point","actions":[],"even":true}"#
+    assert about("A").touch().even().json() == r#"{"name":"A","mouse":"none","actions":[],"even":true,"touch":true}"#
 }
 fn play_tiny() -> (u64, str) {
     let r = run<Tiny>(1, 1)

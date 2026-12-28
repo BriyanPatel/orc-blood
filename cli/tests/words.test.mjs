@@ -70,7 +70,7 @@ test('the arrow: from edge to edge, or with even in halves of the height', () =>
     assert.deepEqual([[0, 0], [w, h], [w / 2, h / 2]].map(([x, y]) => pointed(x, y, w, h, true)), [[-w / h, 1], [w / h, -1], [0, 0]]);
   }
   assert.deepEqual([about({}).even, about({ even: true }).even], [undefined, true]);
-  assert.throws(() => about({ even: 'yes' }), /form of the contract/);
+  for (const bad of [{ even: 'yes' }, { touch: 1 }]) assert.throws(() => about(bad), /form of the contract/);
 });
 
 test('words: boxes and texts, and nothing else', () => {

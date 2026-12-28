@@ -217,6 +217,84 @@ test('with even the game hears the arrow in halves of the height, in a window of
   } finally { await browser.close(); await o.end(); g.end(); }
 });
 
+test('with touch a phone begins at once, a tap counts where it lands, and only the first finger counts', async () => {
+  const g = game(({ swap }) => {
+    swap('game/game.blood', '"mouse": "none"', '"mouse": "point", "even": true, "touch": true'); swap('game/game.blood', '["KeyR"]', '["KeyR", "Mouse0"]');
+    swap('game/game.blood', '    pub got: u32 = 0\n', '    pub got: u32 = 0\n    pub px: f32 = 0.0\n    pub py: f32 = 0.0\n    pub tx: f32 = 0.0\n    pub ty: f32 = 0.0\n    pub taps: u32 = 0\n    pub down: u32 = 0\n');
+    swap('game/web.blood', '_point_x: f32, _point_y: f32', 'point_x: f32, point_y: f32'); swap('game/web.blood', 'g.step(held)', 'g.step(held)\n    let down = if held & 4 != 0 { 1u32 } else { 0u32 }\n    if down > g.down { g.taps += 1; g.tx = point_x; g.ty = point_y }\n    g.down = down\n    g.px = point_x\n    g.py = point_y');
+    swap('game/web.blood', 'place ${g.x}', 'taps ${g.taps} at ${g.tx} ${g.ty} down ${g.down} now ${g.px} ${g.py}');
+  }), browser = await launch(), o = await start(g);
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage(), at = (x, y) => [(x * 2 - 390) / 844, 1 - y / 844 * 2];
+    const told = async () => { const m = /taps (\S+) at (\S+) (\S+) down (\S+) now (\S+) (\S+)/.exec(await page.locator('#words').innerText().catch(() => ''))?.slice(1).map(Number); return m && { taps: m[0], at: [m[1], m[2]], down: m[3], now: [m[4], m[5]] }; };
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.001), becomes = async (want, what) => assert.ok(await until(async () => { const t = await told(); return t && want(t); }, 5000), `${what}: ${JSON.stringify(await told())}`);
+    // A second finger, and one that the system takes away, can't be had from Playwright.
+    const finger = (type, first, x, y) => page.evaluate(([type, isPrimary, clientX, clientY]) => document.querySelector('canvas').dispatchEvent(new PointerEvent(type, { pointerId: isPrimary ? 71 : 72, pointerType: 'touch', isPrimary, clientX, clientY, bubbles: true })), [type, first, x, y]);
+    await page.goto(o.url);
+    await becomes((t) => t.taps === 0, 'it runs without a tap');
+    assert.equal(await page.locator('#stop').isVisible(), false);
+    await page.touchscreen.tap(100, 200);
+    await becomes((t) => t.taps === 1 && t.down === 0 && near(t.at, at(100, 200)), 'the first tap');
+    await page.touchscreen.tap(300, 600);
+    await becomes((t) => t.taps === 2 && t.down === 0 && near(t.at, at(300, 600)), 'the second one is at its own place, not at the first one\'s');
+    await finger('pointerdown', true, 50, 50);
+    await becomes((t) => t.taps === 3 && t.down === 1 && near(t.now, at(50, 50)), 'a finger that stays');
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) await finger(type, false, 350, 800);
+    await finger('pointermove', true, 60, 70);
+    await becomes((t) => near(t.now, at(60, 70)), 'the first one goes on');
+    assert.deepEqual([(await told()).taps, (await told()).down], [3, 1], 'a second one changes nothing');
+    await finger('pointercancel', true, 0, 0);
+    await becomes((t) => t.taps === 3 && t.down === 0 && near(t.now, at(60, 70)), 'one that is taken away lets go');
+    /** Several at once, before the next step of the game: [type, pointerType, pointerId, x, y]. */
+    const events = (...all) => page.evaluate((all) => { for (const [type, pointerType, pointerId, clientX, clientY] of all) document.querySelector('canvas').dispatchEvent(new (type.startsWith('mouse') ? MouseEvent : PointerEvent)(type, { pointerType, pointerId, isPrimary: true, clientX, clientY, bubbles: true })); }, all), still = () => new Promise((done) => { setTimeout(done, 300); });
+    await events(['pointerdown', 'touch', 80, 20, 20], ['pointercancel', 'touch', 80, 0, 0]);
+    await still();
+    assert.deepEqual([(await told()).taps, (await told()).down], [3, 0], 'taken away before a step saw it, it was no tap');
+    // What a phone sends late after a tap, and the mouse of a computer that has both, leave the finger alone.
+    await events(['pointerdown', 'touch', 81, 200, 300], ['mousemove', 'mouse', 1, 10, 10], ['pointermove', 'mouse', 1, 10, 10], ['pointerup', 'mouse', 1, 10, 10], ['pointercancel', 'mouse', 1, 10, 10]);
+    await becomes((t) => t.taps === 4, 'the next finger');
+    await still();
+    const held = await told();
+    assert.ok(held.down === 1 && near(held.at, at(200, 300)) && near(held.now, at(200, 300)), JSON.stringify(held));
+    // Its going up never came: the next one counts all the same. And without a finger the mouse plays.
+    await events(['pointerdown', 'touch', 82, 30, 40]);
+    await becomes((t) => near(t.now, at(30, 40)), 'the one after a lost one');
+    await events(['pointerup', 'touch', 82, 30, 40]);
+    await becomes((t) => t.down === 0, 'it goes up');
+    await events(['pointermove', 'mouse', 1, 300, 400]);
+    await becomes((t) => near(t.now, at(300, 400)), 'the mouse, once no finger is down');
+    // The same game, if it asked for nothing: the notice is there, the arrow goes from edge to edge, and each finger counts as it always did.
+    const plain = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await plain.route('**/game.js', async (r) => { const a = await r.fetch(), text = await a.text(); assert.equal(text.split('return a;').length, 2); await r.fulfill({ response: a, body: text.replace('return a;', 'delete a.even; delete a.touch; return a;') }); });
+    const old = await plain.newPage(), said = async () => /taps (\S+) at (\S+) (\S+) down (\S+) now (\S+) (\S+)/.exec(await old.locator('#words').innerText().catch(() => ''))?.slice(1).map(Number);
+    await old.goto(o.url);
+    assert.ok(await until(async () => /needs a keyboard/.test(await old.locator('#stop').innerText())));
+    await old.touchscreen.tap(100, 100);
+    assert.ok(await until(async () => (await said())?.[0] === 0));
+    await old.mouse.move(351, 211);
+    assert.ok(await until(async () => near((await said()).slice(4), [0.8, 0.5]), 5000), String(await said()));
+    const event = (type) => old.evaluate((type) => document.querySelector('canvas').dispatchEvent(new PointerEvent(type, { isPrimary: false, clientX: 10, clientY: 10, bubbles: true })), type);
+    await event('pointermove'); await event('pointerdown');
+    assert.ok(await until(async () => { const t = await said(); return t[0] === 1 && t[3] === 1; }, 5000), String(await said()));
+    assert.ok(near((await said()).slice(4), [0.8, 0.5]), 'only the mouse moves the arrow');
+    await event('pointercancel'); await new Promise((done) => { setTimeout(done, 300); });
+    assert.equal((await said())[3], 1);
+    await event('pointerup');
+    assert.ok(await until(async () => (await said())[3] === 0, 5000));
+    await plain.close();
+    // Somebody else's page round the game keeps its own fingers: it scrolls and zooms.
+    await page.route('**/around', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0;height:3000px"><iframe src="/" style="border:0;width:100%;height:300px"></iframe>' }));
+    await page.goto(`${o.url}around`);
+    assert.ok(await until(async () => /taps 0/.test(await page.frameLocator('iframe').locator('#words').innerText().catch(() => ''))), 'the game runs in the frame');
+    const hand = await page.context().newCDPSession(page);
+    const touch = (type, ...at) => hand.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
+    await touch('touchStart', [195, 700]); for (let k = 1; k <= 12; k++) await touch('touchMove', [195, 700 - k * 14]); await touch('touchEnd');
+    assert.ok(await until(() => page.evaluate(() => scrollY > 100), 5000), 'it scrolls');
+    await touch('touchStart', [165, 600], [225, 600]); for (let k = 1; k <= 12; k++) await touch('touchMove', [165 - k * 8, 600], [225 + k * 8, 600]); await touch('touchEnd');
+    assert.ok(await until(() => page.evaluate(() => visualViewport.scale > 1.2), 5000), 'it zooms');
+  } finally { await browser.close(); await o.end(); g.end(); }
+});
+
 const JOBS = `@export("orc_job")
 pub fn c_job(h: u64, mut out: [u8]) -> u32 {
     let g = std.hot.box_take<Game>(h)

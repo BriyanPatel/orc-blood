@@ -176,8 +176,8 @@ export class Game {
     const names = Array.isArray(a.actions) ? a.actions.map((x) => x?.name) : [];
     const good = typeof a.name === 'string' && ['none', 'look', 'point'].includes(a.mouse) && Array.isArray(a.actions) && a.actions.length <= 24
       && a.actions.every((x) => /^[a-z][a-z0-9_-]*$/.test(x?.name ?? '') && Array.isArray(x.keys)) && new Set(names).size === names.length
-      && [undefined, true, false].includes(a.even);
-    if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even`, if it is there, is true or false.');
+      && [a.even, a.touch].every((x) => [undefined, true, false].includes(x));
+    if (!good) throw new GameError('orc_about does not have the form of the contract', 'It needs a name, mouse (none, look or point) and at most 24 actions, each with a name of its own in small letters and a list of keys. `even` and `touch`, if they are there, are true or false.');
     return a;
   }
   /** The bits for some action names. Throws with the names there are. */
