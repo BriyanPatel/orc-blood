@@ -11,6 +11,7 @@ For those who change the engine: whoever changes something that a game notices w
 ### Mended
 
 - `AGENTS.md` of a game says that files are read one at a time, because many agents' tools cut a long output off, and a file above 30 KB in parts.
+- `docs/blood.md` and `kit/README.md` show how a small helper for an own shape is written: as a `fn` beside it, because Blood refuses `let at = { .. }`.
 
 ## 0.1.1 (2026-12-28)
 
