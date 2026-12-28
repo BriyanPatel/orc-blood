@@ -8,6 +8,10 @@ For those who change the engine: whoever changes something that a game notices w
 
 ## Unreleased
 
+### Mended
+
+- `AGENTS.md` of a game says that files are read one at a time, because many agents' tools cut a long output off, and a file above 30 KB in parts.
+
 ## 0.1.1 (2026-12-28)
 
 **Still an early version: experimental, not stable yet, and its graphics are still growing.**
