@@ -65,15 +65,15 @@ test('--tests: the unit tests alone, without a picture and without the plays', a
     broken(({ write }) => write('game/game_tests.blood', 'namespace game\n'), '--tests'),
     broken(() => {}, '--tests', '--quick'),
   ]);
-  if (/needs? clang 16/.test(JSON.stringify(good.json))) return;
+  assert.equal(none.code, 2, JSON.stringify(none.json));
+  assert.match(JSON.stringify(none.json), /the game has no unit tests/);
+  assert.equal(both.code, 2, JSON.stringify(both.json));
+  if (/needs? clang 16/.test(JSON.stringify(good.json))) return assert.deepEqual([good.code, bad.code], [2, 2]);
   assert.equal(good.code, 0, JSON.stringify(good.json));
   assert.deepEqual(good.json.checks.map((c) => c.name).filter((n) => n !== 'engine'), ['rules', 'types', 'unit tests']);
   assert.ok(good.json.unchecked.some((u) => / 0 kept plays: left out by --tests/.test(u)), JSON.stringify(good.json.unchecked));
   assert.equal(bad.code, 1);
   assert.ok(says(bad.json, /^game\/game_tests\.blood:\d+$/, /"the square wins on the right" failed/), JSON.stringify(bad.json.problems));
-  assert.equal(none.code, 2, JSON.stringify(none.json));
-  assert.match(JSON.stringify(none.json), /the game has no unit tests/);
-  assert.equal(both.code, 2, JSON.stringify(both.json));
 });
 
 test('rules: another Blood, caps, an engine changed by hand, a missing export', async () => {

@@ -59,7 +59,7 @@ function fixFor(code) {
 }
 
 /** What Blood calls a mistake of the form: names that such a file declares are then missing everywhere else. */
-const FORM = ['syntax_error', 'unclosed_delimiter', 'old_syntax'];
+const FORM = ['syntax_error', 'unclosed_delimiter', 'unterminated_string', 'old_syntax'];
 /** The mistakes of form first, and behind the last of them that the missing names may only follow from it. */
 function causesFirst(problems) {
   const form = problems.filter((p) => FORM.includes(p.code)), rest = problems.filter((p) => !FORM.includes(p.code)), missing = rest.filter((p) => p.code === 'unbound_name').length;
