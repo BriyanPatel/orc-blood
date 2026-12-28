@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { faults } from '../lib/check.mjs';
 import { WINDOWS, below, link } from './windows.mjs';
 
 const at = fs.mkdtempSync(path.join(os.tmpdir(), 'orc-new-')), repo = path.join(at, 'engine'), put = (f, t) => { fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true }); fs.writeFileSync(path.join(repo, f), t); };
@@ -139,6 +140,28 @@ test('Git on Windows leaves a new game as it is, to the byte', () => {
 
 test('five at once make one game, whole', async () => {
   const codes = await Promise.all(Array.from({ length: 5 }, () => new Promise((done) => { spawn(process.execPath, [path.join(import.meta.dirname, '../orc.mjs'), 'new', 'same', '--from', 'tiny'], { cwd: at, stdio: 'ignore', env: { ...process.env, ORC_REPO: repo } }).on('close', done); })));
+test('an older game whose line ends Git changed: what orc check says mends it, and nothing of one\'s own is lost', () => {
+  assert.equal(orc('older', '--from', 'tiny').code, 0);
+  const git = (...a) => { const r = spawnSync('git', ['-c', 'core.autocrlf=true', '-c', 'core.safecrlf=false', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'user.name=test', '-c', 'user.email=test@example.com', ...a], { cwd: at, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
+  fs.rmSync(path.join(at, 'older/.gitattributes'));
+  git('init', '-q', 'older');
+  git('-C', 'older', 'add', '-A');
+  git('-C', 'older', 'commit', '-q', '-m', 'x');
+  git('clone', '-q', 'older', 'bent');
+  const its = (...f) => path.join(at, 'bent', ...f), odd = () => faults(its(), JSON.parse(fs.readFileSync(its('engine/sums.json'), 'utf8')));
+  fs.mkdirSync(its('engine/view'));
+  fs.writeFileSync(its('engine/view/own.blood'), 'mine');
+  const { what, fix } = odd()[0];
+  assert.match(what, /Git changed the ends of the lines/);
+  assert.match(fix, /Write the line "\/engine\/\*\* -text" into \.gitattributes .* move the folder engine to \.orc\/engine-before .*: git checkout -- engine\./);
+  fs.writeFileSync(its('.gitattributes'), '/engine/** -text\n');
+  fs.mkdirSync(its('.orc'), { recursive: true });
+  fs.renameSync(its('engine'), its('.orc/engine-before'));
+  git('-C', 'bent', 'checkout', '--', 'engine');
+  assert.deepEqual(odd(), []);
+  assert.equal(fs.readFileSync(its('.orc/engine-before/view/own.blood'), 'utf8'), 'mine');
+});
+
   assert.deepEqual(codes.sort(), [0, 2, 2, 2, 2]);
   assert.deepEqual(fs.readdirSync(path.join(at, 'same')).sort(), ['.gitattributes', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'CREDITS.md', 'GEMINI.md', 'engine', 'game', 'plays', 'workspace.blood']);
   assert.ok(!fs.readdirSync(at).some((f) => f.startsWith('.same')));
