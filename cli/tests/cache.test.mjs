@@ -8,8 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { afterBuild, chosen, isOurs, limitOf, look, storesIn, throwAway, tidy, working } from '../lib/cache.mjs';
+import { WINDOWS, importable, link } from './windows.mjs';
 
-const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orc-cache-')));
+const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'orc-cache-')));
 after(() => fs.rmSync(base, { recursive: true, force: true }));
 let n = 0;
 /** A cache of made-up stores, one for each folder, as if orc had made them. */
@@ -47,8 +48,8 @@ test('a folder goes with its stores and those of the folders in it; its neighbou
 
 test('a folder named through a link: the real one is meant in the store, and a link itself is left alone', () => {
   const at = folder('real/game'), { cache } = made(at), way = path.join(base, 'way');
-  fs.symlinkSync(path.join(base, 'real'), way);
-  fs.symlinkSync(at, path.join(base, 'straight'));
+  link(path.join(base, 'real'), way);
+  link(at, path.join(base, 'straight'));
   throwAway(path.join(base, 'straight'), cache);
   assert.equal(left(cache).length, 1);
   assert.ok(fs.existsSync(at));
@@ -60,13 +61,13 @@ test('what is no store of Blood is not touched, and no link is followed', () => 
   const at = folder('mine'), { cache, ws } = made(at), other = made(at);
   const outside = folder('outside');
   fs.writeFileSync(path.join(outside, 'origin'), JSON.stringify({ physical_path: at }));
-  fs.symlinkSync(outside, path.join(ws, 'a'.repeat(32)));                       // a store that is a link
-  fs.symlinkSync(outside, path.join(ws, '0'.repeat(32), 'f36/link'));           // a link inside a store
+  link(outside, path.join(ws, 'a'.repeat(32)));                       // a store that is a link
+  link(outside, path.join(ws, '0'.repeat(32), 'f36/link'));           // a link inside a store
   for (const [name, note] of [['notes', JSON.stringify({ physical_path: at })], ['b'.repeat(32), 'half a no'], ['c'.repeat(32), '{}']]) { fs.mkdirSync(path.join(ws, name)); fs.writeFileSync(path.join(ws, name, 'origin'), note); }
   // A cache whose stores lie elsewhere, behind a link.
   const bent = path.join(base, 'bent');
   fs.mkdirSync(path.join(bent, 'v1'), { recursive: true });
-  fs.symlinkSync(other.ws, path.join(bent, 'v1/ws'));
+  link(other.ws, path.join(bent, 'v1/ws'));
   assert.deepEqual(storesIn(bent), []);
   throwAway(at, cache);
   assert.deepEqual(fs.readdirSync(ws).sort(), ['a'.repeat(32), 'b'.repeat(32), 'c'.repeat(32), 'notes']);
@@ -87,9 +88,9 @@ test('ended halfway, it can be done again: the folder is the last to go, and hal
 });
 
 test('a note with .. in it is nobody\'s, and locks behind a link stay', () => {
-  const at = folder('dots'), { cache } = made(`${at}/../precious`, at), locks = path.join(cache, 'v1/locks'), outside = folder('locks outside');
+  const at = folder('dots'), { cache } = made(`${at}${path.sep}..${path.sep}precious`, at), locks = path.join(cache, 'v1/locks'), outside = folder('locks outside');
   fs.rmSync(locks, { recursive: true });
-  fs.symlinkSync(outside, locks);
+  link(outside, locks);
   fs.writeFileSync(path.join(outside, `${'1'.padStart(32, '0')}.lock`), '');
   throwAway(at, cache);
   assert.deepEqual(fs.readdirSync(path.join(cache, 'v1/ws')), ['0'.repeat(32)]);
@@ -98,7 +99,7 @@ test('a note with .. in it is nobody\'s, and locks behind a link stay', () => {
 
 test('stores that somebody else removes at the same moment disturb nobody', async () => {
   const mine = Array.from({ length: 4 }, (_, i) => folder(`side/${i}`)), { cache, ws } = made(...Array.from({ length: 200 }, (_, i) => path.join(mine[i % 4], String(i))));
-  const run = (at) => new Promise((done) => { let err = ''; const c = spawn(process.execPath, ['--input-type=module', '-e', `(await import(${JSON.stringify(path.join(import.meta.dirname, '../lib/cache.mjs'))})).throwAway(${JSON.stringify(at)}, ${JSON.stringify(cache)})`]); c.stderr.on('data', (d) => { err += d; }); c.on('close', (code) => done({ code, err })); });
+  const run = (at) => new Promise((done) => { let err = ''; const c = spawn(process.execPath, ['--input-type=module', '-e', `(await import(${importable(path.join(import.meta.dirname, '../lib/cache.mjs'))})).throwAway(${JSON.stringify(at)}, ${JSON.stringify(cache)})`]); c.stderr.on('data', (d) => { err += d; }); c.on('close', (code) => done({ code, err })); });
   for (const r of await Promise.all([...mine, ...mine].map(run))) assert.equal(r.code, 0, r.err);
   assert.deepEqual(fs.readdirSync(ws), []);
 });
@@ -159,14 +160,14 @@ test('stores that orc did not make are never touched, however far over the limit
 test('a cache that is a link to another one is left alone', () => {
   const { cache, ws } = made(path.join(base, 'l/deleted')), house = folder('l/house/cache'), way = path.join(house, 'blood-0'), far = path.join(base, 'l/far');
   aged(ws, 0, 100, 50);
-  fs.symlinkSync(cache, way);
+  link(cache, way);
   fs.cpSync(`${cache}.orc`, `${way}.orc`, { recursive: true });      // even with orc's notes beside it
   assert.deepEqual(tidy({ cache: way, limit: 1e-9, all: true, rests: 0 }).removed, []);
-  fs.symlinkSync(path.dirname(cache), far);
+  link(path.dirname(cache), far);
   assert.deepEqual(tidy({ cache: path.join(far, path.basename(cache)), limit: 1e-9, all: true, rests: 0 }).removed, []);
   // Also not for a folder to be thrown away, and nothing is written there.
   const at = folder('l/thrown'), other = made(at), bent = path.join(house, 'blood-1');
-  fs.symlinkSync(other.cache, bent);
+  link(other.cache, bent);
   look({ cache: bent, anew: at });
   throwAway(at, bent);
   assert.ok(!fs.existsSync(at) && !fs.existsSync(`${bent}.orc`));
@@ -184,7 +185,7 @@ test('--clean takes everything of deleted folders, also below the limit, and onl
   assert.deepEqual(left(cache), ['u/here', 'u/just deleted']);
 });
 
-test('a folder that may not be looked at counts as there', { skip: process.getuid() === 0 && 'root may look everywhere' }, () => {
+test('a folder that may not be looked at counts as there', { skip: WINDOWS ? 'a folder has no such mark there' : process.getuid() === 0 && 'root may look everywhere' }, () => {
   const shut = folder('shut'), { cache, ws } = made(path.join(shut, 'game'));
   aged(ws, 0, 100, 50);
   fs.chmodSync(shut, 0);
@@ -258,7 +259,7 @@ test('three that build and one that tidies, all the time: nobody ever loses a st
   fs.mkdirSync(ws, { recursive: true });
   const builder = `
     import fs from 'node:fs'; import path from 'node:path';
-    const { working } = await import(${JSON.stringify(LIB)}), [, cache, folder, key] = process.argv, at = path.join(cache, 'v1/ws', key), until = Date.now() + 3000;
+    const { working } = await import(${importable(LIB)}), [, cache, folder, key] = process.argv, at = path.join(cache, 'v1/ws', key), until = Date.now() + 3000;
     let made = 0, turns = 0;
     for (; Date.now() < until; turns++) {
       const m = await working(folder, cache);
@@ -279,7 +280,7 @@ test('three that build and one that tidies, all the time: nobody ever loses a st
 test('a tidying that is killed leaves only whole stores, and the next one takes away the rest', async () => {
   const names = Array.from({ length: 150 }, (_, i) => path.join(base, 'z', String(i))), { cache, ws } = made(...names);
   names.forEach((_, i) => { const at = path.join(ws, String(i).padStart(32, '0')); for (let k = 0; k < 40; k++) fs.writeFileSync(path.join(at, 'f36', `o${k}`), 'x'); aged(ws, i, 20, 50); });
-  const c = spawn(process.execPath, ['--input-type=module', '-e', `(await import(${JSON.stringify(LIB)})).tidy({ cache: ${JSON.stringify(cache)}, limit: Infinity, all: true, rests: 0 })`]);
+  const c = spawn(process.execPath, ['--input-type=module', '-e', `(await import(${importable(LIB)})).tidy({ cache: ${JSON.stringify(cache)}, limit: Infinity, all: true, rests: 0 })`]);
   const over = new Promise((r) => c.once('close', (code, signal) => r(signal)));
   while (fs.readdirSync(ws).length > 145) await new Promise((r) => setTimeout(r, 0));
   c.kill('SIGKILL');
@@ -294,10 +295,10 @@ test('a tidying that is killed leaves only whole stores, and the next one takes 
 test('tidying follows no link, and a cache behind one is left alone', () => {
   const at = path.join(base, 'q/deleted'), { cache, ws } = made(at), outside = folder('q/outside'), bent = path.join(base, 'bent2');
   fs.writeFileSync(path.join(outside, 'precious'), 'x');
-  fs.symlinkSync(outside, path.join(ws, '0'.repeat(32), 'f36/link'));
+  link(outside, path.join(ws, '0'.repeat(32), 'f36/link'));
   aged(ws, 0, 100, 50);
   fs.mkdirSync(path.join(bent, 'v1'), { recursive: true });
-  fs.symlinkSync(ws, path.join(bent, 'v1/ws'));
+  link(ws, path.join(bent, 'v1/ws'));
   assert.deepEqual(tidy({ cache: bent, limit: 1e-6, all: true, rests: 0 }).removed, []);
   assert.equal(tidy({ cache, limit: 1e-6, all: true, rests: 0 }).removed.length, 1);
   assert.ok(fs.existsSync(path.join(outside, 'precious')));
@@ -311,7 +312,7 @@ test('off clears nothing after a build, from the file as well as from ORC_CACHE_
     const { cache, ws } = made(mine, path.join(base, 'off/deleted'), folder('off/old')), { ORC_CACHE_GB: _, ...env } = process.env;
     for (const i of [0, 1, 2]) aged(ws, i, 300, 900);
     if (inFile === null) fs.rmSync(file, { force: true }); else fs.writeFileSync(file, inFile);
-    const c = spawn(process.execPath, ['--input-type=module', '-e', `(await import(${JSON.stringify(LIB)})).afterBuild(${JSON.stringify(mine)}, ${JSON.stringify(cache)})`], { env: { ...env, HOME: home, ...(inShell !== null && { ORC_CACHE_GB: inShell }) } });
+    const c = spawn(process.execPath, ['--input-type=module', '-e', `(await import(${importable(LIB)})).afterBuild(${JSON.stringify(mine)}, ${JSON.stringify(cache)})`], { env: { ...env, HOME: home, USERPROFILE: home, ...(inShell !== null && { ORC_CACHE_GB: inShell }) } });
     let said = '';
     c.stderr.on('data', (d) => { said += d; });
     assert.equal(await new Promise((r) => c.once('close', r)), 0, said);
@@ -327,6 +328,27 @@ test('off clears nothing after a build, from the file as well as from ORC_CACHE_
     assert.equal(r.stores, 1);
     assert.match(r.said, /2 of its stores removed/);
   }
+});
+
+test('on Windows a store that somebody holds open stays, the others go, and nobody waits long for it', async () => {
+  const { cache, ws } = made(...[0, 1, 2].map((i) => path.join(base, 'held', String(i)))), first = '0'.repeat(32);
+  for (const i of [0, 1, 2]) aged(ws, i, 300, 900);
+  // Another system's name and its refusal, so that this can be tried everywhere.
+  const c = spawn(process.execPath, ['--input-type=module', '-e', `
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    const { default: fs } = await import('node:fs'), rename = fs.renameSync;
+    fs.renameSync = (from, to) => { if (String(from).endsWith(${JSON.stringify(first)})) throw Object.assign(Error('held'), { code: 'EPERM' }); rename(from, to); };
+    const { tidy } = await import(${importable(LIB)}), began = Date.now(), { removed } = tidy({ cache: ${JSON.stringify(cache)}, limit: 1e-6 });
+    console.log(JSON.stringify({ removed: removed.length, ms: Date.now() - began }));`]);
+  let out = '', err = '';
+  c.stdout.on('data', (d) => { out += d; });
+  c.stderr.on('data', (d) => { err += d; });
+  assert.equal(await new Promise((r) => c.once('close', r)), 0, err);
+  const r = JSON.parse(out);
+  assert.equal(r.removed, 2);
+  assert.ok(r.ms < 3000, `${r.ms} ms`);
+  assert.deepEqual(fs.readdirSync(ws), [first]);
+  assert.deepEqual(fs.readdirSync(`${cache}.orc/going`), []);      // or the next build would wait for the note
 });
 
 test('what goes wrong in tidying fails no build', (t) => {

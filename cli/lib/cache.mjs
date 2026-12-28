@@ -14,11 +14,15 @@
 //   stores/    how large each store was when somebody last looked, and when it was last used
 // Whoever builds writes its mark and then looks for notes; whoever tidies writes its note and then looks for marks. So of
 // two that come at the same moment at least one sees the other.
+//
+// On Windows nobody may move or take away what a program holds open, and a virus scanner opens much for a moment. There
+// a store that is held simply stays, and so does all else that can wait for the next tidying: no build fails for it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { WINDOWS, move, patiently, remove } from './move.mjs';
 import { stopped, tell } from './say.mjs';
 import { bloodEnv } from './tools.mjs';
 
@@ -29,26 +33,32 @@ const HOURS = 6 * 60 * MINUTE;                 // a mark older than that is nobo
 const PATIENCE = 3000;                         // a build doesn't wait longer than this for tidying; the next one goes on with it
 const here = (cache) => cache ?? bloodEnv().BLOOD_CACHE_DIR, beside = (cache, ...more) => path.join(`${cache}.orc`, ...more);
 const list = (folder) => { try { return fs.readdirSync(folder); } catch (e) { if (['ENOENT', 'ENOTDIR'].includes(e.code)) return []; throw e; } };
-const real = (folder) => { try { return fs.realpathSync(folder); } catch { return path.resolve(folder); } };
+const real = (folder) => { try { return fs.realpathSync.native(folder); } catch { return path.resolve(folder); } };
 const within = (a, b) => a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
 /** Whether a folder is surely not there. One that may not be looked at is. */
 const missing = (folder) => { try { return !fs.lstatSync(folder, { throwIfNoEntry: false }); } catch { return false; } };
 const lives = (pid) => { if (!(Number.isInteger(pid) && pid > 0)) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-const GONE = { recursive: true, force: true, maxRetries: 3 };
+const BRIEFLY = { patience: 500 };             // how long Windows is asked again for a mark or a note
+/** Whether Windows refuses because somebody has it open. Elsewhere that never happens, and an error is an error. */
+const held = (e) => WINDOWS && ['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY'].includes(e.code);
+/** Takes away what may also stay until the next tidying. Asks Windows only once. */
+const drop = (at) => { try { fs.rmSync(at, { recursive: true, force: true, maxRetries: WINDOWS ? 0 : 3 }); } catch (e) { if (!held(e)) throw e; } };
 let count = 0;
 /** Writes a file so that nobody reads half of it. */
 const put = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const next = path.join(path.dirname(file), `.${process.pid}-${++count}`);
   fs.writeFileSync(next, text);
-  fs.renameSync(next, file);
+  try { patiently(() => fs.renameSync(next, file), BRIEFLY); } catch (e) { drop(next); throw e; }
 };
 
 /** One's own limit for all one's shells: a number of GB, or off, in one line. ORC_CACHE_GB wins over it. */
 const SETTING = path.join(os.homedir(), '.config/orc-blood/cache-gb');
+/** What it says. The older PowerShell writes UTF-16 with >, and an "off" in it has to count, too. */
+const setting = (file) => { const b = fs.readFileSync(file); return b.toString(b[0] === 0xff && b[1] === 0xfe ? 'utf16le' : 'utf8').trim(); };
 /** GB that Blood's cache may take; Infinity for 0 or off. A file that says nothing sensible doesn't count. */
 export function limitOf(text = process.env.ORC_CACHE_GB, file = SETTING) {
-  if (!text) try { return limitOf(fs.readFileSync(file, 'utf8').trim() || String(LIMIT)); } catch { return LIMIT; }
+  if (!text) try { return limitOf(setting(file) || String(LIMIT)); } catch { return LIMIT; }
   if (/^(0+|off)$/i.test(text)) return Infinity;
   if (!/^\d+(\.\d+)?$/.test(text) || !(Number(text) > 0)) throw stopped(`ORC_CACHE_GB is "${text}", and that is no size`, `Give it a number of GB, such as ${LIMIT}, or off for no limit.`, 'ORC_CACHE_GB');
   return Number(text);
@@ -61,7 +71,7 @@ export const linked = (cache = here()) => isLink(cache) || isLink(path.dirname(c
 const noteOf = (folder, cache) => beside(cache, 'made', crypto.createHash('sha256').update(folder).digest('hex').slice(0, 32));
 export const isOurs = (folder, cache = here()) => { try { return fs.readFileSync(noteOf(folder, cache), 'utf8') === folder; } catch { return false; } };
 /** A folder of the cache, or null when it isn't there or the way to it leads through a link. */
-const ownFolder = (cache, name) => { const at = path.join(cache, name); try { return fs.realpathSync(at) === path.join(fs.realpathSync(cache), name) ? at : null; } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+const ownFolder = (cache, name) => { const at = path.join(cache, name); try { return fs.realpathSync.native(at) === path.join(fs.realpathSync.native(cache), name) ? at : null; } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 
 /** The stores in a cache: [{ key, at, folder }]. Only what is surely one: a real folder with Blood's kind of name and a
  *  note that says which folder it belongs to. Nothing at all when the way there leads through a link. */
@@ -90,25 +100,28 @@ function measure(folder, but) {
   let bytes = 0, changed = 0;
   const look = (at) => {
     if (at === but) return;
-    const s = fs.lstatSync(at, { throwIfNoEntry: false });
+    let s, inside = [];
+    // What may not even be looked at is in use.
+    try { s = fs.lstatSync(at, { throwIfNoEntry: false }); if (s?.isDirectory()) inside = list(at); } catch (e) { if (!held(e)) throw e; changed = Date.now(); }
     if (!s) return;
-    bytes += s.blocks * 512;
+    bytes += (s.blocks ?? Math.ceil(s.size / 512)) * 512;
     changed = Math.max(changed, s.mtimeMs);
-    if (s.isDirectory()) for (const f of list(at)) look(path.join(at, f));
+    for (const f of inside) look(path.join(at, f));
   };
   look(folder);
   return { bytes, changed };
 }
 
-/** The living among the marks or notes: [{ file, folder }]. Those of dead programs are cleared away. */
+/** The living among the marks or notes: [{ file, folder }]. Those of dead programs are cleared away. `folder` is null for
+ *  one that Windows doesn't let anybody read: it may be about any. */
 function living(kind, cache) {
   return list(beside(cache, kind)).filter((f) => !f.startsWith('.')).flatMap((f) => {
     const file = beside(cache, kind, f);
     let text, age;
-    try { text = fs.readFileSync(file, 'utf8'); age = Date.now() - fs.statSync(file).mtimeMs; } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+    try { patiently(() => { text = fs.readFileSync(file, 'utf8'); age = Date.now() - fs.statSync(file).mtimeMs; }, BRIEFLY); } catch (e) { if (e.code === 'ENOENT') return []; if (held(e)) return [{ file, folder: null }]; throw e; }
     const [, pids, folder] = /^([\d ]+)\n([^]+)$/.exec(text) ?? [];
     if (pids && age < HOURS && pids.split(' ').some((p) => lives(Number(p)))) return [{ file, folder }];
-    fs.rmSync(file, { force: true });
+    drop(file);
     return [];
   });
 }
@@ -117,31 +130,37 @@ function living(kind, cache) {
 export async function working(folder, cache = here()) {
   const at = real(folder), file = beside(cache, 'running', `${process.pid}-${++count}`), mark = (...pids) => put(file, `${pids.join(' ')}\n${at}`);
   mark(process.pid);
-  while (living('going', cache).some((n) => within(n.folder, at) || within(at, n.folder))) await wait(20);
+  // A note that can't be read holds up nobody: a real one is there for a moment only.
+  while (living('going', cache).some((n) => n.folder !== null && (within(n.folder, at) || within(at, n.folder)))) await wait(20);
   put(noteOf(at, cache), at);      // after waiting: whoever takes a store away removes its note, too
   // Neither may ever stop a build. Without the second number the first one still holds the store.
   const calmly = (work) => (...a) => { try { work(...a); } catch (e) { tell(`Blood's cache can't be marked: ${e.message}`); } };
-  return { runs: calmly((pid) => mark(process.pid, pid)), ends: calmly(() => fs.rmSync(file, { force: true })) };
+  return { runs: calmly((pid) => mark(process.pid, pid)), ends: calmly(() => drop(file)) };
 }
 
-/** Takes one store away if nobody works with it. True when it is gone from its place. */
-function take(store, cache) {
+/** Takes one store away if nobody works with it. True when it is gone from its place. `insist`: Windows is asked again for
+ *  some seconds. Otherwise only once, because a build may be waiting for the note to go. */
+function take(store, cache, insist = false) {
   const note = beside(cache, 'going', `${process.pid}-${++count}`), away = beside(cache, 'gone', `${process.pid}-${count}-${store.key}`);
   put(note, `${process.pid}\n${store.folder}`);
   try {
-    if (living('running', cache).some((m) => within(m.folder, store.folder) || within(store.folder, m.folder))) return false;
+    if (living('running', cache).some((m) => m.folder === null || within(m.folder, store.folder) || within(store.folder, m.folder))) return false;
     fs.mkdirSync(path.dirname(away), { recursive: true });
-    try { fs.renameSync(store.at, away); } catch (e) { if (e.code === 'ENOENT') return true; throw e; }      // somebody else was quicker
-    fs.rmSync(noteOf(store.folder, cache), { force: true });
-  } finally { fs.rmSync(note, { force: true }); }
-  fs.rmSync(away, GONE);
-  fs.rmSync(beside(cache, 'stores', store.key), { force: true });
+    try { (insist ? move : fs.renameSync)(store.at, away); } catch (e) {
+      if (e.code === 'ENOENT') return true;      // somebody else was quicker
+      if (held(e)) return false;
+      throw e;
+    }
+    drop(noteOf(store.folder, cache));
+  } finally { remove(note); }      // this one has to go: builds wait for it
+  drop(away);
+  drop(beside(cache, 'stores', store.key));
   return true;
 }
 /** What a tidying that was ended halfway left behind. */
 function sweep(cache) {
   living('going', cache);
-  for (const f of list(beside(cache, 'gone'))) if (!lives(Number(f.split('-')[0]))) fs.rmSync(beside(cache, 'gone', f), GONE);
+  for (const f of list(beside(cache, 'gone'))) if (!lives(Number(f.split('-')[0]))) drop(beside(cache, 'gone', f));
 }
 
 /** How orc's part of the cache stands: { bytes, stores: [{ key, at, folder, bytes, used, gone }], others, whole }. `others`:
@@ -156,14 +175,14 @@ export function look({ cache = here(), anew = null, until = Infinity } = {}) {
     if (Date.now() > until) return null;
     // What Blood finds unchanged it doesn't write, so the look after each build counts as use.
     const s = { ...work(), at: Date.now(), ...(age === 0 && { used: Date.now() }) };
-    put(file, JSON.stringify(s));
+    try { put(file, JSON.stringify(s)); } catch (e) { if (!held(e)) throw e; }      // then the next one looks again
     return s;
   };
   const every = storesIn(cache), all = every.filter((s) => isOurs(s.folder, cache)), keys = new Set([...all.map((s) => s.key), 'shared']);
-  for (const f of list(beside(cache, 'stores'))) if (!keys.has(f) && !f.startsWith('.')) fs.rmSync(beside(cache, 'stores', f), { force: true });
+  for (const f of list(beside(cache, 'stores'))) if (!keys.has(f) && !f.startsWith('.')) drop(beside(cache, 'stores', f));
   // Notes for folders where Blood never kept anything, such as after orc blood guide.
   const kept = new Set(every.map((s) => path.basename(noteOf(s.folder, cache))));
-  for (const f of list(beside(cache, 'made'))) if (!kept.has(f) && Date.now() - (fs.statSync(beside(cache, 'made', f), { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 4 * HOURS) fs.rmSync(beside(cache, 'made', f), { force: true });
+  for (const f of list(beside(cache, 'made'))) if (!kept.has(f) && Date.now() - (fs.statSync(beside(cache, 'made', f), { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 4 * HOURS) drop(beside(cache, 'made', f));
   let whole = true;
   const known = (s) => { if (!s) whole = false; return s ?? { bytes: 0, changed: Date.now() }; };
   const stores = all.map((s) => {
@@ -219,8 +238,8 @@ export function afterBuild(folder, cache = here()) {
  *  Only for whoever made the folder and has nothing running in it any more. */
 export function throwAway(folder, cache = here()) {
   if (!fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
-  const at = fs.realpathSync(folder), locks = ownFolder(cache, 'v1/locks');
+  const at = fs.realpathSync.native(folder), locks = ownFolder(cache, 'v1/locks');
   // The folder goes last: if this is ended halfway, it can be done again.
-  for (const s of linked(cache) ? [] : storesIn(cache)) if (within(s.folder, at) && take(s, cache) && locks) fs.rmSync(path.join(locks, `${s.key}.lock`), { force: true });
-  fs.rmSync(folder, GONE);
+  for (const s of linked(cache) ? [] : storesIn(cache)) if (within(s.folder, at) && take(s, cache, true) && locks) remove(path.join(locks, `${s.key}.lock`));
+  remove(folder);
 }
