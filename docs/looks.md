@@ -89,7 +89,7 @@ Take the column that is nearest, look, and change one number at a time.
 ## 5. Signs and words belong to the scene
 - Danger shows in the ground: a crack that glows, dust, a shadow that grows. The way shows as lights on the floor or an open gate. No drawn lines, no flat rings: a blow throws up dust that rolls outwards, a little grit, and light for a moment.
 - What shines has little `glow` (0.45) and one or two soft `.Dust` sprites of its colour round it. A strong `glow` alone turns it into a white lamp, and on bright ground a glow hardly shows at all.
-- Words stand free over a quiet part of the picture, few and large. No panel covers the scene, not on the title and not at the end: turn the camera so that one half of the picture is quiet, and put the words there. Nothing busy lies behind them, no smoke, no leaves.
+- Words are few and large. Turn the camera so that one half of the picture is quiet, and put them there. They stand free only where that half is dark or a deep even colour. Over anything bright or busy, such as clouds, pale stone, snow or leaves, put a dark, half see-through box behind them (`kit.rgb(0x101418).faded(0.7)`, for example), only a little larger than the words: one at least 5 high is drawn as soft glass. No box covers the middle of the picture in play, or the place one runs or jumps to.
 - The title shows the best the game has, from near: the opponent or the place, in the game's own light.
 
 ## 6. Look, and mend
