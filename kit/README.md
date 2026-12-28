@@ -38,16 +38,19 @@ A struct called `Play` that implements `kit.Game`: `about`, `meshes`, `start`, `
 - **The walker is a ball** of radius 0.4 m that stands on its feet. It goes up and down steps of up to 0.2 m (half its radius) by itself, stands still on slopes of up to 45 degrees, and doesn't feel a ceiling higher than 0.8 m.
 - **Nothing is too thin or too fast**: the walker, `kit.slide` and `first_ball` look at the whole way, so they pass through nothing that stands still, and no lift carries anybody through a wall. Only something that moves by itself more than a radius in a step (24 m/s) can jump over a walker that isn't standing on it.
 - **The camera needs the solids at once**: `kit.follow(feet, level)`, and `eye.jump_to(feet, level)` after somebody was put elsewhere. So not even the first picture is behind a wall.
+- **Aiming with the arrow**: `.mouse(.Point).even()` in `about`, and in `step` `camera.ray_through(i.now.point_x, i.now.point_y, 1.0)`, with the camera that `draw` uses, goes through the arrow in a window of any shape. Without `.even()` `point_x` is -1 to 1 from edge to edge, and a step doesn't know how wide the window is. In a written play `point 1.2 0` is then a place, too. It isn't exact for a camera with an `aside`, as `kit.camera_beside` makes.
+- **A finger**: `.touch()` in `about` says that everything that matters can be done with one. Then a phone doesn't read "This game needs a keyboard", the first finger is `Mouse0`, and with `.mouse(.Point)` a tap is already at its place in the first step in which it is held. After it the place stays where the finger left. There is no second button, no wheel and no arrow that floats over something, so give a pause and a restart a place on the screen too. We tried it in a browser that plays a phone, and on no real one.
 - **A number that is infinite or none** (0 / 0) never gets to the graphics card. What had it is left out of the picture, and `orc_problem` says what it was and in which step. A solid or a ray with such a number touches nothing.
 - Jump forgiveness: a press counts up to 6 steps after an edge and 7 before landing (`hero.steer.late_steps`, `early_steps`). Letting go early makes a small hop.
 - `kit.walls(13.0, 13.0, 2.4, 0.3)` is four walls round a room of that size inside; `kit.room` has the floor too, first in the list.
 - **Boxes** up to 3 high are bars and marks and get round ends; dark ones from 5 high are panels, with an edge and depth. Everything else stays as it is.
 - **Text has size 4 or more**, 5 for what counts: 4 is 14 pixels in a picture 360 high. Few words, numbers first.
+- **Letters of your own**: `.font("NAME.ttf")` in `about`, one .ttf below `assets/`, for all of `p.words`. The kit's stand in for signs that it hasn't. `p.words.width` gives `.None` then, so give your boxes a width by hand. It needs its line in CREDITS.md, and many licences of fonts, the Open Font License too, want their whole text to go along: put it into CREDITS.md, which every published game shows. If its figures aren't equally wide, numbers that count jump. A file that is missing or broken is told by `orc see` and `orc check`, and the words are then in the kit's letters.
 - `haze` is how far one sees, in metres; 0 is for ever.
 - **Words don't hide what they are about** on a title or at the end: `p.camera = kit.camera_beside(from, to, 50.0, 0.5)` puts what it looks at in the middle of the right half, whatever the window's shape, and the left half is free for a panel. `own.mix(beside, k)` glides there from the game's camera.
 
 ## Not in it
-Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch.
+Things that fall and stack, tilted ground (only balls slope; blocks and cylinders stand upright), gamepad, touch with more than one finger, a finger that turns the view.
 
 ## Figures
 Models with a skeleton that move: a person, a fox. Any ordinary `.glb` will do, whatever its size and its joints' names. Name the file, keep an actor in the game, tell it in every step what it does, and draw it:

@@ -1,6 +1,6 @@
 // The start page of every game: ?seed=7, ?level=low|medium|high. With ?tool it does nothing by itself, and `orc see`
 // steps and draws the game through `window.orc`.
-import { Game, STEPS } from './game.js';
+import { Game, STEPS, pointed } from './game.js';
 import { Host } from './host.js';
 import { LEVELS, Player } from './play.js';
 import { Sounds, decoded } from './sound.js';
@@ -44,7 +44,7 @@ async function open() {
   document.title = game.about.name;
   const host = new Host(device, canvas, note);
   device.lost.then(({ message, reason }) => { if (reason !== 'destroyed') { note({ kind: 'card', text: `the graphics card was lost: ${message}` }); stop('The graphics card stopped responding', 'Reload the page to go on.'); } });
-  return { game, host, module, words: new Words(document.querySelector('#words')) };
+  return { game, host, module, letters: own(game.about.font), words: new Words(document.querySelector('#words')) };
 }
 /** What comes over the line before the game begins. Many hosts pack files on the way and then don't say how long they are,
  *  so `orc publish` and `orc open` write the sizes into the page. Without them every file counts the same. */
@@ -81,9 +81,17 @@ async function file(path) {
   return null;
 }
 
+/** The game's own letters. Ours stay behind them, and take over when they don't come. */
+async function own(font) {
+  const bytes = font && await file(font);
+  if (!bytes) return;
+  try { document.fonts.add(await new FontFace('Own', bytes, { weight: '600' }).load()); } catch { note({ kind: 'file', text: `assets/${font} can't be read as a font` }); }
+}
+
 /** A phone or a tablet without a mouse has most likely no keys either. It says so before the game begins and runs its
  *  battery down. Whoever has a keyboard all the same presses a key, and a tap goes on to look. */
-async function keyboard({ actions }) {
+async function keyboard({ actions, touch }) {
+  if (touch) return;      // the game says that a finger is enough
   const byKeys = actions.some((a) => a.keys.length && !a.keys.some((k) => k.startsWith('Mouse')));
   if (!byKeys || !matchMedia('(any-pointer: coarse)').matches || matchMedia('(any-pointer: fine)').matches) return;
   stopped.hidden = false;
@@ -147,8 +155,8 @@ function curtain(name) {
 const PATIENCE = 20000;      // milliseconds in which nothing at all arrives; then the game begins with what is there
 
 /** For whoever plays: the game's steps follow the clock here, and only here. */
-function live({ game, host, module, words }, cover) {
-  const keys = new Set(), taps = new Set(), { actions, mouse } = game.about;
+function live({ game, host, module, letters, words }, cover) {
+  const keys = new Set(), taps = new Set(), { actions, mouse, even, touch } = game.about;
   const known = new Set(actions.flatMap((a) => a.keys));
   const look = [0, 0], point = [0, 0];
   let wheel = 0;
@@ -160,7 +168,19 @@ function live({ game, host, module, words }, cover) {
   });
   addEventListener('keyup', (e) => up(e.code));
   addEventListener('blur', none);
-  addEventListener('pointerup', (e) => up(`Mouse${e.button}`));
+  const aim = (e) => { [point[0], point[1]] = pointed(e.clientX, e.clientY, innerWidth, innerHeight, even); };
+  // In a game that can be played with one finger only the first one counts, and until it goes up nothing else, not even a mouse.
+  let finger = null;
+  const another = (e) => touch && (finger ? e.pointerId !== finger.pointerId : !e.isPrimary);
+  addEventListener('pointerup', (e) => { if (another(e)) return; finger = null; up(`Mouse${e.button}`); });
+  if (touch) {
+    addEventListener('pointermove', (e) => { if (!another(e)) aim(e); });
+    // The system took the finger away, for a call or a gesture of its own: then it was no tap either.
+    addEventListener('pointercancel', (e) => { if (another(e)) return; finger = null; up('Mouse0'); taps.delete('Mouse0'); });
+    addEventListener('blur', () => { finger = null; });
+    // A finger that stays on the picture selects nothing and opens no menu.
+    Object.assign(document.documentElement.style, { userSelect: 'none', webkitUserSelect: 'none', webkitTouchCallout: 'none' });
+  }
   // Inside somebody else's page the mouse often can't be taken. Then moving it over the picture turns the view, as far as the
   // picture goes. A page that had the mouse once is only left by Escape, and waits for the next click.
   let had = false, loose = false, near = false;
@@ -170,6 +190,9 @@ function live({ game, host, module, words }, cover) {
   document.documentElement.addEventListener('mouseleave', () => { near = false; });      // the way outside is no turn
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
+    if (e.isPrimary && e.pointerType === finger?.pointerType) finger = null;      // nobody told that the one before went up
+    if (another(e)) return;
+    if (touch) { finger = e; aim(e); }      // a finger has no way to where it comes down, so nothing told of the place before
     // The first click only takes the mouse.
     if (mouse === 'look' && document.pointerLockElement !== canvas) { (async () => canvas.requestPointerLock())().catch(refused); if (!loose) return; }
     down(`Mouse${e.button}`);
@@ -177,8 +200,7 @@ function live({ game, host, module, words }, cover) {
   addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas || (loose && near)) { look[0] += e.movementX * 0.0022; look[1] -= e.movementY * 0.0022; }
     near = true;
-    point[0] = e.clientX / innerWidth * 2 - 1;
-    point[1] = 1 - e.clientY / innerHeight * 2;
+    if (!touch) aim(e);      // after a tap a phone sends this late, maybe when the next finger is down already
   });
   addEventListener('wheel', (e) => { wheel -= Math.max(-1, Math.min(1, e.deltaY / [100, 3, 1][e.deltaMode])); }, { passive: true });
 
@@ -194,6 +216,8 @@ function live({ game, host, module, words }, cover) {
   });
   let asked = 0, answered = 0;
   coming.wanted = [];
+  // Letters are waited for like the other files, or the first words would be set in ours.
+  if (game.about.font) { asked += 1; coming.wanted.push(`assets/${game.about.font}`); letters.then(() => { answered += 1; }); }
   /** Sees to files and jobs. True when there was something new. */
   const background = () => {
     const before = asked;
@@ -299,8 +323,8 @@ function live({ game, host, module, words }, cover) {
 }
 
 /** For the tools: everything happens when it is asked for, and nothing by the clock. */
-function driven({ game, host, words, module }) {
-  const settle = () => game.settle(file);
+function driven({ game, host, words, module, letters }) {
+  const settle = async () => { await letters; return game.settle(file); };
   return {
     about: game.about,
     problems,
