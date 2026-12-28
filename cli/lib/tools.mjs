@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { ofWindows, program } from './find.mjs';
 import { inLine } from './line.mjs';
 import { WINDOWS, move, remove } from './move.mjs';
 import { mayWrite, stopped } from './say.mjs';
@@ -111,7 +112,7 @@ async function download(url, file, sha, tell, patience, name) {
   throw stopped(`the file from ${url} is not the one that was pinned (its SHA-256 differs)`, 'Do not use it. Run the command again; if it stays so, somebody changed the file at its source.');
 }
 // Windows brings its own. Another one that lies before it on the path, such as Git's, takes C: for the name of a computer.
-export const TAR = WINDOWS ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/tar.exe') : 'tar';
+export const TAR = WINDOWS ? ofWindows('tar') : 'tar';
 const tar = (...a) => {
   const r = spawnSync(TAR, a, { encoding: 'utf8', maxBuffer: 1 << 28 });
   if (r.error?.code === 'ENOENT') throw stopped('this computer has no tar', `Run: ${installs('tar')}`);
@@ -242,6 +243,6 @@ export function runBlood(args, { cwd, wasm = false } = {}) {
 
 /** The version of the system's clang, or 0. Only `blood test` needs it: tests run as a program of this computer. */
 export function systemClang() {
-  const r = spawnSync('clang', ['--version'], { encoding: 'utf8' });
+  const r = spawnSync(program('clang'), ['--version'], { encoding: 'utf8' });
   return Number(/clang version (\d+)/.exec(r.stdout ?? '')?.[1] ?? 0);
 }

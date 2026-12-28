@@ -33,7 +33,7 @@ test('a window only for a person who sits there', () => {
   const at = { asked: false, tty: true, env: { DISPLAY: ':0' }, platform: 'linux' };
   assert.deepEqual(opener(at), { program: 'xdg-open' });
   assert.deepEqual(opener({ ...at, env: {}, platform: 'darwin' }), { program: 'open' });
-  assert.equal(opener({ ...at, env: {}, platform: 'win32' }).program, 'rundll32');
+  assert.equal(opener({ ...at, env: { SystemRoot: 'D:\\Win' }, platform: 'win32' }).program, 'D:\\Win\\System32\\rundll32.exe');
   for (const less of [{ asked: true }, { json: true }, { json: true, platform: 'darwin' }, { tty: false }, { env: {} }, { env: { DISPLAY: ':0', CI: '1' } }, { env: { DISPLAY: ':0', SSH_CONNECTION: 'x' } }, { env: { DISPLAY: ':0', ORC_NO_BROWSER: '1' } }, { platform: 'darwin', tty: false }, { platform: 'win32', tty: false }, { platform: 'win32', json: true }, { platform: 'darwin', env: { ORC_NO_BROWSER: '1' } }]) assert.ok(opener({ ...at, ...less }).why, JSON.stringify(less));
 });
 

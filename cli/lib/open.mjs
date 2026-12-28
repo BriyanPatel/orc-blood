@@ -7,6 +7,7 @@ import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Game } from '../web/game.js';
 import { CLI } from './browser.mjs';
+import { ofWindows } from './find.mjs';
 import { inLine } from './line.mjs';
 import { asProblem, assetsOf, build, filesIn, findGame, isGameError, pageOf, sizesOf } from './project.mjs';
 import { options, print, stopped, tell } from './say.mjs';
@@ -32,7 +33,7 @@ export function opener({ asked, json, tty, env, platform }) {
   if (!tty) return { why: 'nobody sits at a terminal here' };
   if (env.CI || env.SSH_CONNECTION || env.SSH_TTY) return { why: 'this is not the computer you sit at' };
   if (platform === 'darwin') return { program: 'open' };
-  if (platform === 'win32') return { program: 'rundll32', before: ['url.dll,FileProtocolHandler'] };
+  if (platform === 'win32') return { program: ofWindows('rundll32', env), before: ['url.dll,FileProtocolHandler'] };
   if (env.DISPLAY || env.WAYLAND_DISPLAY) return { program: 'xdg-open' };
   return { why: 'there is no screen here' };
 }
