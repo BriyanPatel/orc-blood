@@ -26,6 +26,12 @@ export class Host {
     this.looking = [];             // answers of the shader compiler that are still to come
     device.addEventListener('uncapturederror', ({ error }) => onProblem({ kind: 'card', text: error.message }));
   }
+  /** For a game that begins anew on the same page: it makes everything again, under the same numbers. */
+  clear() {
+    for (const o of this.objects.values()) { o.buffer?.destroy(); if (o.own) o.texture.destroy(); }
+    this.objects.clear();
+    this.results.clear();
+  }
   keep(ticket, bytes) { this.results.set(ticket, bytes); }
   get(id, kind) {
     const o = this.objects.get(id);
