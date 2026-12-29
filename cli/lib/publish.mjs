@@ -53,12 +53,14 @@ ${parts.map(([title, text], i) => `<h2 id="part${i}">${html(title)}</h2>\n<pre>$
 
 function writeFolder(game, to, bytes, about) {
   const put = (f, b) => { fs.mkdirSync(path.dirname(path.join(to, f)), { recursive: true }); fs.writeFileSync(path.join(to, f), b); }, web = path.join(CLI, 'web'), hints = [];
-  const named = pageOf(fs.readFileSync(path.join(web, 'index.html'), 'utf8'), about.name, sizesOf(game, bytes), '<link rel="license" href="licences.html">\n<link rel="icon" href="data:,">\n');
+  // The game and its models go packed, for few hosts pack a .glb on the way. The page knows a packed file by its first two bytes (pieces in main.js).
+  const small = (b) => { const z = zlib.gzipSync(b, { level: 9 }); return z.length < b.length * 0.95 ? z : b; }, wasm = small(bytes), models = new Map([...assetsOf(game)].filter(([f]) => f.endsWith('.glb')).map(([f, at]) => [`assets/${f}`, small(fs.readFileSync(at))]));
+  const named = pageOf(fs.readFileSync(path.join(web, 'index.html'), 'utf8'), about.name, { ...sizesOf(game, wasm), ...Object.fromEntries([...models].map(([f, b]) => [f, b.length])) }, '<link rel="license" href="licences.html">\n<link rel="icon" href="data:,">\n');
   for (const f of filesIn(web)) if (f !== 'index.html') put(f, fs.readFileSync(path.join(web, f)));
   put('index.html', named);
-  put('game.wasm', bytes);
+  put('game.wasm', wasm);
   // All of the engine's surfaces, too: which of them a later level wants, nobody here can know, and a visitor loads only what is asked for.
-  for (const [f, at] of assetsOf(game)) put(`assets/${f}`, fs.readFileSync(at));
+  for (const [f, at] of assetsOf(game)) put(`assets/${f}`, models.get(`assets/${f}`) ?? fs.readFileSync(at));
   const assets = filesIn(path.join(game, 'assets'));
 
   const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } }, credits = read(path.join(game, 'CREDITS.md')), engine = (f) => {
@@ -95,7 +97,7 @@ function readable(b) {
     if (kind === 'IEND') break;
     at += 12 + long;
   }
-  if (b[0] === 0x1f && b[1] === 0x8b) try { out.push(zlib.gunzipSync(b, { maxOutputLength: 1 << 26 }).toString('latin1')); } catch { /* it only looks packed */ }
+  if (b[0] === 0x1f && b[1] === 0x8b) try { out.push(...readable(zlib.gunzipSync(b, { maxOutputLength: 1 << 29 }))); } catch { /* it only looks packed */ }
   return out;
 }
 /** Nothing of this computer goes along: folders of whoever made it, keys. It says where, and never repeats what. */

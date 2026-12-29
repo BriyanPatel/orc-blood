@@ -118,6 +118,21 @@ test('private things: folders, keys, and words packed into a picture, each by it
   } finally { g.end(); }
 });
 
+test('the game and its models go packed, and what is private in them is found all the same', async () => {
+  const model = (words) => Buffer.concat([Buffer.from(words), Buffer.alloc(4000, 'the same again ')]), wide = Buffer.from(path.posix.join('/', 'home', 'alice', 'model.blend'), 'utf16le');
+  const [fine, told] = [model('fine'), model(wide)].map((b) => game(({ write }) => { write('assets/thing.glb', b); write('CREDITS.md', '- assets/thing.glb: Jo Doe, CC0\n'); }));
+  try {
+    const [a, b] = await Promise.all([fine.orc('publish', '--json'), told.orc('publish', '--json')]);
+    assert.equal(a.code, 0, JSON.stringify(a.json.problems));
+    const sent = fine.read('publish/assets/thing.glb'), wasm = fine.read('publish/game.wasm');
+    assert.ok(sent.length < 400 && zlib.gunzipSync(sent).equals(model('fine')));
+    assert.equal(zlib.gunzipSync(wasm).toString('latin1', 0, 4), '\0asm');
+    assert.ok(a.json.firstVisit.files.includes('game.wasm'), 'and the page began the game with it');
+    assert.equal(b.code, 1);
+    assert.deepEqual(b.json.problems.map((p) => p.where), ['assets/thing.glb']);
+  } finally { fine.end(); told.end(); }
+});
+
 test('a shader that breaks only while somebody plays keeps a game from being published', async () => {
   const g = game(({ swap }) => swap('game/game.blood', 'if held & SMUDGE != 0 { g.smudge = true }', 'if held & (SMUDGE | RIGHT) != 0 && g.steps > 1 && !g.peeks { g.smudge = true; g.peeks = true }'));
   try {
