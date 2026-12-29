@@ -78,6 +78,7 @@ A game keeps the engine it was made with. For a newer one, run `git pull` in `or
 | `sound` | Makes a game's sounds and measures them: silent, clipped, a tick, a beep. With a sound's name also a picture of it, and a `.wav` for a person to listen to |
 | `open` | The game in your own browser, built again when a file changes |
 | `speed` | Pictures a second on this computer's own graphics card, and how much of the processor the game takes. Leaves out what other programs disturbed |
+| `make` | A model out of a shape written as formulas: triangles, baked pictures, joints and clips. Needs clang 16 or newer |
 | `model` | Measures a `.glb` model or figure, finds its faults, and shows it from eight sides, and a figure's clips moment by moment |
 | `upgrade` | Brings a newer engine into a game: shows first what would change, then checks and goes back if it fails |
 | `publish` | The finished game as a plain folder with its licences, the game and its models packed. Asks whose each model, picture, sound and font is. You put it online yourself |
@@ -97,6 +98,7 @@ Games have models, figures that move by the clips in their file, light and shado
 ## Where to read on
 - [docs/first-page.md](docs/first-page.md): what can't be guessed, such as which way is up and ahead
 - [docs/blood.md](docs/blood.md): the language, for those who know Rust or TypeScript
+- [docs/models.md](docs/models.md): how a shape written as formulas becomes a model or a figure
 - [kit/README.md](kit/README.md): what games are made of, with a whole small game as an example
 - [docs/AGENTS.template.md](docs/AGENTS.template.md): the rules that every new game brings along for its agent
 - [cli/README.md](cli/README.md): the command itself

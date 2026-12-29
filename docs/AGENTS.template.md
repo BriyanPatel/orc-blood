@@ -19,6 +19,7 @@ orc see win --at 3s --at 16s --from eyes --from 26,16,22 --to 0,1,-6   # several
 orc see win --film --for 5s --level low  # a film; says how long it takes, and what is there stays playable when it is ended early
 orc play win [--watch ship.x,sound.pass] # run plays/win.play, check expects, watch numbers and how often a sound began
 orc play --auto [--write FILE] [--json]  # drive the game via auto(); optionally record a play
+orc make NAME [--draft]                  # models/NAME.blood, a shape as formulas -> assets/NAME.glb, and orc model on it; engine/docs/models.md
 orc model FILE.glb [--json]              # is this model or figure fit: its measures, clips, joints; a sheet from eight sides and one of its clips -> .orc/see/
 orc speed win --at 5s --at 40s           # how many pictures a second this computer's own graphics card draws, and the processor's share
 orc sound [hit] [--json]                 # measure the game's sounds; with a name also .png and .wav in .orc/sound/
@@ -59,7 +60,7 @@ The folder began as a whole game: code, models, plays that passed. If yours is a
 
 Plain shapes are for finding out whether the game plays well. Before anybody else sees it, read `engine/docs/looks.md` and work by it:
 
-1. The three to five things one looks at most become models with baked surfaces. `engine/art/sculpt.mjs` makes them with Node only; `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb` shows one.
+1. The three to five things one looks at most become models with baked surfaces. With clang on this computer (`orc doctor` tells) `orc make` makes the best ones, out of formulas: read `engine/docs/models.md`. Without it `engine/art/sculpt.mjs` makes simpler ones with Node only; `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb` shows one.
 2. Then the ground and where things meet it, light and air, signs and words.
 3. Look at large pictures (`orc see win --at 2s --at 9s --size 1440x810`), name the three things that look most like a beginner's work, mend them, and look again until there are none.
 
@@ -68,7 +69,8 @@ Plain shapes are for finding out whether the game plays well. Before anybody els
 - `workspace.blood` — pinned Blood version and workspace members.
 - `game/` — your game code (`package.blood`, `game.blood`, and `web.blood` — leave `web.blood` as generated). All `.blood` files in it begin with `namespace game` and see each other without any import.
 - `engine/` — vendored engine packages (`engine/kit/README.md`) and `engine/docs/` copied by `orc new`, and `engine/art/`, which makes models. **Do not edit `engine/`.**
-- `art/` — if you make models: one `NAME.mjs` for each, which writes `assets/NAME.glb`.
+- `models/` — if you make models with `orc make`: one `NAME.blood` for each, and `NAME.clips.mjs` for how a figure moves. No part of the game.
+- `art/` — if you make models with `sculpt.mjs`: one `NAME.mjs` for each, which writes `assets/NAME.glb`.
 - `assets/` — files loaded by the game.
 - `plays/` — deterministic `.play` scripts, and `kept.json`, orc's list of those that passed.
 - `CREDITS.md` — who made the game, and whose each file in `assets/` is; `orc publish` asks for it.

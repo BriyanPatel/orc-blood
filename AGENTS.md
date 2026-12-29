@@ -19,11 +19,12 @@ node cli/orc.mjs new ../my-game --from space    # or arena
 | `kit/` | What games are made of: walking, solids, cameras, words, pictures as plain data. Start with [kit/README.md](kit/README.md) |
 | `kit/plain/` | Paints a kit picture: writes the drawing commands and holds the shaders |
 | `figure/` | Figures with a skeleton |
+| `carve/` | What `orc make` builds models with. It runs on the computer and never goes into a game. Parts are from Bloodshot: `THIRD-PARTY-NOTICES.md` |
 | `packages/` | Deeper parts: places and exact maths, textures, models, the command stream, sun, lens. **Copies**, see below |
 | `cli/` | The command `orc` in Node, without packages from outside. `cli/web/` is the page of every game |
 | `cli/CONTRACT.md` | What a game exports. Page, tools and kit all keep to it |
 | `starters/` | Whole small games that `orc new` copies. `starters/art/` makes their models; its `sculpt.mjs` goes into every new game as `engine/art/` |
-| `docs/` | [first-page.md](docs/first-page.md): up, ahead, units, depth. [blood.md](docs/blood.md): the language. [looks.md](docs/looks.md): how a game comes to look finished. `AGENTS.template.md`: the rules each new game gets |
+| `docs/` | [first-page.md](docs/first-page.md): up, ahead, units, depth. [blood.md](docs/blood.md): the language. [looks.md](docs/looks.md): how a game comes to look finished. [models.md](docs/models.md): models out of formulas. `AGENTS.template.md`: the rules each new game gets |
 | `tools/` | The guard, what brings and checks the copies, and what makes a version |
 | `CHANGELOG.md` | What changed in each version, and what a game has to change for it |
 | `skills/orc-blood/`, `llms.txt` | How an agent from outside finds its way to a game. `CLAUDE.md` and `GEMINI.md` only lead here |
@@ -39,7 +40,7 @@ Run what belongs to what you changed, and add a test for each fault you mend.
 
 | You changed | Run |
 |---|---|
-| `kit/`, `kit/plain/`, `figure/` | `node tools/test-packages.mjs kit plain figure`, or only the one. Needs clang 16 or newer |
+| `kit/`, `kit/plain/`, `figure/`, `carve/` | `node tools/test-packages.mjs kit plain figure carve`, or only the one. Needs clang 16 or newer |
 | Shaders of the kit | `node kit/plain/make-shader.mjs`, then the same with `--check` |
 | `cli/` | `node --test cli/tests/*.test.mjs` (two minutes) |
 | A starter, or what games build on | `orc new` into a folder outside this repo, there `orc check` and `orc see`, and **look at the picture** |

@@ -1,0 +1,123 @@
+// The numbers that carve (carve/make.blood) wrote for one model, as a .glb with its pictures: colour, relief, and light with roughness and metal in one.
+// A model with joints becomes a figure, and `clips` gives its movements.
+import fs from 'node:fs';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { jpeg } from './jpeg.mjs';
+
+const LINES = isMainThread ? null : workerData?.packs;
+if (LINES) { const { rgb, size, kind } = workerData; parentPort.postMessage(jpeg(Buffer.from(rgb), size, size, kind)); }
+
+/** Nine bytes a point, and where no triangle covers one (`has` 0) what is around it, ever softer the further away: no edge there that costs, and none that
+ *  shows from afar, where points are mixed. */
+function filled(art, has, size) {
+  const sums = [], counts = [];
+  let sum = new Float32Array(size * size * 9), many = new Float32Array(size * size);
+  for (let i = 0; i < has.length; i++) if (has[i]) { many[i] = 1; for (let c = 0; c < 9; c++) sum[i * 9 + c] = art[i * 9 + c]; }
+  let side = size;
+  for (;;) {
+    sums.push(sum); counts.push(many);
+    if (side === 1) break;
+    const half = (side + 1) >> 1, s = new Float32Array(half * half * 9), m = new Float32Array(half * half);
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) { const i = y * side + x, o = (y >> 1) * half + (x >> 1); if (many[i]) { m[o] += many[i]; for (let c = 0; c < 9; c++) s[o * 9 + c] += sum[i * 9 + c]; } }
+    sum = s; many = m; side = half;
+  }
+  const sides = sums.map((_, i) => { let k = size; for (let j = 0; j < i; j++) k = (k + 1) >> 1; return k; });
+  for (let l = sums.length - 1; l >= 0; l--) {
+    const s = sums[l], m = counts[l], k = sides[l];
+    for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) {
+      const i = y * k + x;
+      if (m[i]) { for (let c = 0; c < 9; c++) s[i * 9 + c] /= m[i]; continue; }
+      if (l === sums.length - 1) { for (let c = 0; c < 9; c++) s[i * 9 + c] = 128; continue; }
+      const up = sums[l + 1], w = sides[l + 1], fx = Math.max(0, Math.min(w - 1, (x - 0.5) / 2)), fy = Math.max(0, Math.min(w - 1, (y - 0.5) / 2)), x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(w - 1, y0 + 1), a = fx - x0, b = fy - y0;
+      for (let c = 0; c < 9; c++) s[i * 9 + c] = (up[(y0 * w + x0) * 9 + c] * (1 - a) + up[(y0 * w + x1) * 9 + c] * a) * (1 - b) + (up[(y1 * w + x0) * 9 + c] * (1 - a) + up[(y1 * w + x1) * 9 + c] * a) * b;
+    }
+  }
+  return sums[0];
+}
+/** Numbers rounded to a fraction of 2, with noughts at their end: as exact as anybody sees, and small for whoever packs the file. */
+const rounded = (b, from, count, step, parts) => { for (let i = 0; i < count; i++) for (let j = 0; j < parts; j++) { const o = i * step + from + j * 4; b.writeFloatLE(Math.round(b.readFloatLE(o) * (from ? 512 : 16384)) / (from ? 512 : 16384), o); } };
+
+/** `parts`: [[name, file]], `clips`: { NAME: { seconds, turns: { joint: (0..1) => [x, y, z] in degrees }, moves: { joint: (0..1) => metres from rest } } }. Gives the bytes and what to say. */
+export async function packed(parts, clips = null) {
+  const told = [];
+  const pack = (rgb, size, kind) => new Promise((yes, no) => { const w = new Worker(new URL(import.meta.url), { workerData: { packs: true, rgb, size, kind } }); w.once('message', (b) => yes(Buffer.from(b))); w.once('error', no); });
+  const doc = { asset: { version: '2.0', generator: 'ORC BLOOD, orc make' }, scene: 0, scenes: [{ nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [], images: [], textures: [], samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 33071 }] };
+  const data = []; let at = 0;
+  const view = (b, target) => { const i = doc.bufferViews.push({ buffer: 0, byteOffset: at, byteLength: b.length, ...(target ? { target } : {}) }) - 1; const pad = Buffer.alloc(-b.length & 3); data.push(b, pad); at += b.length + pad.length; return i; };
+  const loaded = await Promise.all(parts.map(async (p) => {
+    const [name, file] = p, b = fs.readFileSync(file);
+    const [n, k, size, bones] = [0, 4, 8, 12].map((o) => b.readUInt32LE(o));
+    const corners = b.subarray(16, 16 + n * 32), order = b.subarray(16 + n * 32, 16 + n * 32 + k * 4), end = 16 + n * 32 + k * 4 + size * size * 9, art = b.subarray(16 + n * 32 + k * 4, end);
+    if (art.length !== size * size * 9) throw Error(`${file} is not whole`);
+    const worn = bones ? b.subarray(end, end + n * 20) : null, rest = end + n * 20;
+    const joints = bones ? b.subarray(rest + bones * 16).toString().split(' ').map((name, i) => ({ name, up: b.readUInt32LE(rest + i * 16) - 1, at: [4, 8, 12].map((o) => b.readFloatLE(rest + i * 16 + o)) })) : null;
+    // points that no triangle covers take what is beside them
+    let bare = 0; const px = size * size, has = new Uint8Array(px);
+    for (let i = 0; i < px; i++) if (art[i * 9 + 5]) has[i] = 1; else bare++;
+    const whole = filled(art, has, size), layer = (o) => { const r = Buffer.alloc(px * 3); for (let i = 0; i < px * 3; i++) r[i] = Math.round(whole[((i / 3) | 0) * 9 + o + i % 3]); return r; };
+    const pictures = await Promise.all([pack(layer(0), size, 'color'), pack(layer(3), size, 'relief'), pack(layer(6), size, 'surface')]);
+    return { name, n, k, size, corners, order, pictures, bare, worn, joints };
+  }));
+  const joints = loaded[0].joints, prims = [];
+  for (const m of loaded) {
+    // places and normals as they are, places in the picture in two bytes, and numbers of corners in two where that is enough
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], own = Buffer.from(m.corners), few = m.n < 65536;
+    rounded(own, 0, m.n, 32, 3); rounded(own, 12, m.n, 32, 3);
+    const flat = Array.from({ length: m.n * 2 }, (_, i) => own.readFloatLE((i >> 1) * 32 + 24 + (i & 1) * 4)), within = flat.every((x) => x >= 0 && x <= 1), step = within ? 28 : 32, corners = Buffer.alloc(m.n * step);
+    for (let i = 0; i < m.n; i++) {
+      own.copy(corners, i * step, i * 32, i * 32 + 24);
+      if (within) for (let j = 0; j < 2; j++) corners.writeUInt16LE(Math.round(flat[i * 2 + j] * 65535), i * 28 + 24 + j * 2); else own.copy(corners, i * 32 + 24, i * 32 + 24, i * 32 + 32);
+      for (let j = 0; j < 3; j++) { const x = own.readFloatLE(i * 32 + j * 4); lo[j] = Math.min(lo[j], x); hi[j] = Math.max(hi[j], x); }
+    }
+    const v = view(corners, 34962); doc.bufferViews[v].byteStride = step;
+    const acc = (byteOffset, type, more = {}) => doc.accessors.push({ bufferView: v, byteOffset, componentType: 5126, count: m.n, type, ...more }) - 1;
+    const attributes = { POSITION: acc(0, 'VEC3', { min: lo, max: hi }), NORMAL: acc(12, 'VEC3'), TEXCOORD_0: acc(24, 'VEC2', within ? { componentType: 5123, normalized: true } : {}) };
+    const order = few ? Buffer.from(Uint16Array.from({ length: m.k }, (_, i) => m.order.readUInt32LE(i * 4)).buffer) : m.order;
+    const indices = doc.accessors.push({ bufferView: view(order, 34963), componentType: few ? 5123 : 5125, count: m.k, type: 'SCALAR' }) - 1;
+    const tex = m.pictures.map((b) => ({ index: doc.textures.push({ sampler: 0, source: doc.images.push({ mimeType: 'image/jpeg', bufferView: view(b) }) - 1 }) - 1 }));
+    const material = doc.materials.push({ name: m.name, pbrMetallicRoughness: { baseColorTexture: tex[0], metallicRoughnessTexture: tex[2], roughnessFactor: 1, metallicFactor: 1 }, normalTexture: tex[1], occlusionTexture: tex[2] }) - 1;
+    if (m.worn) {
+      // which joints, and how much of each in a byte: together always 255
+      const worn = Buffer.alloc(m.n * 8);
+      for (let i = 0; i < m.n; i++) {
+        const much = [0, 1, 2, 3].map((j) => m.worn.readFloatLE(i * 20 + 4 + j * 4)), all = much.reduce((a, b) => a + b, 0) || 1, bytes = much.map((x) => Math.round(x / all * 255));
+        bytes[much.indexOf(Math.max(...much))] += 255 - bytes.reduce((a, b) => a + b, 0);
+        m.worn.copy(worn, i * 8, i * 20, i * 20 + 4); for (let j = 0; j < 4; j++) worn[i * 8 + 4 + j] = bytes[j];
+      }
+      const w = view(worn, 34962); doc.bufferViews[w].byteStride = 8;
+      attributes.JOINTS_0 = doc.accessors.push({ bufferView: w, byteOffset: 0, componentType: 5121, count: m.n, type: 'VEC4' }) - 1;
+      attributes.WEIGHTS_0 = doc.accessors.push({ bufferView: w, byteOffset: 4, componentType: 5121, normalized: true, count: m.n, type: 'VEC4' }) - 1;
+      prims.push({ attributes, indices, material });
+      told.push(`${m.name}: ${m.k / 3} triangles, ${m.n} corners, pictures ${m.size}, ${(m.pictures.reduce((a, b) => a + b.length, 0) / 1e6).toFixed(2)} MB, ${(100 - m.bare / m.size / m.size * 100).toFixed(0)}% of them used`);
+      continue;
+    }
+    const mesh = doc.meshes.push({ name: m.name, primitives: [{ attributes, indices, material }] }) - 1;
+    doc.scenes[0].nodes.push(doc.nodes.push({ name: m.name, mesh }) - 1);
+    told.push(`${m.name}: ${m.k / 3} triangles, pictures ${m.size}, ${(m.pictures.reduce((a, b) => a + b.length, 0) / 1e6).toFixed(2)} MB, ${m.bare} points without a triangle`);
+  }
+  if (joints) {
+    const floats = (list, type, more = {}) => { const b = Buffer.alloc(list.length * 4); list.forEach((x, i) => b.writeFloatLE(x, i * 4)); return doc.accessors.push({ bufferView: view(b), componentType: 5126, count: list.length / { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 }[type], type, ...more }) - 1; };
+    joints.forEach((j, i) => { const from = j.up < 0 ? [0, 0, 0] : joints[j.up].at, children = joints.flatMap((c, k) => (c.up === i ? [k] : [])); doc.nodes.push({ name: j.name, translation: j.at.map((x, a) => x - from[a]), ...(children.length && { children }) }); });
+    const inverseBindMatrices = floats(joints.flatMap(({ at: [x, y, z] }) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1]), 'MAT4');
+    doc.skins = [{ joints: joints.map((_, i) => i), inverseBindMatrices }];
+    doc.nodes.push({ name: loaded[0].name, mesh: doc.meshes.push({ name: loaded[0].name, primitives: prims }) - 1, skin: 0 });
+    doc.scenes[0].nodes.push(0, doc.nodes.length - 1);
+    if (clips) {
+      // each clip: { seconds, turns: { joint: (0..1) => [x, y, z] in degrees }, moves: { joint: (0..1) => [x, y, z] in metres from rest } }
+      const all = clips, KEYS = 49, rad = Math.PI / 360;
+      const quat = ([x, y, z]) => { const [a, b, c] = [x, y, z].map((d) => [Math.sin(d * rad), Math.cos(d * rad)]); return [a[0] * b[1] * c[1] + a[1] * b[0] * c[0], a[1] * b[0] * c[1] - a[0] * b[1] * c[0], a[1] * b[1] * c[0] + a[0] * b[0] * c[1], a[1] * b[1] * c[1] - a[0] * b[0] * c[0]]; };
+      doc.animations = Object.entries(all).map(([name, clip]) => {
+        const at = Array.from({ length: KEYS }, (_, k) => k / (KEYS - 1)), input = floats(at.map((t) => t * clip.seconds), 'SCALAR', { min: [0], max: [Math.fround(clip.seconds)] }), samplers = [], channels = [];
+        const put = (joint, output, way) => { const node = joints.findIndex((j) => j.name === joint); if (node < 0) throw Error(`${name}: no joint ${joint}`); channels.push({ sampler: samplers.push({ input, output, interpolation: 'LINEAR' }) - 1, target: { node, path: way } }); };
+        for (const [joint, f] of Object.entries(clip.turns ?? {})) put(joint, floats(at.flatMap((t) => quat(f(t))), 'VEC4'), 'rotation');
+        for (const [joint, f] of Object.entries(clip.moves ?? {})) { const j = joints.find((x) => x.name === joint), from = j.up < 0 ? [0, 0, 0] : joints[j.up].at; put(joint, floats(at.flatMap((t) => f(t).map((x, a) => x + j.at[a] - from[a])), 'VEC3'), 'translation'); }
+        return { name, samplers, channels };
+      });
+    }
+  }
+  doc.buffers.push({ byteLength: at });
+  const j = Buffer.from(JSON.stringify(doc)), json = Buffer.concat([j, Buffer.alloc(-j.length & 3, 32)]), bin = Buffer.concat(data);
+  const head = Buffer.alloc(20); head.write('glTF'); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.length + bin.length, 8); head.writeUInt32LE(json.length, 12); head.write('JSON', 16);
+  const mid = Buffer.alloc(8); mid.writeUInt32LE(bin.length, 0); mid.write('BIN\0', 4);
+  return { bytes: Buffer.concat([head, json, mid, bin]), told };
+}

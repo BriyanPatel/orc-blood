@@ -28,9 +28,11 @@ Write a list of what fills the picture most and longest: what the player steers,
 | A thing beside the way | 1,000 to 3,000 | 512, or 1024 if one stands close to it |
 | What stands there a hundred times | 300 | 512 |
 
-Nearly all the weight of a model is its pictures: about 1.3 MB with 1024. Stay below 20 MB for the whole game, for people wait while it loads. That court has 33 models with 106,000 triangles, no picture above 1024, and 21 MB; with larger pictures it was 60. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh weighed 2.7 MB, its frame and one baluster drawn 51 times 1.8 MB. That saves loading, not triangles in the picture.
+Nearly all the weight of a model is its pictures: with 1024 about 1.3 MB as most programs write them, and about 0.4 to 0.9 MB from `orc make`. Stay below 20 MB for the whole game, for people wait while it loads. That court has 33 models with 106,000 triangles, no picture above 1024, and 21 MB; with larger pictures it was 60. What repeats inside a thing is a small model drawn many times: a balustrade as one mesh weighed 2.7 MB, its frame and one baluster drawn 51 times 1.8 MB. That saves loading, not triangles in the picture.
 
 ## 2. Sculpt and bake
+**With clang on this computer, use `orc make`:** a shape is a small Blood file, and what is fine in it becomes relief by itself. It made the pillars, the lamps and the guardian of a temple hall by night. `engine/docs/models.md` tells all of it, and the list of a good surface below holds there too. The rest of this part is the way with Node only.
+
 Shapes from code (`kit.Mesh`) can't carry pictures. `engine/art/sculpt.mjs` makes shapes from formulas and bakes colour, relief, roughness, metal and dirt into pictures inside one `.glb`. It needs only Node and takes seconds. The court's own models were made with a larger tool, Bloodshot: sculpted with very many triangles, reduced, and the fine shape baked into the pictures. Here all fine shape has to come from `look`, above all from `h`, so compare, and don't take the first try. `engine/art/milestone.mjs` is a whole example: `node engine/art/milestone.mjs`, then `orc model assets/milestone.glb`. Delete that file again if your game doesn't use it.
 
 1. Write `art/NAME.mjs` in your game and take what you need from `'../engine/art/sculpt.mjs'`.
@@ -65,24 +67,26 @@ Write each material once, as a function of `p` and `n`, in one file beside your 
 ## 4. Light and air
 Take the column that is nearest, look, and change one number at a time.
 
-| | Garden, low sun | Coast, noon | Night on the ground | Space |
-|---|---|---|---|---|
-| `sun` | 0.74, 0.50, 0.46 | -0.62, 0.70, 0.44 | 0.46, 0.66, 0.40 | 0.96, 0.53, -0.16 |
-| `sun_color` | 0xFFDCA8 | 0xFFE9C6 | 0x6C8AD2 | 0xFFE7CB |
-| `sky` | 0x3E669C | 0x306CBC | 0x070E26 | 0x03051B |
-| `horizon` | 0xD9C4AC | 0xB8D2E2 | 0x1C2F58 | 0x111436 |
-| `shade` | 0.45 | 0.37 | 0.34 | 0.23 |
-| `vivid` | 1.0 | 0 | 0 | 0 |
-| `haze` | 210 | 250 | 250 | 0 |
-| `mist` | 0.55 | 0 | 0 | 0 |
-| `clouds` | 0.38 | 0.36 | 0.36 | |
-| `exposure` | 1.26 | 1.32 | 1.12 | 1.0 |
-| `stars` | | | 0.8 | 1.0 |
+| | Garden, low sun | Coast, noon | Night on the ground | Space | Closed hall, lamps |
+|---|---|---|---|---|---|
+| `sun` | 0.74, 0.50, 0.46 | -0.62, 0.70, 0.44 | 0.46, 0.66, 0.40 | 0.96, 0.53, -0.16 | |
+| `sun_color` | 0xFFDCA8 | 0xFFE9C6 | 0x6C8AD2 | 0xFFE7CB | 0x000000 |
+| `sky` | 0x3E669C | 0x306CBC | 0x070E26 | 0x03051B | 0x16110D |
+| `horizon` | 0xD9C4AC | 0xB8D2E2 | 0x1C2F58 | 0x111436 | 0x1E1610 |
+| `shade` | 0.45 | 0.37 | 0.34 | 0.23 | 0.10 |
+| `vivid` | 1.0 | 0 | 0 | 0 | 0 |
+| `haze` | 210 | 250 | 250 | 0 | |
+| `mist` | 0.55 | 0 | 0 | 0 | 0 |
+| `clouds` | 0.38 | 0.36 | 0.36 | | |
+| `exposure` | 1.26 | 1.32 | 1.12 | 1.0 | 1.35 |
+| `stars` | | | 0.8 | 1.0 | |
 
 - **A low sun behind the player's shoulder,** to one side: then the front of the opponent and the back of what the player steers are both in the light, and each thing still has a dark side and a shadow that one sees.
+- **A closed room by night** lives from its lamps. Give them `casts: true`, or pillars and people seem to float, and keep `shade` near 0.10: with 0.34, as outside, the shadows can hardly be seen. A wet floor, `p.wet`, doubles every flame, and that does more for a dark hall than more lamps. Both stand in `engine/kit/README.md` under "Lamps that throw shadows" and "Wet floor".
+- **Moonlight or sun into a dark room:** one or two holes in the roof, `sun_color` 0x9FC4FF for a moon, and `p.beams`. It gives a hall that has only warm lamps its second colour, and shows where the open sky is.
 - **Little haze.** The court had 120 m with a pink horizon at first, and everything behind the middle was one colour. With 210 m and a greyer horizon stone, green and sky came apart. What is to look misty gets **low mist** instead: `mist` 0.55, `mist_high` 1.5, and `mist_level` below the floor one plays on, at the court 2.2 m. So it hides the feet of what stands behind, and the floor stays clear. Smoke sprites as mist look like blobs, unless they are very thin (`fade` about 0.1).
 - **Clouds, mist and smoke as shapes of your own take no hard shadows:** `shaded: false` on the thing, and `casts: false` as well. With sharp shadows on it a sea of clouds looks like snow, and low mist over it doesn't hide them.
-- **`vivid`** gives darker darks and fuller colours. Shade gets darker and bluer with it, and dark brown nearly black, so raise `shade` by about 0.1 and take a less blue `sky`, as the garden has it. The garden's `shade` and `exposure` were found together with `vivid`, so take all of them or none. The other three columns were made without it.
+- **`vivid`** gives darker darks and fuller colours. Shade gets darker and bluer with it, and dark brown nearly black, so raise `shade` by about 0.1 and take a less blue `sky`, as the garden has it. The garden's `shade` and `exposure` were found together with `vivid`, so take all of them or none. The other columns were made without it.
 - **What is in the shade still shows its colour.** If it is black, raise `shade`. If it is blue, make `sky` less blue, for the sky lights the shade.
 - **One strong colour,** and only on what matters in play: the way, the danger, the goal. The place itself stays quiet.
 - Nothing large is pure white or full strength.

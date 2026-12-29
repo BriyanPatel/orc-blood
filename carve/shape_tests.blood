@@ -1,0 +1,107 @@
+namespace carve
+
+priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.0001 }
+priv const POST: [(f32, f32); 4] = [(0.0, 0.0), (0.1, 0.0), (0.1, 1.0), (0.0, 1.0)]
+
+test "a thing from the lathe is as far away as it looks" {
+    let beside = sdf_lathe(at3(0.3, 0.5, 0.0), POST)
+    assert near(beside, 0.2)
+    let above = sdf_lathe(at3(0.0, 1.25, 0.0), POST)
+    assert near(above, 0.25)
+    let within = sdf_lathe(at3(0.0, 0.5, 0.06), POST)
+    assert near(within, -0.04)
+    // on its axis nothing is near but its side, for the axis is no surface
+    let axis = sdf_lathe(at3(0.0, 0.5, 0.0), POST)
+    assert near(axis, -0.1)
+}
+test "each of a ring lies where the first does" {
+    for k in 0..12 {
+        let a = k.to_f32() * 6.2831855 / 12.0
+        let q = ring(at3(a.cos() * 0.4, 0.2, a.sin() * 0.4), 12.0)
+        assert near(q.x, 0.4) && near(q.y, 0.2) && near(q.z, 0.0)
+    }
+}
+@derive(Copy)
+struct Ball {}
+impl Shape for Ball {
+    fn room(f: Self) -> (V3, V3) { (at3(-0.6, -0.6, -0.6), at3(0.6, 0.6, 0.6)) }
+    fn body(f: Self, p: V3) -> f32 { sdf_sphere(p, 0.5) }
+    fn paint(f: Self, at: Place) -> Paint { Paint { color: at3(0.5, 0.5, 0.5) } }
+    fn grain(f: Self) -> f32 { 0.03 }
+}
+test "a ball gets a closed skin with few triangles, where the formula says" {
+    provide { std.tasks.PoolTasks } {
+        let (lo, hi) = Ball {}.room()
+        let made = sdf_mesh_field_par(Ball {}, SdfGrid { min: lo, max: hi, nx: 40, ny: 40, nz: 40, lipschitz: 2.0 }, 0) catch { _ => { assert false ; return } }
+        let light = made.mesh.decimated(DecimateSpec { target_tris: 600, crease_deg: 180.0 })
+        assert light.indices.len() / 3 <= 600
+        assert light.indices.len() / 3 > 300
+        for q in light.positions { assert (q.length() - 0.5).abs() < 0.02 }
+        // closed: every side of a triangle is there once in each direction
+        let sides: Set<u64> = Set.new()
+        for t in 0..light.indices.len() / 3 { for k in 0..3 { sides.insert((light.indices[t * 3 + k].to_u64() << 32) | light.indices[t * 3 + (k + 1) % 3].to_u64()) } }
+        assert sides.len() == light.indices.len()
+        for t in 0..light.indices.len() / 3 { for k in 0..3 { assert sides.contains((light.indices[t * 3 + (k + 1) % 3].to_u64() << 32) | light.indices[t * 3 + k].to_u64()) } }
+    }
+}
+test "noise in layers and cells stay in their range and are the same each time" {
+    let (least, most, far): (f32, f32, f32) = (9.0, -9.0, 0.0)
+    for i in 0..4000 {
+        let p = at3(i.to_f32() * 0.137, i.to_f32() * 0.071 - 90.0, i.to_f32() * 0.053)
+        let a = layers(p, 3u32, 4u32)
+        least = low(least, a)
+        most = high(most, a)
+        far = high(far, cells(p, 3u32))
+    }
+    assert least > -1.0 && least < -0.25
+    assert most < 1.0 && most > 0.25
+    assert far > 0.6 && far < 1.8
+    let again = layers(at3(1.3, 2.4, -3.5), 3u32, 4u32)
+    assert again == layers(at3(1.3, 2.4, -3.5), 3u32, 4u32)
+}
+@derive(Copy)
+struct Slab {}
+impl Shape for Slab {
+    fn room(f: Self) -> (V3, V3) { (at3(-1.1, -1.1, -0.1), at3(1.1, 1.1, 0.1)) }
+    fn body(f: Self, p: V3) -> f32 { sdf_round_box(p, at3(1.0, 1.0, 0.05), 0.01) }
+    fn paint(f: Self, at: Place) -> Paint { Paint { color: at3(0.5, 0.5, 0.5) } }
+}
+test "a large flat side is thinned without a corner that has hundreds of triangles" {
+    provide { std.tasks.PoolTasks } {
+        let (lo, hi) = Slab {}.room()
+        let made = sdf_mesh_field_par(Slab {}, SdfGrid { min: lo, max: hi, nx: 220, ny: 220, nz: 20, lipschitz: 2.0 }, 0) catch { _ => { assert false ; return } }
+        let light = made.mesh.decimated(DecimateSpec { target_tris: 1000, crease_deg: 180.0 })
+        assert light.indices.len() / 3 <= 1000
+        let at = Vec.filled<u32>(light.positions.len(), 0u32)
+        let most: u32 = 0
+        for i in light.indices { at[i.to_u64()] += 1 ; if at[i.to_u64()] > most { most = at[i.to_u64()] } }
+        assert most <= 24
+    }
+}
+/// A wall with a step in it: at x 0 its front jumps by 9 cm, which no distance does.
+@derive(Copy)
+struct Stepped { at: f32 }
+impl Shape for Stepped {
+    fn room(f: Self) -> (V3, V3) { (at3(-0.17, -0.09, -0.1), at3(0.17, 0.09, 0.13)) }
+    fn body(f: Self, p: V3) -> f32 {
+        let front = p.z - (if p.x > f.at { 0.080 } else { -0.009 })
+        high(high(front * 0.62, -0.06 - p.z), high(p.x.abs() - 0.15, p.y.abs() - 0.07))
+    }
+    fn paint(f: Self, at: Place) -> Paint { Paint { color: at3(0.5, 0.5, 0.5) } }
+}
+test "a steep step in a formula leaves no hole, wherever it falls in the grid" {
+    provide { std.tasks.PoolTasks } {
+        let open: u64 = 0
+        for n in 0..9u32 { for j in 0..9u32 {
+            let wall = Stepped { at: 0.004 * n.to_f32() }
+            let (lo, hi) = wall.room()
+            // 4.5 mm between two looks
+            let made = sdf_mesh_field_par(wall, SdfGrid { min: lo.sub(at3(0.0, 0.0, 0.004 * j.to_f32())), max: hi, nx: 76, ny: 40, nz: 51 + j, lipschitz: 2.0 }, 0) catch { _ => { assert false ; return } }
+            let sides: Set<u64> = Set.new()
+            let ids = made.mesh.indices.view_of()
+            for t in 0..ids.len / 3 { for k in 0..3 { sides.insert((ids[t * 3 + k].to_u64() << 32) | ids[t * 3 + (k + 1) % 3].to_u64()) } }
+            for t in 0..ids.len / 3 { for k in 0..3 { if !sides.contains((ids[t * 3 + (k + 1) % 3].to_u64() << 32) | ids[t * 3 + k].to_u64()) { open += 1 } } }
+        } }
+        assert open == 0
+    }
+}
